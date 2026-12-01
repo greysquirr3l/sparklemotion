@@ -114,5 +114,26 @@ the proposal's initial design, as taken by this implementation.
 - `crates/ohmy/tests/html_compile_fail.rs` and `tests/ui/`: trybuild
   diagnostics. Regenerate `.stderr` files with `TRYBUILD=overwrite` on the
   pinned toolchain (1.100.1).
+- `crates/ohmy/tests/html_proposal_examples.rs`: every code example from the
+  proposal with the `html!` input copied verbatim (only free variables and a
+  test-local `Button` are supplied), compiled and rendered headlessly. The
+  proposal's hand-written "Expansion model" block is compiled there too.
 - `crates/ohmy/tests/html_conformance.rs`: each form compiled and rendered in
   GPUI's headless test window.
+
+## Deviations from the proposal's expansion model
+
+The proposal says its expansion is "conceptual". These are the places where
+the generated tokens differ from it, and why.
+
+- Paths go through `::ohmy::__gpui` instead of `::gpui`, so a renamed `gpui`
+  dependency still works. The block opens with `use ::ohmy::__gpui::prelude::*;`
+  as in the proposal.
+- The element binding is named `element` with a hygienic (mixed-site) span, so
+  it cannot capture or shadow a user variable of the same name.
+- `keyed(key, element)` and `scoped(element)` take any `IntoElement` and wrap
+  its `Element`, instead of requiring `Element`. The proposal's
+  `<@{Button::new("save")} ...>` example needs this because a `RenderOnce`
+  component is `IntoElement` but not `Element`. The wrapper is generic over the
+  inner element rather than holding an `AnyElement`, so no boxing is added.
+- `scoped` is no longer a `const fn` (it calls `into_element`).

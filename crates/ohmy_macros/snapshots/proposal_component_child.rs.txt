@@ -1,0 +1,15 @@
+fn snapshot() {
+    let _ = {
+        use ::ohmy::__gpui::prelude::*;
+        {
+            let mut element = ::ohmy::__gpui::div();
+            ::ohmy::__gpui::ParentElement::extend(
+                &mut element,
+                ::core::iter::once(
+                    ::ohmy::__gpui::IntoElement::into_any_element(Button::new("save")),
+                ),
+            );
+            element
+        }
+    };
+}

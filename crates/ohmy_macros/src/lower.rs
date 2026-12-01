@@ -11,14 +11,11 @@ use crate::ast::{Attr, AttrForm, Element, ElseBranch, ForNode, IfNode, Kind, Nod
 /// Lowers the root element. The root keeps its concrete GPUI type.
 pub(crate) fn lower_root(root: &Element) -> TokenStream {
     let element = lower_element(root);
-    // The trait imports are anonymous so they add methods without adding names.
-    // Nested blocks inherit them, so only the root block carries the `use`.
+    // The proposal's expansion opens with the GPUI prelude. Nested blocks
+    // inherit it, so only the root block carries the `use`.
     quote! {
         {
-            use ::ohmy::__gpui::{
-                InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _,
-                Styled as _,
-            };
+            use ::ohmy::__gpui::prelude::*;
             #element
         }
     }
@@ -150,5 +147,5 @@ fn lower_for(node: &ForNode, el: &Ident) -> TokenStream {
 
 /// Hygienic name for the element under construction.
 fn el_ident() -> Ident {
-    format_ident!("__ohmy_el", span = Span::mixed_site())
+    format_ident!("element", span = Span::mixed_site())
 }

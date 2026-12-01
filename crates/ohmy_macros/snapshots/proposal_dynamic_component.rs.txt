@@ -1,0 +1,9 @@
+fn snapshot() {
+    let _ = {
+        use ::ohmy::__gpui::prelude::*;
+        ::ohmy::adapters::primary::html::scoped({
+            let element = Button::new("save");
+            element.label("Save").disabled(is_disabled)
+        })
+    };
+}

@@ -1,34 +1,31 @@
 fn snapshot() {
     let _ = {
-        use ::ohmy::__gpui::{
-            InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _,
-            Styled as _,
-        };
+        use ::ohmy::__gpui::prelude::*;
         {
-            let mut __ohmy_el = ::ohmy::__gpui::div();
+            let mut element = ::ohmy::__gpui::div();
             for item in items {
                 ::ohmy::__gpui::ParentElement::extend(
-                    &mut __ohmy_el,
+                    &mut element,
                     ::core::iter::once(
                         ::ohmy::__gpui::IntoElement::into_any_element(
                             ::ohmy::adapters::primary::html::keyed(
                                 item.id,
                                 {
-                                    let mut __ohmy_el = ::ohmy::__gpui::div();
+                                    let mut element = ::ohmy::__gpui::div();
                                     ::ohmy::__gpui::ParentElement::extend(
-                                        &mut __ohmy_el,
+                                        &mut element,
                                         ::core::iter::once(
                                             ::ohmy::__gpui::IntoElement::into_any_element(item.title),
                                         ),
                                     );
-                                    __ohmy_el
+                                    element
                                 },
                             ),
                         ),
                     ),
                 );
             }
-            __ohmy_el
+            element
         }
     };
 }

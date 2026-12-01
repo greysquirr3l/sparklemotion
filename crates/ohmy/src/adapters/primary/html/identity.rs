@@ -2,11 +2,12 @@
 
 use std::panic::Location;
 
-use gpui::{Element, ElementId};
+use gpui::{ElementId, IntoElement};
 
 use super::NamespaceElement;
 
-/// Wraps `element` in a namespace identified by `key`.
+/// Wraps `element` in a namespace identified by `key`. Any `IntoElement` value
+/// works, so components such as a `RenderOnce` button can be keyed too.
 ///
 /// This is what `key={..}` on an `html!` tag lowers to. Use distinct keys for
 /// repeated instances produced at one call site.
@@ -18,12 +19,12 @@ use super::NamespaceElement;
 /// let row = keyed("row-1", div());
 /// assert_eq!(row.id(), Some(ElementId::from("row-1")));
 /// ```
-pub fn keyed<K, E>(key: K, element: E) -> NamespaceElement<E>
+pub fn keyed<K, E>(key: K, element: E) -> NamespaceElement<E::Element>
 where
     K: Into<ElementId>,
-    E: Element,
+    E: IntoElement,
 {
-    NamespaceElement::new(key.into(), element)
+    NamespaceElement::new(key.into(), element.into_element())
 }
 
 /// Wraps `element` in a namespace derived from the caller's source location.
@@ -41,8 +42,11 @@ where
 /// assert_ne!(first.id(), second.id());
 /// ```
 #[track_caller]
-pub const fn scoped<E: Element>(element: E) -> NamespaceElement<E> {
-    NamespaceElement::new(ElementId::CodeLocation(*Location::caller()), element)
+pub fn scoped<E: IntoElement>(element: E) -> NamespaceElement<E::Element> {
+    NamespaceElement::new(
+        ElementId::CodeLocation(*Location::caller()),
+        element.into_element(),
+    )
 }
 
 #[cfg(test)]

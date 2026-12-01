@@ -1,21 +1,18 @@
 fn snapshot() {
     let _ = {
-        use ::ohmy::__gpui::{
-            InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _,
-            Styled as _,
-        };
+        use ::ohmy::__gpui::prelude::*;
         {
-            let mut __ohmy_el = ::ohmy::__gpui::div();
+            let mut element = ::ohmy::__gpui::div();
             if let Some(name) = user {
                 ::ohmy::__gpui::ParentElement::extend(
-                    &mut __ohmy_el,
+                    &mut element,
                     ::core::iter::once(
                         ::ohmy::__gpui::IntoElement::into_any_element(name),
                     ),
                 );
             } else if guest {
                 ::ohmy::__gpui::ParentElement::extend(
-                    &mut __ohmy_el,
+                    &mut element,
                     ::core::iter::once(
                         ::ohmy::__gpui::IntoElement::into_any_element(
                             ::ohmy::__gpui::text!("guest"),
@@ -24,7 +21,7 @@ fn snapshot() {
                 );
             } else {
                 ::ohmy::__gpui::ParentElement::extend(
-                    &mut __ohmy_el,
+                    &mut element,
                     ::core::iter::once(
                         ::ohmy::__gpui::IntoElement::into_any_element(
                             ::ohmy::__gpui::text!("nobody"),
@@ -32,7 +29,7 @@ fn snapshot() {
                     ),
                 );
             }
-            __ohmy_el
+            element
         }
     };
 }

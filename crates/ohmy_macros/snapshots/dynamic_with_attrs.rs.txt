@@ -1,21 +1,18 @@
 fn snapshot() {
     let _ = {
-        use ::ohmy::__gpui::{
-            InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _,
-            Styled as _,
-        };
+        use ::ohmy::__gpui::prelude::*;
         ::ohmy::adapters::primary::html::scoped({
-            let __ohmy_el = view;
-            let mut __ohmy_el = __ohmy_el.flex();
+            let element = view;
+            let mut element = element.flex();
             ::ohmy::__gpui::ParentElement::extend(
-                &mut __ohmy_el,
+                &mut element,
                 ::core::iter::once(
                     ::ohmy::__gpui::IntoElement::into_any_element(
                         ::ohmy::__gpui::text!("inside"),
                     ),
                 ),
             );
-            __ohmy_el
+            element
         })
     };
 }

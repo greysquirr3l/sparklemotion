@@ -95,3 +95,31 @@ snapshot!(
     dynamic_scopes_differ_by_location,
     "<div><@{first} /><@{second} /></div>"
 );
+
+snapshot!(
+    proposal_intrinsics,
+    r#"<div flex flex_col gap_2>
+        <text>{format!("Count: {count}")}</text>
+        <svg path={"icons/add.svg"} />
+        <img source={image_source} object_fit={ObjectFit::Cover} />
+    </div>"#
+);
+snapshot!(
+    proposal_fluent_attributes,
+    r#"<div id={"button"} flex bg={background} on_mouse_down(MouseButton::Left, handler) />"#
+);
+snapshot!(
+    proposal_conditional_children,
+    r"<div>
+        {if let Some(hint) = hint { <text>{hint}</text> } else { <div /> }}
+        {for row in rows { <div key={row.id}><text>{row.label}</text></div> }}
+    </div>"
+);
+snapshot!(
+    proposal_dynamic_component,
+    r#"<@{Button::new("save")} label={"Save"} disabled={is_disabled} />"#
+);
+snapshot!(
+    proposal_component_child,
+    r#"<div>{Button::new("save")}</div>"#
+);

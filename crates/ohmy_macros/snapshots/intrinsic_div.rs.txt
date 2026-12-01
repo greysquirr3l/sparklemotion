@@ -1,9 +1,6 @@
 fn snapshot() {
     let _ = {
-        use ::ohmy::__gpui::{
-            InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _,
-            Styled as _,
-        };
+        use ::ohmy::__gpui::prelude::*;
         ::ohmy::__gpui::div()
     };
 }
