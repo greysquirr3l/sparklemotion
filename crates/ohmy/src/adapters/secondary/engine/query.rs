@@ -1,14 +1,19 @@
 //! Reading the document: selectors, hit testing, layout boxes, and computed style.
+//!
+//! Everything that asks Blitz to compute (matching, layout reads, style resolution) runs under
+//! [`EngineDocument::guard`], so a panic there is returned as an error. Lookups that only read a
+//! node's stored data do not.
 
 use blitz_dom::Node;
 
 use crate::domain::geometry::{Point, Rect};
 use crate::domain::ids::NodeId;
-use crate::domain::layout_snapshot::{LayoutSnapshot, NodeBox};
+use crate::domain::layout_snapshot::LayoutSnapshot;
 use crate::domain::transform::Affine2;
 
 use super::document::EngineDocument;
 use super::error::EngineError;
+use super::snapshot;
 
 pub(super) fn blitz_id(id: NodeId) -> blitz_dom::NodeId {
     blitz_dom::NodeId::from_u64(id.0)
@@ -19,8 +24,10 @@ pub(super) fn domain_id(id: blitz_dom::NodeId) -> NodeId {
 }
 
 impl EngineDocument {
-    /// The node, or [`EngineError::NodeNotFound`] for an id that is stale or foreign.
+    /// The node, or [`EngineError::NodeNotFound`] for an id that is stale or foreign, or
+    /// [`EngineError::Poisoned`] after an engine panic.
     pub(super) fn node(&self, id: NodeId) -> Result<&Node, EngineError> {
+        self.check_alive()?;
         self.doc
             .get_node(blitz_id(id))
             .ok_or(EngineError::NodeNotFound(id))
@@ -40,10 +47,10 @@ impl EngineDocument {
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError::InvalidSelector`] when the selector does not parse.
+    /// Returns [`EngineError::InvalidSelector`] when the selector does not parse, and
+    /// [`EngineError::EnginePanic`] or [`EngineError::Poisoned`].
     pub fn query_selector(&self, selector: &str) -> Result<Option<NodeId>, EngineError> {
-        self.doc
-            .query_selector(selector)
+        self.guard("query_selector", |doc| doc.query_selector(selector))?
             .map(|found| found.map(domain_id))
             .map_err(|_| invalid(selector))
     }
@@ -52,10 +59,9 @@ impl EngineDocument {
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError::InvalidSelector`] when the selector does not parse.
+    /// The same as [`query_selector`](Self::query_selector).
     pub fn query_selector_all(&self, selector: &str) -> Result<Vec<NodeId>, EngineError> {
-        self.doc
-            .query_selector_all(selector)
+        self.guard("query_selector_all", |doc| doc.query_selector_all(selector))?
             .map(|found| found.into_iter().map(domain_id).collect())
             .map_err(|_| invalid(selector))
     }
@@ -64,19 +70,22 @@ impl EngineDocument {
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError::NodeNotFound`], [`EngineError::NotAnElement`], or
-    /// [`EngineError::InvalidSelector`].
+    /// Returns [`EngineError::NodeNotFound`], [`EngineError::NotAnElement`],
+    /// [`EngineError::InvalidSelector`], [`EngineError::EnginePanic`], or
+    /// [`EngineError::Poisoned`].
     pub fn matches(&self, node: NodeId, selector: &str) -> Result<bool, EngineError> {
         self.element(node)?;
-        self.doc
-            .matches_selector(blitz_id(node), selector)
-            .map_err(|_| invalid(selector))
+        self.guard("matches", |doc| {
+            doc.matches_selector(blitz_id(node), selector)
+        })?
+        .map_err(|_| invalid(selector))
     }
 
     /// The parent element of a node, or `None` for the root element, a removed node, or an
     /// id this document does not know.
     #[must_use]
     pub fn parent_element(&self, node: NodeId) -> Option<NodeId> {
+        self.check_alive().ok()?;
         let parent = self.doc.get_node(blitz_id(node))?.parent?;
         self.doc
             .get_node(parent)
@@ -87,16 +96,24 @@ impl EngineDocument {
     /// The element with this `id` attribute.
     #[must_use]
     pub fn element_by_id(&self, id: &str) -> Option<NodeId> {
-        self.doc.get_element_by_id(id).map(domain_id)
+        self.guard("element_by_id", |doc| {
+            doc.get_element_by_id(id).map(domain_id)
+        })
+        .ok()
+        .flatten()
     }
 
     /// The topmost element at a point in viewport CSS pixels, or `None` outside the viewport.
     /// Call [`resolve`](Self::resolve) first so layout is current.
-    #[must_use]
-    pub fn node_at_point(&self, point: Point) -> Option<NodeId> {
-        self.doc
-            .element_from_point(point.x.get(), point.y.get())
-            .map(domain_id)
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::EnginePanic`] or [`EngineError::Poisoned`].
+    pub fn node_at_point(&self, point: Point) -> Result<Option<NodeId>, EngineError> {
+        self.guard("node_at_point", |doc| {
+            doc.element_from_point(point.x.get(), point.y.get())
+                .map(domain_id)
+        })
     }
 
     /// The border box of an element in viewport CSS pixels. Call [`resolve`](Self::resolve)
@@ -104,7 +121,8 @@ impl EngineDocument {
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError::NodeNotFound`] or [`EngineError::NotAnElement`].
+    /// Returns [`EngineError::NodeNotFound`], [`EngineError::NotAnElement`],
+    /// [`EngineError::EnginePanic`], or [`EngineError::Poisoned`].
     #[expect(
         clippy::cast_possible_truncation,
         reason = "layout values are small CSS pixel counts; f32 is the domain's precision"
@@ -112,7 +130,10 @@ impl EngineDocument {
     pub fn rect_of(&self, node: NodeId) -> Result<Rect, EngineError> {
         self.element(node)?;
         // An element with no box (display: none, an empty inline) has an empty rect.
-        let Some(b) = self.doc.get_client_bounding_rect(blitz_id(node)) else {
+        let Some(b) = self.guard("rect_of", |doc| {
+            doc.get_client_bounding_rect(blitz_id(node))
+        })?
+        else {
             return Ok(Rect::default());
         };
         Ok(Rect::from_xywh(
@@ -123,31 +144,15 @@ impl EngineDocument {
         ))
     }
 
-    /// The border box of every element, in document order.
-    #[must_use]
-    pub fn layout_snapshot(&self) -> LayoutSnapshot {
-        let mut boxes = Vec::new();
-        let mut stack: Vec<blitz_dom::NodeId> = self
-            .doc
-            .try_root_element()
-            .map(|n| n.id)
-            .into_iter()
-            .collect();
-        while let Some(id) = stack.pop() {
-            let Some(node) = self.doc.get_node(id) else {
-                continue;
-            };
-            if node.is_element()
-                && let Ok(rect) = self.rect_of(domain_id(id))
-            {
-                boxes.push(NodeBox {
-                    node: domain_id(id),
-                    rect,
-                });
-            }
-            stack.extend(node.children.iter().rev().copied());
-        }
-        LayoutSnapshot::new(boxes)
+    /// The border box of every element, in document order. One pass over the tree: the time
+    /// grows with the number of elements and not with the square of the elements in a
+    /// paragraph, which asking [`rect_of`](Self::rect_of) for each span would.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::EnginePanic`] or [`EngineError::Poisoned`].
+    pub fn layout_snapshot(&self) -> Result<LayoutSnapshot, EngineError> {
+        self.guard("layout_snapshot", |doc| snapshot::layout_snapshot_of(doc))
     }
 
     /// The resolved value of a property as `getComputedStyle()` would serialise it, or an
@@ -156,26 +161,35 @@ impl EngineDocument {
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError::NodeNotFound`], [`EngineError::NotAnElement`], or
-    /// [`EngineError::InvalidName`] for a malformed property name.
+    /// Returns [`EngineError::NodeNotFound`], [`EngineError::NotAnElement`],
+    /// [`EngineError::InvalidName`] for a malformed property name, and
+    /// [`EngineError::EnginePanic`] or [`EngineError::Poisoned`].
     pub fn computed_style(&self, node: NodeId, property: &str) -> Result<String, EngineError> {
         self.element(node)?;
         super::names::property(property)?;
-        Ok(self.doc.resolved_style_value(blitz_id(node), property))
+        self.guard("computed_style", |doc| {
+            doc.resolved_style_value(blitz_id(node), property)
+        })
     }
 
     /// Evaluates an `@supports` condition (`(display: grid)`, `selector(:has(a))`) or a bare
-    /// declaration the way the engine's own `@supports` rules do.
+    /// declaration the way the engine's own `@supports` rules do. False on a poisoned
+    /// document.
     #[must_use]
     pub fn supports(&self, condition: &str) -> bool {
-        self.doc.css_supports_condition(condition)
+        self.guard("supports", |doc| doc.css_supports_condition(condition))
+            .unwrap_or(false)
     }
 
     /// True when the engine accepts `value` for `property`, as `CSS.supports(property, value)`
-    /// would. A `false` also covers properties the engine does not know.
+    /// would. A `false` also covers properties the engine does not know, and a poisoned
+    /// document.
     #[must_use]
     pub fn declaration_is_valid(&self, property: &str, value: &str) -> bool {
-        self.doc.css_declaration_is_valid(property, value)
+        self.guard("declaration_is_valid", |doc| {
+            doc.css_declaration_is_valid(property, value)
+        })
+        .unwrap_or(false)
     }
 
     /// The transform the engine resolved for an element (`transform`, `translate`, `scale`,
@@ -210,22 +224,29 @@ impl EngineDocument {
     /// leaves no entry, which is how the support matrix tells "not parsed" from "ignored".
     #[must_use]
     pub fn rule_css_text(&self, sheet: NodeId, path: &[usize]) -> Option<String> {
-        self.doc
-            .stylesheet_rule_info(blitz_id(sheet), path)
-            .map(|info| info.css_text)
+        self.guard("rule_css_text", |doc| {
+            doc.stylesheet_rule_info(blitz_id(sheet), path)
+                .map(|info| info.css_text)
+        })
+        .ok()
+        .flatten()
     }
 
     /// The number of rules at `path` in a stylesheet (`[]` is the top level).
     #[must_use]
     pub fn rule_count(&self, sheet: NodeId, path: &[usize]) -> Option<usize> {
-        self.doc.stylesheet_rule_count(blitz_id(sheet), path)
+        self.guard("rule_count", |doc| {
+            doc.stylesheet_rule_count(blitz_id(sheet), path)
+        })
+        .ok()
+        .flatten()
     }
 
     /// The concatenated text of a node and its descendants.
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError::NodeNotFound`].
+    /// Returns [`EngineError::NodeNotFound`] or [`EngineError::Poisoned`].
     pub fn text_content(&self, node: NodeId) -> Result<String, EngineError> {
         Ok(self.node(node)?.text_content())
     }

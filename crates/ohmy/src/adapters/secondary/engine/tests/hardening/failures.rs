@@ -9,7 +9,7 @@ const ONE_PIXEL_PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAA
 fn page(html: &str, loader: &MapLoader) -> EngineDocument {
     let mut doc =
         EngineDocument::from_html(html, options(loader, Limits::default())).expect("parses");
-    doc.resolve(0.0);
+    doc.resolve(0.0).expect("resolve");
     doc
 }
 
@@ -80,7 +80,7 @@ fn hardening_failure_a_corrupt_image_is_reported_and_leaves_an_empty_box() {
     assert!(doc.take_resource_errors().is_empty(), "reported once");
     // Resolving again does not report them again.
     let mut doc = doc;
-    doc.resolve(1.0);
+    doc.resolve(1.0).expect("resolve");
     assert_eq!(doc.take_resource_errors(), []);
 }
 
@@ -198,7 +198,7 @@ fn hardening_failure_invalid_css_in_an_added_or_linked_sheet_does_not_error() {
         doc.add_stylesheet("}}} #a{width:10px").is_ok(),
         "the engine drops it as a browser does"
     );
-    doc.resolve(0.0);
+    doc.resolve(0.0).expect("resolve");
     assert!(
         doc.take_resource_errors().is_empty(),
         "a parse error is not a load error"
@@ -219,7 +219,7 @@ fn hardening_failure_garbage_html_still_produces_a_document() {
         let mut doc =
             EngineDocument::from_html(html, options(&MapLoader::default(), Limits::default()))
                 .expect("garbage is a document, not an error");
-        doc.resolve(0.0);
+        doc.resolve(0.0).expect("resolve");
         assert!(doc.root().is_some(), "{html:?}");
     }
 }

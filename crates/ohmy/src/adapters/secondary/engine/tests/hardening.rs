@@ -5,6 +5,7 @@
 
 mod failures;
 mod hostile;
+mod lengths;
 mod limits;
 mod props;
 mod scan;

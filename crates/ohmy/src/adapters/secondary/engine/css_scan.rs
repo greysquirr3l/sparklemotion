@@ -17,27 +17,93 @@
 //! Inputs this does not understand degrade to over- or under-counting, never to a panic: the
 //! engine's real parser still runs afterwards and drops what it cannot read.
 
+use blitz_traits::net::Url;
+
+use super::css_lengths::clamp_css_lengths;
+use super::edit::Edit;
 use super::limits::{Exceeded, LimitKind, Limits, widen};
 
 /// `@import` targets kept per sheet. The loader's request budget is the real bound; this keeps
 /// the report small for a sheet that is nothing but imports.
 const MAX_IMPORTS_PER_SHEET: usize = 256;
 
+/// Refused targets named in a report. The edits that remove them are not capped.
+const MAX_REFUSED_NAMED: usize = 16;
+
+/// Replaces `@import` in a rule Blitz cannot load. It is an unknown at-rule, which the CSS
+/// parser skips up to its `;`.
+const REFUSED_AT_RULE: &str = "@ohmy-x";
+
 /// What a clean scan found.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct CssReport {
     /// `@import` targets as written (not yet resolved against the sheet URL).
     pub(super) imports: Vec<String>,
+    /// Edits that turn every `@import` Blitz would panic on into an unknown at-rule.
+    pub(super) edits: Vec<Edit>,
+    /// The first targets that were refused, as written, for the error report.
+    pub(super) refused: Vec<String>,
 }
 
-/// Measures `css` against the stylesheet limits.
-pub(super) fn scan_css(css: &str, limits: &Limits) -> Result<CssReport, Exceeded> {
+/// Measures `css` against the stylesheet limits. `base` is the URL `@import` targets resolve
+/// against; a target that is empty or does not resolve is refused, because Blitz panics on it.
+pub(super) fn scan_css(css: &str, limits: &Limits, base: &Url) -> Result<CssReport, Exceeded> {
     limits.check(LimitKind::StylesheetBytes, widen(css.len()))?;
-    Scanner::new(css.as_bytes(), *limits).run()
+    let mut report = Scanner::new(css.as_bytes(), *limits, base).run()?;
+    // A length too large for float layout makes Parley abort while it breaks a line, so the
+    // number is clamped to what the layout engine can carry. The edits do not overlap: the
+    // clamp only rewrites numbers, and the `@import` edit only rewrites the rule's name.
+    report.edits.extend(clamp_css_lengths(css));
+    report.edits.sort_by_key(|e| e.start);
+    Ok(report)
+}
+
+/// Decodes CSS escapes (`\2f`, `\/`), which the CSS parser applies before Blitz resolves a URL.
+fn unescape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        let mut code = 0_u32;
+        let mut digits = 0;
+        while digits < 6
+            && let Some(d) = chars.peek().and_then(|d| d.to_digit(16))
+        {
+            code = code * 16 + d;
+            digits += 1;
+            chars.next();
+        }
+        if digits > 0 {
+            if chars.peek().is_some_and(char::is_ascii_whitespace) {
+                chars.next();
+            }
+            out.push(
+                char::from_u32(code)
+                    .filter(|c| *c != '\0')
+                    .unwrap_or('\u{fffd}'),
+            );
+        } else if let Some(next) = chars.next()
+            && next != '\n'
+        {
+            out.push(next);
+        }
+    }
+    out
+}
+
+/// True when Blitz can resolve `target` against `base`.
+fn target_resolves(target: &str, base: &Url) -> bool {
+    let target = unescape(target);
+    let target = target.trim();
+    !target.is_empty() && base.join(target).is_ok()
 }
 
 struct Scanner<'a> {
     bytes: &'a [u8],
+    base: &'a Url,
     at: usize,
     limits: Limits,
     depth: usize,
@@ -69,16 +135,15 @@ const fn is_ident(b: u8) -> bool {
 }
 
 impl<'a> Scanner<'a> {
-    const fn new(bytes: &'a [u8], limits: Limits) -> Self {
+    fn new(bytes: &'a [u8], limits: Limits, base: &'a Url) -> Self {
         Self {
             bytes,
+            base,
             at: 0,
             limits,
             depth: 0,
             rules: 0,
-            report: CssReport {
-                imports: Vec::new(),
-            },
+            report: CssReport::default(),
             tokens: 0,
             edge: Edge::Open,
             in_ident: false,
@@ -294,6 +359,7 @@ impl<'a> Scanner<'a> {
 
     /// Reads the name after `@` and, for `@import`, the target after it.
     fn read_at_rule(&mut self) {
+        let at_sign = self.at;
         self.at += 1;
         let start = self.at;
         while self.peek(0).is_some_and(is_ident) {
@@ -304,12 +370,24 @@ impl<'a> Scanner<'a> {
             .get(start..self.at)
             .is_some_and(|name| name.eq_ignore_ascii_case(b"import"));
         if is_import {
-            self.skip_spaces();
-            self.read_import_target();
+            self.skip_trivia();
+            self.read_import_target(at_sign);
         }
     }
 
-    fn read_import_target(&mut self) {
+    /// Skips whitespace and comments.
+    fn skip_trivia(&mut self) {
+        loop {
+            self.skip_spaces();
+            if self.peek(0) == Some(b'/') && self.peek(1) == Some(b'*') {
+                self.skip_comment();
+            } else {
+                return;
+            }
+        }
+    }
+
+    fn read_import_target(&mut self, at_sign: usize) {
         let Some(first) = self.peek(0) else { return };
         let target = match first {
             b'"' | b'\'' => self.read_quoted(first),
@@ -330,9 +408,17 @@ impl<'a> Scanner<'a> {
             }
             _ => None,
         };
-        if let Some(target) = target
-            && self.report.imports.len() < MAX_IMPORTS_PER_SHEET
-        {
+        let Some(target) = target else { return };
+        if !target_resolves(&target, self.base) {
+            self.report.edits.push(Edit {
+                start: at_sign,
+                end: at_sign + "@import".len(),
+                with: REFUSED_AT_RULE,
+            });
+            if self.report.refused.len() < MAX_REFUSED_NAMED {
+                self.report.refused.push(target);
+            }
+        } else if self.report.imports.len() < MAX_IMPORTS_PER_SHEET {
             self.report.imports.push(target);
         }
     }

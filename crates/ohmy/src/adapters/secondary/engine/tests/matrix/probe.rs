@@ -45,7 +45,7 @@ pub fn page(html: &str, css: &str) -> Page {
     let mut doc = EngineDocument::from_html(html, EngineOptions::default()).expect("parses");
     doc.add_stylesheet(RESET).expect("reset");
     let sheet = doc.add_stylesheet(css).expect("sheet");
-    doc.resolve(0.0);
+    doc.resolve(0.0).expect("resolve");
     Page { doc, sheet }
 }
 
@@ -60,7 +60,7 @@ impl Page {
     }
 
     pub fn resolve(&mut self, at: f64) {
-        self.doc.resolve(at);
+        self.doc.resolve(at).expect("resolve");
     }
 
     /// `(x, y, width, height)` of the element.

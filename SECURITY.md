@@ -35,18 +35,22 @@ planned ones apart.
   paths. Anything outside the root is `LoadError::OutsideRoot`. One race remains: a local
   process that can rewrite files inside the served directory while a load is in flight.
 - Resource limits, on by default (`Limits::default()`): HTML bytes, DOM depth, node
-  count, attributes per element, stylesheet bytes, selector complexity, `@import` depth,
-  decoded image pixels (per image and per document), font bytes, resource bytes (per
-  resource and per document), requests per document, `data:` URL bytes, and CSS nesting
-  and rule count. A crossing returns a typed error naming the limit. Document limits are
-  checked before the parse and again on the finished tree. These bound sizes and counts,
-  not CPU time, and image formats other than PNG, GIF, JPEG, WebP and BMP, and SVG, are
-  only held to the byte limits. See `docs/security.md`.
+  count, attributes per element, stylesheet bytes, inline style bytes, selector
+  complexity, `@import` depth, table columns per row, decoded image pixels (per image
+  and per document), font bytes, resource bytes (per resource and per document),
+  requests per document, `data:` URL bytes, and CSS nesting and rule count. A crossing
+  returns a typed error naming the limit. Document limits are checked before the parse
+  and again on the finished tree. These bound sizes and counts, not CPU time, and image
+  formats other than PNG, GIF, JPEG, WebP and BMP are only held to the byte limits. SVG
+  is not decoded at all, so it cannot read a local file through an `<image href>`.
+  See `docs/security.md`.
 - Graceful degradation in the engine adapter: a missing or refused resource leaves an
   empty box or a fallback font, a CSS parse error drops the rule, and each failure is
   kept once in a typed, capped error list (`EngineDocument::take_resource_errors`).
-  Corrupt images and fonts whose header is broken are reported. Property tests over
-  random HTML and CSS found one Blitz panic, now avoided; they can't rule out others.
+  Corrupt images and fonts whose header is broken are reported. A panic inside Blitz,
+  Stylo, Taffy or Parley is caught and reported as `EngineError::EnginePanic` rather
+  than reaching the host, and the document is marked poisoned; a stack overflow is not
+  caught.
 - The manifest denies these lints for all three crates (each crate sets
   `[lints] workspace = true`): rustc `warnings`, and clippy `unwrap_used`,
   `expect_used`, `panic`, `indexing_slicing`, `cast_ptr_alignment` and the

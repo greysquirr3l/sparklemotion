@@ -126,8 +126,8 @@ fn viewport_and_scale_reach_media_queries_and_units() {
         .expect("viewport"),
         ..MediaFeatures::default()
     };
-    doc.set_media(media);
-    doc.resolve(0.0);
+    doc.set_media(media).expect("media");
+    doc.resolve(0.0).expect("resolve");
     // CSS pixels do not change with the device pixel ratio, only the viewport size does.
     assert_eq!(xywh(rect(&doc, "a")), (0.0, 0.0, 200.0, 99.0));
     assert_eq!(doc.media(), media);
@@ -136,7 +136,7 @@ fn viewport_and_scale_reach_media_queries_and_units() {
 #[test]
 fn layout_snapshot_lists_every_element_box_in_document_order() {
     let doc = styled("<body><div id=a></div></body>", &css("#a{height:12px}"));
-    let snap = doc.layout_snapshot();
+    let snap = doc.layout_snapshot().expect("snapshot");
     let a = by_id(&doc, "a");
     assert_eq!(snap.rect_of(a).map(|r| r.size.height.0), Some(12.0));
     assert_eq!(snap.boxes().first().map(|b| Some(b.node)), Some(doc.root()));
@@ -150,8 +150,8 @@ fn node_at_point_finds_the_topmost_element_in_css_pixels() {
         &css("#a{height:30px}#b{height:30px}"),
     );
     let at = |x, y| doc.node_at_point(Point::new(Px(x), Px(y)));
-    assert_eq!(at(10.0, 10.0), Some(by_id(&doc, "a")));
-    assert_eq!(at(10.0, 40.0), Some(by_id(&doc, "b")));
-    assert_eq!(at(-1.0, 10.0), None);
-    assert_eq!(at(10.0, 700.0), None);
+    assert_eq!(at(10.0, 10.0), Ok(Some(by_id(&doc, "a"))));
+    assert_eq!(at(10.0, 40.0), Ok(Some(by_id(&doc, "b"))));
+    assert_eq!(at(-1.0, 10.0), Ok(None));
+    assert_eq!(at(10.0, 700.0), Ok(None));
 }

@@ -24,12 +24,15 @@
 //! - [`ports`]: implementations of the application handlers' port traits
 
 mod admission;
+mod css_lengths;
 mod css_scan;
 mod data_url;
 mod diagnostics;
 mod document;
 mod dom_check;
+mod edit;
 mod error;
+mod guard;
 mod html_scan;
 mod limits;
 mod loader;
@@ -39,11 +42,13 @@ mod ports;
 mod prefs;
 mod provider;
 mod query;
+mod snapshot;
 mod sniff;
 mod states;
 
 pub use document::{EngineDocument, EngineOptions, EngineParser};
 pub use error::{EngineError, NameKind};
+pub use guard::silence_contained_panics;
 pub use limits::{LimitKind, Limits};
 pub use loader::{ChainLoader, EmbeddedLoader, FileLoader, LoadError, ResourceLoader, ResourceUrl};
 

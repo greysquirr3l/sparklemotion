@@ -43,13 +43,21 @@ pub enum LoadError {
         /// The requested URL.
         url: String,
     },
-    /// The path resolves outside the directory the file loader is confined to.
-    #[error("{} is outside the allowed directory {}", path.display(), root.display())]
+    /// The path resolves outside the directory the file loader is confined to. It carries the
+    /// URL that was asked for and nothing about where it resolved to: the resolved path would
+    /// tell a document whether a file exists outside the directory.
+    #[error("{url}: outside the allowed directory")]
     OutsideRoot {
-        /// The canonicalised path that was requested.
-        path: PathBuf,
-        /// The canonicalised allowed directory.
-        root: PathBuf,
+        /// The requested URL.
+        url: String,
+    },
+    /// A URL in the document, or the target of an `@import`, does not resolve against the
+    /// document's base URL (or is empty). Blitz panics on such a value, so the attribute or
+    /// rule is dropped before the engine sees it.
+    #[error("{url:?} cannot be resolved against the document's base URL; it was dropped")]
+    Unresolvable {
+        /// The value as written, cut short when very long.
+        url: String,
     },
     /// The URL cannot be turned into a file path.
     #[error("{url}: not a usable file path")]
@@ -293,18 +301,21 @@ impl ResourceLoader for FileLoader {
             },
         })?;
         if !path.starts_with(&self.root) {
-            return Err(LoadError::OutsideRoot {
-                path,
-                root: self.root.clone(),
-            });
+            return Err(LoadError::OutsideRoot { url: text });
         }
         let io = |e: std::io::Error| LoadError::Io {
             url: text.clone(),
             kind: e.kind(),
         };
-        let file = std::fs::File::open(&path).map_err(io)?;
+        // Look before opening: opening a FIFO for reading blocks until a writer shows up, so a
+        // `mkfifo` inside the directory would hang the load for good.
+        if !std::fs::metadata(&path).map_err(io)?.is_file() {
+            return Err(LoadError::InvalidPath { url: text.clone() });
+        }
+        let file = open_regular(&path).map_err(io)?;
+        // The path could have been swapped for a FIFO or device after the look above. The open
+        // did not block (see `open_regular`), and this checks the file that was really opened.
         let meta = file.metadata().map_err(io)?;
-        // A FIFO or device inside the directory would block or never end.
         if !meta.is_file() {
             return Err(LoadError::InvalidPath { url: text.clone() });
         }
@@ -318,6 +329,23 @@ impl ResourceLoader for FileLoader {
         check_size(&text, bytes.len() as u64, max_bytes)?;
         Ok(bytes)
     }
+}
+
+/// Opens a file for reading without ever blocking on it and without following a symlink in the
+/// last path component. `O_NONBLOCK` makes opening a FIFO return at once instead of waiting for
+/// a writer; the caller then sees it is not a regular file.
+#[cfg(unix)]
+fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(path)
+}
+
+#[cfg(not(unix))]
+fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::File::open(path)
 }
 
 /// Serves `embedded:` URLs from byte slices compiled into the program, keyed by URL path.

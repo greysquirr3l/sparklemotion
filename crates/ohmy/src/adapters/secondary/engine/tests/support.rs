@@ -7,7 +7,7 @@ use crate::domain::ids::NodeId;
 /// Parses and resolves a page at the default 800 by 600 viewport.
 pub(super) fn page(html: &str) -> EngineDocument {
     let mut doc = EngineDocument::from_html(html, EngineOptions::default()).expect("parses");
-    doc.resolve(0.0);
+    doc.resolve(0.0).expect("resolve");
     doc
 }
 
@@ -15,7 +15,7 @@ pub(super) fn page(html: &str) -> EngineDocument {
 pub(super) fn styled(html: &str, css: &str) -> EngineDocument {
     let mut doc = EngineDocument::from_html(html, EngineOptions::default()).expect("parses");
     doc.add_stylesheet(css).expect("adds");
-    doc.resolve(0.0);
+    doc.resolve(0.0).expect("resolve");
     doc
 }
 

@@ -76,7 +76,7 @@ impl ErrorLog {
 
     /// Records a failure once. A repeat of one already kept is ignored, so a page that uses a
     /// missing image in twenty places reports it once.
-    fn push(&mut self, error: LoadError) {
+    pub(super) fn push(&mut self, error: LoadError) {
         if self.errors.contains(&error) {
             return;
         }

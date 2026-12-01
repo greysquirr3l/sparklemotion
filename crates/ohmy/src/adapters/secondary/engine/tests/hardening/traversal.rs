@@ -281,7 +281,7 @@ fn parse_with_site(
         .with_base_url(base.as_str())
         .with_loader(fixture.loader()?);
     let mut doc = EngineDocument::from_html(html, options)?;
-    doc.resolve(0.0);
+    doc.resolve(0.0).expect("resolve");
     Ok(doc)
 }
 

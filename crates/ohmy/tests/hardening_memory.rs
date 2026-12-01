@@ -192,7 +192,7 @@ fn resources_are_refused_after_reading_only_their_headers() -> TestResult {
     let (doc, peak) = measure(|| {
         let mut doc =
             EngineDocument::from_html("<img src=huge.png width=100 height=100>", options)?;
-        doc.resolve(0.0);
+        doc.resolve(0.0)?;
         Ok::<_, EngineError>(doc)
     });
     let doc = doc?;
@@ -235,7 +235,8 @@ fn worst_accepted_documents() -> TestResult {
     let started = std::time::Instant::now();
     let (doc, _) = measure(|| parse(&tenth));
     let mut doc = doc?;
-    let ((), resolved) = measure(|| doc.resolve(0.0));
+    let (resolved_ok, resolved) = measure(|| doc.resolve(0.0));
+    resolved_ok?;
     eprintln!(
         "10 000 spans, cascade and layout: peak +{} MiB more, {:?}",
         resolved / MIB,
@@ -253,9 +254,9 @@ fn worst_accepted_documents() -> TestResult {
         std::thread::Builder::new().stack_size(8 * MIB).spawn(
             move || -> Result<usize, EngineError> {
                 let mut doc = parse(&deepest)?;
-                doc.resolve(0.0);
+                doc.resolve(0.0)?;
                 // A document is not Send, so it is built, used and dropped on this thread.
-                Ok(doc.layout_snapshot().boxes().len())
+                Ok(doc.layout_snapshot()?.boxes().len())
             },
         )
     });

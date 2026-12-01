@@ -7,7 +7,7 @@
 use proptest::prelude::*;
 use proptest::test_runner::{Config, TestRunner};
 
-use super::support::{MapLoader, options};
+use super::support::{MapLoader, base, options};
 use crate::adapters::secondary::engine::css_scan::scan_css;
 use crate::adapters::secondary::engine::dom_check::tree_stats;
 use crate::adapters::secondary::engine::html_scan::scan_html;
@@ -120,7 +120,7 @@ fn hardening_prop_random_html_never_panics() {
             for limits in [Limits::default(), tight()] {
                 match EngineDocument::from_html(&html, options(&loader, limits)) {
                     Ok(mut doc) => {
-                        doc.resolve(0.0);
+                        doc.resolve(0.0).expect("resolve");
                         let _ = doc.take_resource_errors();
                         let _ = doc.layout_snapshot();
                     }
@@ -146,7 +146,7 @@ fn hardening_prop_random_css_never_panics() {
                 Ok(_) | Err(EngineError::LimitExceeded { .. }) => {}
                 Err(other) => prop_assert!(false, "unexpected error {other}"),
             }
-            doc.resolve(0.0);
+            doc.resolve(0.0).expect("resolve");
             Ok(())
         })
         .expect("no case panicked");
@@ -159,7 +159,9 @@ fn hardening_prop_random_css_in_a_style_element_never_panics() {
             let html =
                 format!("<head><style>{css}</style></head><body><div id=a class=b>x</div></body>");
             match EngineDocument::from_html(&html, EngineOptions::default().with_limits(tight())) {
-                Ok(mut doc) => doc.resolve(0.0),
+                Ok(mut doc) => {
+                    let _ = doc.resolve(0.0);
+                }
                 Err(EngineError::LimitExceeded { .. }) => {}
                 Err(other) => prop_assert!(false, "unexpected error {other}"),
             }
@@ -175,8 +177,8 @@ fn hardening_prop_the_scans_accept_any_text_without_panicking() {
             &(soup(html_piece(), 60), soup(css_piece(), 60)),
             |(html, css)| {
                 for limits in [Limits::default(), tight(), Limits::unlimited()] {
-                    let _ = scan_html(&html, &limits);
-                    let _ = scan_css(&css, &limits);
+                    let _ = scan_html(&html, &limits, &base());
+                    let _ = scan_css(&css, &limits, &base());
                 }
                 Ok(())
             },
@@ -189,8 +191,8 @@ fn hardening_prop_the_scans_accept_any_bytes_that_form_text() {
     runner(500)
         .run(&prop::collection::vec(any::<u8>(), 0..400), |bytes| {
             let text = String::from_utf8_lossy(&bytes);
-            let _ = scan_html(&text, &tight());
-            let _ = scan_css(&text, &tight());
+            let _ = scan_html(&text, &tight(), &base());
+            let _ = scan_css(&text, &tight(), &base());
             Ok(())
         })
         .expect("no case panicked");
@@ -244,7 +246,7 @@ fn hardening_prop_the_scan_never_rejects_a_well_formed_page_that_fits() {
                 .with_limit(LimitKind::NodeCount, stats.nodes)
                 .with_limit(LimitKind::DomDepth, stats.depth)
                 .with_limit(LimitKind::AttributeCount, stats.attributes);
-            prop_assert_eq!(scan_html(&html, &exact), Ok(()));
+            prop_assert!(scan_html(&html, &exact, &base()).is_ok());
             prop_assert!(
                 EngineDocument::from_html(&html, EngineOptions::default().with_limits(exact))
                     .is_ok()

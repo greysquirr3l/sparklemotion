@@ -23,7 +23,7 @@ const CSS: &str = ".row{display:flex;gap:4px;padding:2px}.cell{flex:1}.cell.on{c
 fn build(html: &str) -> EngineDocument {
     let mut doc = EngineDocument::from_html(html, EngineOptions::default()).expect("parses");
     doc.add_stylesheet(CSS).expect("adds");
-    doc.resolve(0.0);
+    doc.resolve(0.0).expect("resolve");
     doc
 }
 
@@ -40,7 +40,7 @@ fn a_small_mutation_resolves_faster_than_a_full_rebuild() {
         let at = f64::from(step);
         let started = Instant::now();
         doc.toggle_class(cell, "on", None).expect("toggles");
-        doc.resolve(at);
+        doc.resolve(at).expect("resolve");
         fastest = fastest.min(started.elapsed());
     }
     assert!(

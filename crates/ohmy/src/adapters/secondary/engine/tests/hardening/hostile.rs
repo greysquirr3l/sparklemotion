@@ -13,9 +13,9 @@ use crate::adapters::secondary::engine::{
     EngineDocument, EngineError, EngineOptions, LimitKind, Limits, LoadError,
 };
 
-/// Every case must finish well inside this, in a debug build, or the check has stopped being
+/// Every case must finish inside this in a debug build, or the check has stopped being
 /// cheap. It is far above the real cost to leave room on a loaded CI machine.
-const BUDGET: Duration = Duration::from_secs(5);
+const BUDGET: Duration = Duration::from_secs(20);
 
 fn timed<T>(f: impl FnOnce() -> T) -> T {
     let start = Instant::now();

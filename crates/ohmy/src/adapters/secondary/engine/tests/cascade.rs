@@ -60,11 +60,11 @@ fn custom_properties_can_be_set_from_rust_for_theming() {
     let root = doc.root().expect("root");
     doc.set_custom_property(root, "--brand", "rgb(200, 100, 50)")
         .expect("sets");
-    doc.resolve(0.0);
+    doc.resolve(0.0).expect("resolve");
     assert_eq!(color(&doc, "a"), "rgb(200, 100, 50)");
     doc.remove_custom_property(root, "--brand")
         .expect("removes");
-    doc.resolve(0.0);
+    doc.resolve(0.0).expect("resolve");
     assert_eq!(color(&doc, "a"), "rgb(1, 1, 1)");
     assert!(doc.set_custom_property(root, "brand", "red").is_err());
 }
@@ -79,11 +79,11 @@ fn hover_follows_the_state_the_caller_supplies() {
     assert_eq!(color(&doc, "a"), "rgb(1, 1, 1)");
     doc.set_state(a, ElementState::Hover, true).expect("sets");
     assert!(doc.has_state(a, ElementState::Hover).expect("reads"));
-    doc.resolve(0.0);
+    doc.resolve(0.0).expect("resolve");
     assert_eq!(color(&doc, "a"), "rgb(2, 2, 2)");
     doc.set_state(a, ElementState::Hover, false)
         .expect("clears");
-    doc.resolve(0.0);
+    doc.resolve(0.0).expect("resolve");
     assert_eq!(color(&doc, "a"), "rgb(1, 1, 1)");
 }
 
@@ -98,20 +98,20 @@ fn active_focus_checked_and_disabled_states_drive_their_pseudo_classes() {
     let (b, c, d) = (by_id(&doc, "b"), by_id(&doc, "c"), by_id(&doc, "d"));
     doc.set_state(b, ElementState::Active, true)
         .expect("active");
-    doc.resolve(0.0);
+    doc.resolve(0.0).expect("resolve");
     assert_eq!(color(&doc, "b"), "rgb(2, 2, 2)");
     doc.set_state(b, ElementState::Active, false)
         .expect("active off");
     doc.set_state(b, ElementState::Focus, true).expect("focus");
-    doc.resolve(0.0);
+    doc.resolve(0.0).expect("resolve");
     assert_eq!(color(&doc, "b"), "rgb(3, 3, 3)");
     doc.set_state(b, ElementState::Disabled, true)
         .expect("disabled");
-    doc.resolve(0.0);
+    doc.resolve(0.0).expect("resolve");
     assert_eq!(color(&doc, "b"), "rgb(4, 4, 4)");
     doc.set_state(c, ElementState::Checked, true)
         .expect("checked");
-    doc.resolve(0.0);
+    doc.resolve(0.0).expect("resolve");
     assert_eq!(color(&doc, "c"), "rgb(5, 5, 5)");
     assert!(doc.set_state(d, ElementState::Disabled, true).is_err());
 }
@@ -127,8 +127,9 @@ fn color_scheme_from_the_caller_selects_media_rules() {
     doc.set_media(MediaFeatures {
         color_scheme: ColorScheme::Dark,
         ..MediaFeatures::default()
-    });
-    doc.resolve(0.0);
+    })
+    .expect("media");
+    doc.resolve(0.0).expect("resolve");
     assert_eq!(color(&doc, "a"), "rgb(9, 9, 9)");
 }
 
@@ -146,8 +147,9 @@ fn resolution_media_feature_follows_the_scale() {
     doc.set_media(MediaFeatures {
         viewport,
         ..MediaFeatures::default()
-    });
-    doc.resolve(0.0);
+    })
+    .expect("media");
+    doc.resolve(0.0).expect("resolve");
     assert_eq!(color(&doc, "a"), "rgb(9, 9, 9)");
 }
 
@@ -172,10 +174,10 @@ fn has_selector_restyles_when_the_class_is_added_and_removed_later() {
     };
     assert_eq!(height(&doc), 10.0);
     doc.add_class(i, "x").expect("adds");
-    doc.resolve(0.1);
+    doc.resolve(0.1).expect("resolve");
     assert_eq!(height(&doc), 50.0);
     doc.remove_class(i, "x").expect("removes");
-    doc.resolve(0.2);
+    doc.resolve(0.2).expect("resolve");
     assert_eq!(height(&doc), 10.0);
 }
 

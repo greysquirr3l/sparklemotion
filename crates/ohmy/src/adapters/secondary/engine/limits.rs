@@ -26,8 +26,12 @@ pub enum LimitKind {
     NodeCount,
     /// Attributes on one element.
     AttributeCount,
+    /// Columns one table row may span, summed over the `colspan` of its cells.
+    TableColumns,
     /// Size of one stylesheet.
     StylesheetBytes,
+    /// Size of one `style` attribute, or one inline style value set through the mutation API.
+    InlineStyleBytes,
     /// Tokens in one selector.
     SelectorComplexity,
     /// Nesting of `@import` rules.
@@ -58,12 +62,14 @@ pub enum LimitKind {
 
 impl LimitKind {
     /// Every kind, in the order [`Limits`] declares them.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 20] = [
         Self::HtmlBytes,
         Self::DomDepth,
         Self::NodeCount,
         Self::AttributeCount,
+        Self::TableColumns,
         Self::StylesheetBytes,
+        Self::InlineStyleBytes,
         Self::SelectorComplexity,
         Self::ImportDepth,
         Self::ImagePixels,
@@ -87,7 +93,9 @@ impl LimitKind {
             Self::DomDepth => "max_dom_depth",
             Self::NodeCount => "max_node_count",
             Self::AttributeCount => "max_attributes_per_element",
+            Self::TableColumns => "max_table_columns",
             Self::StylesheetBytes => "max_stylesheet_bytes",
+            Self::InlineStyleBytes => "max_inline_style_bytes",
             Self::SelectorComplexity => "max_selector_complexity",
             Self::ImportDepth => "max_import_depth",
             Self::ImagePixels => "max_image_pixels",
@@ -154,8 +162,15 @@ pub struct Limits {
     pub max_node_count: usize,
     /// Most attributes on one element. Default 128.
     pub max_attributes_per_element: usize,
+    /// Most columns one table row may span, summed over the `colspan` of its cells. Default
+    /// 1000. Blitz counts table columns in a `u16`, so a wider row overflows that counter and
+    /// the layout panics.
+    pub max_table_columns: usize,
     /// Largest single stylesheet, in bytes. Default 1 MiB.
     pub max_stylesheet_bytes: usize,
+    /// Largest `style` attribute value, or inline style value set through the mutation API, in
+    /// bytes. Default 64 KiB.
+    pub max_inline_style_bytes: usize,
     /// Most tokens in one selector. Default 512.
     pub max_selector_complexity: usize,
     /// Deepest `@import` chain below a linked stylesheet. Default 4. Blitz stops at 16 on its
@@ -199,7 +214,9 @@ impl Default for Limits {
             max_dom_depth: 256,
             max_node_count: 100_000,
             max_attributes_per_element: 128,
+            max_table_columns: 1000,
             max_stylesheet_bytes: MIB,
+            max_inline_style_bytes: 64 * KIB,
             max_selector_complexity: 512,
             max_import_depth: 4,
             max_image_pixels: 4096 * 4096,
@@ -227,7 +244,9 @@ impl Limits {
             max_dom_depth: usize::MAX,
             max_node_count: usize::MAX,
             max_attributes_per_element: usize::MAX,
+            max_table_columns: usize::MAX,
             max_stylesheet_bytes: usize::MAX,
+            max_inline_style_bytes: usize::MAX,
             max_selector_complexity: usize::MAX,
             max_import_depth: usize::MAX,
             max_image_pixels: usize::MAX,
@@ -278,7 +297,9 @@ impl Limits {
             LimitKind::DomDepth => &mut self.max_dom_depth,
             LimitKind::NodeCount => &mut self.max_node_count,
             LimitKind::AttributeCount => &mut self.max_attributes_per_element,
+            LimitKind::TableColumns => &mut self.max_table_columns,
             LimitKind::StylesheetBytes => &mut self.max_stylesheet_bytes,
+            LimitKind::InlineStyleBytes => &mut self.max_inline_style_bytes,
             LimitKind::SelectorComplexity => &mut self.max_selector_complexity,
             LimitKind::ImportDepth => &mut self.max_import_depth,
             LimitKind::ImagePixels => &mut self.max_image_pixels,

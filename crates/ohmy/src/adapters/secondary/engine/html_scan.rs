@@ -12,16 +12,96 @@
 //!   do not deepen the nesting, because the parser closes them implicitly;
 //! - the nesting starts at 2, for the `html` and `body` the parser always supplies.
 //!
+//! A start tag that ends in `/>` closes nothing in HTML unless the element is void or sits in
+//! `SVG` or `MathML`, so `<div/>` deepens the nesting like `<div>`. Inside `svg` and `math` the
+//! slash is honoured, except for the tags that break out of foreign content.
+//!
 //! The tree check after parsing (`dom_check`) is exact and has the last word; this pass exists
 //! to bound the memory a document can make the parser use before that check runs. It also
 //! reads `<iframe srcdoc>` values as nested documents, because Blitz parses them into
 //! sub-documents the tree check does not enter.
+//!
+//! The scan also removes what Blitz panics on. An attribute that holds a URL Blitz cannot
+//! resolve against the base (`src="http://["`) is renamed to `data-ohmy-refused`, and an
+//! `@import` with no usable target inside `<style>` becomes an unknown at-rule. Both come back
+//! as edits plus a typed error, so the rest of the document renders. The scan decodes only the
+//! character references it knows, so a URL written with an exotic named reference can still get
+//! through; the engine then panics, and `guard::contain` turns that into an error.
 
+use blitz_traits::net::Url;
+
+use super::css_lengths::clamp_css_lengths;
 use super::css_scan::scan_css;
+use super::edit::{Edit, shift};
 use super::limits::{Exceeded, LimitKind, Limits, widen};
+use super::loader::{LoadError, shorten};
 
 /// Blitz stops loading nested documents at this depth, so the scan does not need to go deeper.
 const MAX_SRCDOC_DEPTH: usize = 10;
+
+/// Attributes whose value Blitz resolves as a URL, now or when the element is activated.
+pub(super) const URL_ATTRIBUTES: &[&[u8]] = &[
+    b"href",
+    b"src",
+    b"action",
+    b"formaction",
+    b"poster",
+    b"data",
+    b"background",
+];
+
+/// What an attribute is renamed to when its URL cannot be resolved.
+const REFUSED_ATTRIBUTE: &str = "data-ohmy-refused";
+
+/// Elements that leave `SVG` or `MathML` content when they start, so a `/` on them does not close
+/// anything.
+const BREAKOUT: &[&[u8]] = &[
+    b"b",
+    b"big",
+    b"blockquote",
+    b"body",
+    b"br",
+    b"center",
+    b"code",
+    b"dd",
+    b"div",
+    b"dl",
+    b"dt",
+    b"em",
+    b"embed",
+    b"h1",
+    b"h2",
+    b"h3",
+    b"h4",
+    b"h5",
+    b"h6",
+    b"head",
+    b"hr",
+    b"i",
+    b"img",
+    b"li",
+    b"listing",
+    b"menu",
+    b"meta",
+    b"nobr",
+    b"ol",
+    b"p",
+    b"pre",
+    b"ruby",
+    b"s",
+    b"small",
+    b"span",
+    b"strong",
+    b"strike",
+    b"sub",
+    b"sup",
+    b"table",
+    b"tt",
+    b"u",
+    b"ul",
+    b"var",
+    b"font",
+];
 
 const VOID: &[&[u8]] = &[
     b"area",
@@ -95,39 +175,70 @@ fn is_any(name: &[u8], list: &[&[u8]]) -> bool {
     list.iter().any(|item| name.eq_ignore_ascii_case(item))
 }
 
-/// Measures `html` against the document limits. `Ok` means the scan found no crossing, not
-/// that the document is valid.
-pub(super) fn scan_html(html: &str, limits: &Limits) -> Result<(), Exceeded> {
+/// What a scan that crossed no limit found to cut out.
+#[derive(Debug, Default)]
+pub(super) struct HtmlReport {
+    /// Edits for the source text, sorted and not overlapping.
+    pub(super) edits: Vec<Edit>,
+    /// One error per value that was cut out.
+    pub(super) refused: Vec<LoadError>,
+}
+
+/// Measures `html` against the document limits and finds what to cut out. `Ok` means the scan
+/// found no crossing, not that the document is valid. `base` is what URLs resolve against.
+pub(super) fn scan_html(html: &str, limits: &Limits, base: &Url) -> Result<HtmlReport, Exceeded> {
     let mut nodes = 0;
-    scan_document(html, limits, &mut nodes, 0)
+    scan_document(html, limits, base, &mut nodes, 0)
 }
 
 fn scan_document(
     html: &str,
     limits: &Limits,
+    base: &Url,
     nodes: &mut usize,
     nesting: usize,
-) -> Result<(), Exceeded> {
+) -> Result<HtmlReport, Exceeded> {
     Tokenizer {
         bytes: html.as_bytes(),
         at: 0,
         limits,
+        base,
         nodes,
         depth: 2,
+        columns: 0,
+        foreign: 0,
         nesting,
+        report: HtmlReport::default(),
     }
     .run()
+}
+
+/// True when `value` is a URL Blitz can resolve against `base`.
+pub(super) fn url_resolves(value: &str, base: &Url) -> bool {
+    base.join(value).is_ok()
+}
+
+/// An attribute value and where it sits in the source, so the scan can rewrite it in place.
+struct AttributeValue<'a> {
+    text: &'a str,
+    value_at: (usize, usize),
 }
 
 struct Tokenizer<'a> {
     bytes: &'a [u8],
     at: usize,
     limits: &'a Limits,
+    base: &'a Url,
     /// Shared with nested `srcdoc` documents, so one document cannot hide its size in them.
     nodes: &'a mut usize,
     depth: usize,
+    /// Columns the current table row spans, summed over the `colspan` of its cells.
+    columns: usize,
+    /// Open `svg` and `math` elements, where a trailing `/` does close an element.
+    foreign: usize,
     /// How many `srcdoc` levels deep this tokenizer is.
     nesting: usize,
+    report: HtmlReport,
 }
 
 impl<'a> Tokenizer<'a> {
@@ -140,7 +251,7 @@ impl<'a> Tokenizer<'a> {
         self.limits.check(LimitKind::NodeCount, widen(*self.nodes))
     }
 
-    fn run(mut self) -> Result<(), Exceeded> {
+    fn run(mut self) -> Result<HtmlReport, Exceeded> {
         while self.at < self.bytes.len() {
             if self.peek(0) == Some(b'<') {
                 self.markup()?;
@@ -148,7 +259,8 @@ impl<'a> Tokenizer<'a> {
                 self.text()?;
             }
         }
-        Ok(())
+        self.report.edits.sort_by_key(|e| e.start);
+        Ok(self.report)
     }
 
     /// A text run counts as one node when it holds anything but whitespace.
@@ -219,8 +331,11 @@ impl<'a> Tokenizer<'a> {
 
     fn end_tag(&mut self) {
         self.at += 2;
-        let neutral = is_any(self.name(), DEPTH_NEUTRAL);
-        if !neutral {
+        let name = self.name();
+        if is_any(name, &[b"svg", b"math"]) {
+            self.foreign = self.foreign.saturating_sub(1);
+        }
+        if !is_any(name, DEPTH_NEUTRAL) {
             self.depth = self.depth.saturating_sub(1).max(2);
         }
         self.skip_past(b">");
@@ -230,58 +345,155 @@ impl<'a> Tokenizer<'a> {
         self.at += 1;
         let name = self.name();
         self.count_node()?;
-        let (self_closing, srcdoc) = self.attributes(is_any(name, &[b"iframe"]))?;
+        let (slash, srcdoc, colspan) = self.attributes(is_any(name, &[b"iframe"]))?;
+        // A row of cells wider than the column limit overflows the counter Blitz lays a
+        // table out with, so the row is refused before it is built.
+        if is_any(name, &[b"td", b"th"]) {
+            self.columns = self.columns.saturating_add(colspan);
+            self.limits
+                .check(LimitKind::TableColumns, widen(self.columns))?;
+        } else if is_any(name, &[b"tr"]) {
+            self.columns = 0;
+        }
+        let is_root_of_foreign = is_any(name, &[b"svg", b"math"]);
+        if is_any(name, BREAKOUT) {
+            self.foreign = 0;
+        }
+        // The HTML parser ignores a trailing `/` on an element that is not void, so `<div/>` is
+        // an open div. Only inside foreign content does it close the element.
+        let closed_by_slash = slash && (self.foreign > 0 || is_root_of_foreign);
+        if is_root_of_foreign && !closed_by_slash {
+            self.foreign = self.foreign.saturating_add(1);
+        }
         let void = is_any(name, VOID);
-        if !(void || self_closing || is_any(name, DEPTH_NEUTRAL)) {
+        if !(void || closed_by_slash || is_any(name, DEPTH_NEUTRAL)) {
             self.depth = self.depth.saturating_add(1);
             self.limits.check(LimitKind::DomDepth, widen(self.depth))?;
         }
-        if let Some(doc) = srcdoc
+        if let Some((doc, name_at)) = srcdoc
             && self.nesting < MAX_SRCDOC_DEPTH
         {
-            scan_document(&doc, self.limits, self.nodes, self.nesting + 1)?;
+            let nested = scan_document(&doc, self.limits, self.base, self.nodes, self.nesting + 1)?;
+            if !nested.edits.is_empty() {
+                // Edits inside an entity-encoded value cannot be mapped back, so the nested
+                // document is dropped whole.
+                self.refuse_attribute(name_at, nested.refused.into_iter().next());
+            }
         }
-        if !self_closing && is_any(name, RAW_TEXT) {
+        if !closed_by_slash && is_any(name, RAW_TEXT) {
             self.raw_text(name)?;
         }
         Ok(())
     }
 
-    /// Reads attributes up to the `>` that closes the tag. Returns whether the tag was
-    /// self-closed and, for an iframe, the decoded `srcdoc` value.
-    fn attributes(&mut self, is_iframe: bool) -> Result<(bool, Option<String>), Exceeded> {
+    /// Cuts an attribute out by renaming it, and keeps the error for the report.
+    fn refuse_attribute(&mut self, name_at: (usize, usize), error: Option<LoadError>) {
+        self.report.edits.push(Edit {
+            start: name_at.0,
+            end: name_at.1,
+            with: REFUSED_ATTRIBUTE,
+        });
+        if let Some(error) = error {
+            self.report.refused.push(error);
+        }
+    }
+
+    /// Reads attributes up to the `>` that closes the tag. Returns whether the tag ended in
+    /// `/>`, the decoded `srcdoc` value of an iframe with the span of its name, and the
+    /// `colspan` of a table cell.
+    #[expect(
+        clippy::type_complexity,
+        reason = "a one-off triple returned to the one caller"
+    )]
+    fn attributes(
+        &mut self,
+        is_iframe: bool,
+    ) -> Result<(bool, Option<(String, (usize, usize))>, usize), Exceeded> {
         let mut count = 0_usize;
         let mut srcdoc = None;
-        let mut self_closing = false;
+        let mut slash = false;
+        let mut colspan = 1_usize;
         while let Some(c) = self.peek(0) {
             match c {
                 b'>' => {
                     self.at += 1;
-                    return Ok((self_closing, srcdoc));
+                    return Ok((slash, srcdoc, colspan));
                 }
                 b'/' => {
-                    self_closing = self.peek(1) == Some(b'>');
+                    slash = self.peek(1) == Some(b'>');
                     self.at += 1;
                 }
                 c if c.is_ascii_whitespace() => self.at += 1,
                 _ => {
-                    self_closing = false;
+                    slash = false;
                     count += 1;
                     self.limits.check(LimitKind::AttributeCount, widen(count))?;
+                    let name_start = self.at;
                     let attr_name = self.name();
-                    let is_srcdoc = is_iframe && attr_name.eq_ignore_ascii_case(b"srcdoc");
+                    let name_at = (name_start, self.at);
                     let value = self.attribute_value();
-                    if is_srcdoc {
-                        srcdoc = value.map(decode_entities);
+                    if attr_name.eq_ignore_ascii_case(b"style")
+                        && let Some(style) = value.as_ref()
+                    {
+                        self.limits
+                            .check(LimitKind::InlineStyleBytes, widen(style.text.len()))?;
+                        self.clamp_style_value(style.value_at);
+                    }
+                    if attr_name.eq_ignore_ascii_case(b"colspan")
+                        && let Some(raw) = value.as_ref()
+                    {
+                        // A `colspan` that is not a number counts as one, as the HTML spec
+                        // says, and a value that does not fit a column count is refused with
+                        // the row.
+                        colspan = raw
+                            .text
+                            .trim()
+                            .parse::<usize>()
+                            .ok()
+                            .filter(|n| *n > 0)
+                            .unwrap_or(1);
+                    }
+                    if is_iframe && attr_name.eq_ignore_ascii_case(b"srcdoc") {
+                        srcdoc = value.map(|v| (decode_entities(v.text), v.value_at));
+                    } else if is_any(attr_name, URL_ATTRIBUTES)
+                        && let Some(raw) = value.as_ref()
+                    {
+                        let decoded = decode_entities(raw.text);
+                        if !url_resolves(&decoded, self.base) {
+                            let error = LoadError::Unresolvable {
+                                url: shorten(&decoded),
+                            };
+                            self.refuse_attribute(name_at, Some(error));
+                        }
                     }
                 }
             }
         }
-        Ok((self_closing, srcdoc))
+        Ok((slash, srcdoc, colspan))
+    }
+
+    /// Clamps the lengths in a `style` attribute value. A length too large for float layout
+    /// makes Parley abort while it breaks a line, so it is clamped to what the layout engine
+    /// can carry, as a browser would.
+    fn clamp_style_value(&mut self, value_at: (usize, usize)) {
+        let Some(text) = self
+            .bytes
+            .get(value_at.0..value_at.1)
+            .and_then(|b| std::str::from_utf8(b).ok())
+        else {
+            return;
+        };
+        for edit in clamp_css_lengths(text) {
+            self.report.edits.push(Edit {
+                start: value_at.0.saturating_add(edit.start),
+                end: value_at.0.saturating_add(edit.end),
+                with: edit.with,
+            });
+        }
     }
 
     /// Reads `= value` if present. The value is returned only as text, never interpreted.
-    fn attribute_value(&mut self) -> Option<&'a str> {
+    fn attribute_value(&mut self) -> Option<AttributeValue<'a>> {
         while self.peek(0).is_some_and(|c| c.is_ascii_whitespace()) {
             self.at += 1;
         }
@@ -313,9 +525,14 @@ impl<'a> Tokenizer<'a> {
             }
             end = self.at;
         }
-        self.bytes
+        let text = self
+            .bytes
             .get(start..end)
-            .and_then(|b| std::str::from_utf8(b).ok())
+            .and_then(|b| std::str::from_utf8(b).ok())?;
+        Some(AttributeValue {
+            text,
+            value_at: (start, end),
+        })
     }
 
     /// Skips element content that is text, measuring it as CSS when it is a stylesheet.
@@ -337,9 +554,19 @@ impl<'a> Tokenizer<'a> {
             self.at += 1;
         }
         if name.eq_ignore_ascii_case(b"style")
-            && let Some(css) = self.bytes.get(start..self.at)
+            && let Some(css) = self
+                .bytes
+                .get(start..self.at)
+                .and_then(|b| std::str::from_utf8(b).ok())
         {
-            scan_css(&String::from_utf8_lossy(css), self.limits)?;
+            let sheet = scan_css(css, self.limits, self.base)?;
+            self.report.edits.extend(shift(sheet.edits, start));
+            self.report.refused.extend(
+                sheet
+                    .refused
+                    .iter()
+                    .map(|t| LoadError::Unresolvable { url: shorten(t) }),
+            );
         }
         Ok(())
     }

@@ -2,14 +2,19 @@
 //! from `data-*` attributes, `hidden` toggles, inline style changes) are re-created by calling
 //! these from Rust; nothing here runs script.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use blitz_dom::{LocalName, QualName, local_name, ns};
 
 use crate::domain::ids::NodeId;
 
+use super::css_lengths::clamp_css_text;
 use super::document::EngineDocument;
 use super::error::EngineError;
+use super::html_scan::{URL_ATTRIBUTES, url_resolves};
+use super::limits::{LimitKind, widen};
+use super::loader::shorten;
 use super::names;
 use super::query::{blitz_id, domain_id};
 
@@ -47,10 +52,17 @@ impl EngineDocument {
     ) -> Result<(), EngineError> {
         let name = names::attribute(name)?;
         self.element(node)?;
-        self.doc
-            .mutate()
-            .set_attribute(blitz_id(node), attr_name(&name), value);
-        Ok(())
+        self.check_attribute_value(&name, value)?;
+        // A `style` value is CSS, so its lengths are clamped the way a stylesheet's are.
+        let value = if name.eq_ignore_ascii_case("style") {
+            Cow::Owned(clamp_css_text(value))
+        } else {
+            Cow::Borrowed(value)
+        };
+        self.guard_mut("set_attribute", |doc| {
+            doc.mutate()
+                .set_attribute(blitz_id(node), attr_name(&name), &value);
+        })
     }
 
     /// Removes an attribute. Removing one the element does not have is not an error.
@@ -62,9 +74,52 @@ impl EngineDocument {
     pub fn remove_attribute(&mut self, node: NodeId, name: &str) -> Result<(), EngineError> {
         let name = names::attribute(name)?;
         self.element(node)?;
-        self.doc
-            .mutate()
-            .clear_attribute(blitz_id(node), attr_name(&name));
+        self.guard_mut("remove_attribute", |doc| {
+            doc.mutate()
+                .clear_attribute(blitz_id(node), attr_name(&name));
+        })
+    }
+
+    /// Checks an attribute value the way the pre-parse scan checks the same attribute in
+    /// source: a `style` value is measured against the inline-style limit and scanned as CSS,
+    /// and a URL attribute must resolve against the base URL.
+    ///
+    /// The mutation API is a way around the source scan, so a caller that sets `src` to a URL
+    /// Blitz cannot resolve would put the same panic back into the engine.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::LimitExceeded`] when the value is over a limit and
+    /// [`EngineError::UnresolvableUrl`] when a URL attribute does not resolve.
+    fn check_attribute_value(&self, name: &str, value: &str) -> Result<(), EngineError> {
+        if name.eq_ignore_ascii_case("style") {
+            self.limits
+                .check(LimitKind::InlineStyleBytes, widen(value.len()))?;
+            // The CSS scan finds the `@import` rules Blitz panics on. A style attribute holds
+            // declarations, not at-rules, so a refused one is reported and the value is kept.
+            let report = super::css_scan::scan_css(value, &self.limits, &self.base)?;
+            if !report.refused.is_empty() {
+                let mut log = self
+                    .errors
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                for target in &report.refused {
+                    log.push(super::loader::LoadError::Unresolvable {
+                        url: shorten(target),
+                    });
+                }
+            }
+        }
+        if URL_ATTRIBUTES
+            .iter()
+            .any(|attr| name.as_bytes().eq_ignore_ascii_case(attr))
+            && !url_resolves(value, &self.base)
+        {
+            return Err(EngineError::UnresolvableUrl {
+                attribute: name.to_owned(),
+                url: shorten(value),
+            });
+        }
         Ok(())
     }
 
@@ -209,17 +264,19 @@ impl EngineDocument {
     ) -> Result<(), EngineError> {
         names::property(property)?;
         self.element(node)?;
-        if !self.doc.css_declaration_is_valid(property, value) {
+        self.limits
+            .check(LimitKind::InlineStyleBytes, widen(value.len()))?;
+        if !self.declaration_is_valid(property, value) {
             return Err(EngineError::InvalidDeclaration {
                 node,
                 property: property.to_owned(),
                 value: value.to_owned(),
             });
         }
-        self.doc
-            .mutate()
-            .set_style_property(blitz_id(node), property, value);
-        Ok(())
+        self.guard_mut("set_style_property", |doc| {
+            doc.mutate()
+                .set_style_property(blitz_id(node), property, value);
+        })
     }
 
     /// Removes one inline style property.
@@ -235,52 +292,124 @@ impl EngineDocument {
     ) -> Result<(), EngineError> {
         names::property(property)?;
         self.element(node)?;
-        self.doc
-            .mutate()
-            .remove_style_property(blitz_id(node), property);
-        Ok(())
+        self.guard_mut("remove_style_property", |doc| {
+            doc.mutate().remove_style_property(blitz_id(node), property);
+        })
     }
 
     /// Replaces the children of an element with one text node, or sets the content of a text
     /// node, like `textContent = ...`. The text is never parsed as markup.
     ///
+    /// The text of a `<style>` element is CSS, so it is scanned like a stylesheet: a rule
+    /// that crosses a limit is refused, and an `@import` that names no usable target is cut
+    /// out and reported through [`take_resource_errors`](EngineDocument::take_resource_errors).
+    ///
     /// # Errors
     ///
-    /// Returns [`EngineError::NodeNotFound`] or [`EngineError::LimitExceeded`].
+    /// Returns [`EngineError::NodeNotFound`], [`EngineError::LimitExceeded`], or
+    /// [`EngineError::EnginePanic`].
     pub fn set_text(&mut self, node: NodeId, text: &str) -> Result<(), EngineError> {
         self.limits.check_text(text.len())?;
         let is_element = self.node(node)?.is_element();
         let id = blitz_id(node);
-        let mut edit = self.doc.mutate();
-        if is_element {
-            edit.remove_and_drop_all_children(id);
-            if !text.is_empty() {
-                let child = edit.create_text_node(text);
-                edit.append_children(id, &[child]);
-            }
+        // An element's children are dropped before the new text node is added, so the count
+        // can rise by one at most; the dropped ones are subtracted afterwards.
+        let dropped = if is_element {
+            self.limits
+                .check(LimitKind::NodeCount, widen(self.nodes.saturating_add(1)))?;
+            self.limits.check(
+                LimitKind::DomDepth,
+                widen(self.depth_of(node)?.saturating_add(1)),
+            )?;
+            self.descendants(id)
         } else {
-            edit.set_node_text(id, text);
+            0
+        };
+        let text = if self.holds_css(id) {
+            self.checked_css(text)?.into_owned()
+        } else {
+            text.to_owned()
+        };
+        self.guard_mut("set_text", |doc| {
+            let mut edit = doc.mutate();
+            if is_element {
+                edit.remove_and_drop_all_children(id);
+                if !text.is_empty() {
+                    let child = edit.create_text_node(&text);
+                    edit.append_children(id, &[child]);
+                }
+            } else {
+                edit.set_node_text(id, &text);
+            }
+        })?;
+        if is_element {
+            self.nodes = self
+                .nodes
+                .saturating_sub(dropped)
+                .saturating_add(usize::from(!text.is_empty()));
         }
         Ok(())
+    }
+
+    /// True when the text under this node is a stylesheet: a `<style>` element, or a text
+    /// node inside one.
+    fn holds_css(&self, id: blitz_dom::NodeId) -> bool {
+        let is_style = |id: blitz_dom::NodeId| {
+            self.doc
+                .get_node(id)
+                .and_then(|n| n.element_data())
+                .is_some_and(|e| e.name.local == local_name!("style"))
+        };
+        is_style(id)
+            || self
+                .doc
+                .get_node(id)
+                .and_then(|n| n.parent)
+                .is_some_and(is_style)
+    }
+
+    /// The number of nodes under `id`, not counting `id`.
+    fn descendants(&self, id: blitz_dom::NodeId) -> usize {
+        let mut count = 0_usize;
+        let mut stack: Vec<blitz_dom::NodeId> = self
+            .doc
+            .get_node(id)
+            .into_iter()
+            .flat_map(|n| n.children.iter().copied())
+            .collect();
+        while let Some(next) = stack.pop() {
+            count = count.saturating_add(1);
+            if let Some(node) = self.doc.get_node(next) {
+                stack.extend(node.children.iter().copied());
+            }
+        }
+        count
     }
 
     /// Appends a new empty element to a parent and returns it.
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError::NodeNotFound`], [`EngineError::NotAnElement`] (the parent), or
-    /// [`EngineError::InvalidName`] for a bad tag name.
+    /// Returns [`EngineError::NodeNotFound`], [`EngineError::NotAnElement`] (the parent),
+    /// [`EngineError::InvalidName`] for a bad tag name, or [`EngineError::LimitExceeded`]
+    /// when the document is at its node or depth limit.
     pub fn append_element(&mut self, parent: NodeId, tag: &str) -> Result<NodeId, EngineError> {
         let tag = names::tag(tag)?;
         self.element(parent)?;
-        let mut edit = self.doc.mutate();
-        let name = QualName::new(None, ns!(html), LocalName::from(tag.as_str()));
-        let child = edit.create_element(name, Vec::new());
-        edit.append_children(blitz_id(parent), &[child]);
-        Ok(domain_id(child))
+        self.check_growth(parent, 1)?;
+        let child = self.guard_mut("append_element", |doc| {
+            let mut edit = doc.mutate();
+            let name = QualName::new(None, ns!(html), LocalName::from(tag.as_str()));
+            let child = edit.create_element(name, Vec::new());
+            edit.append_children(blitz_id(parent), &[child]);
+            domain_id(child)
+        })?;
+        self.nodes = self.nodes.saturating_add(1);
+        Ok(child)
     }
 
-    /// Appends a text node to a parent and returns it.
+    /// Appends a text node to a parent and returns it. Text appended under a `<style>`
+    /// element is scanned like a stylesheet.
     ///
     /// # Errors
     ///
@@ -289,10 +418,46 @@ impl EngineDocument {
     pub fn append_text(&mut self, parent: NodeId, text: &str) -> Result<NodeId, EngineError> {
         self.limits.check_text(text.len())?;
         self.element(parent)?;
-        let mut edit = self.doc.mutate();
-        let child = edit.create_text_node(text);
-        edit.append_children(blitz_id(parent), &[child]);
-        Ok(domain_id(child))
+        self.check_growth(parent, 1)?;
+        let text = if self.holds_css(blitz_id(parent)) {
+            self.checked_css(text)?.into_owned()
+        } else {
+            text.to_owned()
+        };
+        let child = self.guard_mut("append_text", |doc| {
+            let mut edit = doc.mutate();
+            let child = edit.create_text_node(&text);
+            edit.append_children(blitz_id(parent), &[child]);
+            domain_id(child)
+        })?;
+        self.nodes = self.nodes.saturating_add(1);
+        Ok(child)
+    }
+
+    /// Checks that adding `count` nodes under `parent` stays inside the node and depth
+    /// limits. The mutation API is a way around the pre-parse scan, so a caller that keeps
+    /// appending would otherwise grow the tree without bound.
+    fn check_growth(&self, parent: NodeId, count: usize) -> Result<(), EngineError> {
+        self.limits.check(
+            LimitKind::NodeCount,
+            widen(self.nodes.saturating_add(count)),
+        )?;
+        let depth = self.depth_of(parent)?;
+        self.limits
+            .check(LimitKind::DomDepth, widen(depth.saturating_add(count)))?;
+        Ok(())
+    }
+
+    /// The depth of a node, counting the root element as 1, so `<html><body><div>` puts the
+    /// `div` at 3.
+    fn depth_of(&self, node: NodeId) -> Result<usize, EngineError> {
+        let mut depth = 0_usize;
+        let mut current = self.node(node)?.parent;
+        while let Some(id) = current {
+            depth += 1;
+            current = self.doc.get_node(id).and_then(|n| n.parent);
+        }
+        Ok(depth)
     }
 
     /// Removes a node and everything under it. Their ids stop resolving.
@@ -312,7 +477,9 @@ impl EngineDocument {
         if is_root {
             return Err(EngineError::RootNode(node));
         }
-        self.doc.mutate().remove_and_drop_node(id);
+        let gone = self.descendants(id).saturating_add(1);
+        self.guard_mut("remove", |doc| doc.mutate().remove_and_drop_node(id))?;
+        self.nodes = self.nodes.saturating_sub(gone);
         Ok(())
     }
 }

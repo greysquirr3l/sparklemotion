@@ -576,12 +576,10 @@ dependencies = [
  "stylo_static_prefs",
  "stylo_taffy",
  "stylo_traits",
- "svgtypes",
  "taffy",
  "thin-vec",
  "thread_local",
  "url",
- "usvg 0.48.1",
  "web-time",
  "writeable",
  "wuff",
@@ -2147,7 +2145,7 @@ dependencies = [
  "ttf-parser",
  "unicode-segmentation",
  "url",
- "usvg 0.49.0",
+ "usvg",
  "uuid",
  "waker-fn",
  "web-time",
@@ -3930,9 +3928,11 @@ dependencies = [
  "gpui-pre-platform",
  "harfrust 0.12.0",
  "image",
+ "libc",
  "objc2-core-foundation",
  "objc2-core-video",
  "ohmy_macros",
+ "parley",
  "proptest",
  "read-fonts 0.41.0",
  "serde",
@@ -4896,7 +4896,7 @@ dependencies = [
  "rgb",
  "svgtypes",
  "tiny-skia",
- "usvg 0.49.0",
+ "usvg",
  "zune-jpeg",
 ]
 
@@ -6199,34 +6199,6 @@ dependencies = [
  "percent-encoding",
  "serde",
  "serde_derive",
-]
-
-[[package]]
-name = "usvg"
-version = "0.48.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "977d0a4abdef933f424a99fe09f95576e089b90aebc6f016a3bc813762493e91"
-dependencies = [
- "base64",
- "data-url",
- "flate2",
- "fontdb 0.24.0",
- "harfrust 0.12.0",
- "imagesize",
- "kurbo",
- "log",
- "pico-args",
- "roxmltree 0.21.2",
- "simplecss",
- "siphasher",
- "skrifa 0.44.0",
- "strict-num",
- "svgtypes",
- "tiny-skia-path",
- "unicode-bidi",
- "unicode-script",
- "unicode-vo",
- "xmlwriter",
 ]
 
 [[package]]

@@ -21,6 +21,8 @@ fn hardening_limits_defaults_are_the_documented_values() {
         (LimitKind::NodeCount, 100_000),
         (LimitKind::AttributeCount, 128),
         (LimitKind::StylesheetBytes, 1024 * 1024),
+        (LimitKind::InlineStyleBytes, 64 * 1024),
+        (LimitKind::TableColumns, 1000),
         (LimitKind::SelectorComplexity, 512),
         (LimitKind::ImportDepth, 4),
         (LimitKind::ImagePixels, 16_777_216),
@@ -92,6 +94,79 @@ fn hardening_limit_attribute_count() {
     let limits = with(LimitKind::AttributeCount, 10);
     assert_eq!(tripped(&tag(10), limits), None);
     assert_eq!(tripped(&tag(11), limits), Some(LimitKind::AttributeCount));
+}
+
+#[test]
+fn hardening_limit_table_columns() {
+    // A row of cells, each one column wide.
+    let row = |n: usize| {
+        format!(
+            "<table><tr>{}<td>x</td></tr></table>",
+            "<td>y</td>".repeat(n)
+        )
+    };
+    let limits = with(LimitKind::TableColumns, 10);
+    assert_eq!(tripped(&row(9), limits), None, "9 columns");
+    assert_eq!(
+        tripped(&row(10), limits),
+        Some(LimitKind::TableColumns),
+        "10 columns"
+    );
+}
+
+#[test]
+fn hardening_limit_table_columns_counts_the_colspan_of_a_cell() {
+    let limits = with(LimitKind::TableColumns, 10);
+    let wide = "<table><tr><td colspan=9>x</td></tr></table>";
+    assert_eq!(tripped(wide, limits), None, "9 columns");
+    let too_wide = "<table><tr><td colspan=11>x</td></tr></table>";
+    assert_eq!(
+        tripped(too_wide, limits),
+        Some(LimitKind::TableColumns),
+        "11 columns"
+    );
+}
+
+#[test]
+fn hardening_limit_table_columns_stops_the_overflow_that_blitz_cannot_lay_out() {
+    // Blitz lays a table out with a `u16` column counter, so a row wider than 65535
+    // overflows it and aborts the process. Both of these are inside the node limit, so
+    // only the column limit stops them.
+    let limits = Limits::default();
+    let many_cells = format!(
+        "<table><tr>{}<td>x</td></tr></table>",
+        "<td>y</td>".repeat(70_000)
+    );
+    assert_eq!(
+        tripped(&many_cells, limits),
+        Some(LimitKind::TableColumns),
+        "70 000 cells in one row"
+    );
+    let wide = "<table><tr><td colspan=60000>x</td></tr></table>";
+    assert_eq!(
+        tripped(wide, limits),
+        Some(LimitKind::TableColumns),
+        "a colspan of 60 000"
+    );
+}
+
+#[test]
+fn hardening_limit_table_columns_counts_a_colspan_that_is_not_a_number_as_one() {
+    let limits = with(LimitKind::TableColumns, 10);
+    let odd = "<table><tr><td colspan=abc>x</td></tr></table>";
+    assert_eq!(tripped(odd, limits), None, "one column");
+}
+
+#[test]
+fn hardening_limit_table_columns_does_not_break_an_ordinary_table() {
+    let limits = with(LimitKind::TableColumns, 10);
+    let html = "<table><tr><td colspan=2>x</td><td>y</td></tr></table>";
+    assert_eq!(tripped(html, limits), None);
+    let mut doc = EngineDocument::from_html(html, EngineOptions::default().with_limits(limits))
+        .expect("parses");
+    doc.resolve(0.0).expect("resolves");
+    let cells = doc.element_by_id("c").is_none();
+    assert!(cells, "the table laid out");
 }
 
 #[test]

@@ -1,15 +1,16 @@
 //! The pre-parse scans on their own, without a document.
 
+use super::support::base;
 use crate::adapters::secondary::engine::css_scan::scan_css;
 use crate::adapters::secondary::engine::html_scan::scan_html;
 use crate::adapters::secondary::engine::limits::{Exceeded, LimitKind, Limits};
 
 fn html_trip(html: &str, limits: Limits) -> Option<LimitKind> {
-    scan_html(html, &limits).err().map(|e| e.limit)
+    scan_html(html, &limits, &base()).err().map(|e| e.limit)
 }
 
 fn css_trip(css: &str, limits: Limits) -> Option<LimitKind> {
-    scan_css(css, &limits).err().map(|e| e.limit)
+    scan_css(css, &limits, &base()).err().map(|e| e.limit)
 }
 
 #[test]
@@ -24,7 +25,7 @@ fn hardening_scan_depth_is_exact_at_the_limit() {
 #[test]
 fn hardening_scan_stops_at_the_first_crossing() {
     let limits = Limits::default().with_limit(LimitKind::DomDepth, 5);
-    let err = scan_html(&"<div>".repeat(1_000_000), &limits).expect_err("too deep");
+    let err = scan_html(&"<div>".repeat(1_000_000), &limits, &base()).expect_err("too deep");
     assert_eq!(
         err,
         Exceeded {
@@ -41,13 +42,30 @@ fn hardening_scan_does_not_deepen_for_implied_end_tags_or_void_elements() {
     let limits = Limits::default().with_limit(LimitKind::DomDepth, 4);
     // Unclosed p, li and td are closed by the parser, so none of these nests.
     let flat = format!(
-        "{}{}{}{}",
+        "{}{}{}",
         "<p>x".repeat(500),
         "<ul>".to_owned() + &"<li>x".repeat(500),
         "<br><img src=a>".repeat(500),
-        "<div/>".repeat(500),
     );
     assert_eq!(html_trip(&flat, limits), None);
+}
+
+#[test]
+fn hardening_scan_counts_a_self_closing_div_as_open() {
+    // A trailing slash closes nothing in HTML outside SVG and MathML, so `<div/>` nests
+    // exactly like `<div>` and the parser builds a tree just as deep. Counting it as closed
+    // let a document of 90 000 of them past the pre-scan.
+    let limits = Limits::default().with_limit(LimitKind::DomDepth, 12);
+    // html and body supply depth 2, so eleven divs put the deepest at 13.
+    assert_eq!(html_trip(&"<div/>".repeat(10), limits), None);
+    assert_eq!(
+        html_trip(&"<div/>".repeat(11), limits),
+        Some(LimitKind::DomDepth)
+    );
+
+    // Inside SVG the slash does close the element, so those do not nest.
+    let svg = "<svg><g/></svg>".repeat(10);
+    assert_eq!(html_trip(&svg, limits), None);
 }
 
 #[test]
@@ -185,7 +203,7 @@ fn hardening_css_braces_in_strings_comments_and_urls_are_not_syntax() {
 #[test]
 fn hardening_css_reports_import_targets_in_both_forms() {
     let css = "@import 'a.css'; @IMPORT url(b.css); @import url( \"c.css\" ) screen; a{}";
-    let report = scan_css(css, &Limits::default()).expect("scans");
+    let report = scan_css(css, &Limits::default(), &base()).expect("scans");
     assert_eq!(report.imports, ["a.css", "b.css", "c.css"]);
 }
 

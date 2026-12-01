@@ -16,7 +16,7 @@ impl EngineDocument {
     /// Reports `<img>` elements whose bytes loaded but did not decode. Call after a resolve,
     /// when Blitz has processed the load events.
     pub(super) fn report_undecoded_images(&self) {
-        let Ok(images) = self.doc.query_selector_all("img") else {
+        let Ok(Ok(images)) = self.guard("resolve", |doc| doc.query_selector_all("img")) else {
             return;
         };
         let mut log = self.errors.lock().unwrap_or_else(PoisonError::into_inner);

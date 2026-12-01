@@ -9,7 +9,11 @@ pub trait NodeLookup {
     type Error;
 
     /// The topmost element at a point in viewport CSS pixels.
-    fn node_at_point(&self, point: Point) -> Option<NodeId>;
+    ///
+    /// # Errors
+    ///
+    /// Returns the adapter's error for a document the engine could not lay out.
+    fn node_at_point(&self, point: Point) -> Result<Option<NodeId>, Self::Error>;
 
     /// True when the element matches the selector.
     ///
@@ -41,8 +45,8 @@ pub trait NodeLookup {
 /// struct Tree;
 /// impl NodeLookup for Tree {
 ///     type Error = ();
-///     fn node_at_point(&self, _p: Point) -> Option<NodeId> {
-///         Some(NodeId(2))
+///     fn node_at_point(&self, _p: Point) -> Result<Option<NodeId>, ()> {
+///         Ok(Some(NodeId(2)))
 ///     }
 ///     fn matches(&self, node: NodeId, _selector: &str) -> Result<bool, ()> {
 ///         Ok(node == NodeId(1))
@@ -61,7 +65,7 @@ pub fn target_at<L: NodeLookup>(
     point: Point,
     selector: Option<&str>,
 ) -> Result<Option<NodeId>, L::Error> {
-    let Some(hit) = lookup.node_at_point(point) else {
+    let Some(hit) = lookup.node_at_point(point)? else {
         return Ok(None);
     };
     let Some(sel) = selector else {
@@ -86,8 +90,8 @@ mod tests {
     struct Fake;
     impl NodeLookup for Fake {
         type Error = ();
-        fn node_at_point(&self, p: Point) -> Option<NodeId> {
-            (p.x.0 < 10.0).then_some(NodeId(3))
+        fn node_at_point(&self, p: Point) -> Result<Option<NodeId>, ()> {
+            Ok((p.x.0 < 10.0).then_some(NodeId(3)))
         }
         fn matches(&self, node: NodeId, s: &str) -> Result<bool, ()> {
             match (s, node.0) {

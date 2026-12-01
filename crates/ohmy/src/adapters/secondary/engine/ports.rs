@@ -32,15 +32,17 @@ impl StylesheetSink for EngineDocument {
 }
 
 impl FrameSource for EngineDocument {
-    fn set_media(&mut self, media: MediaFeatures) {
-        Self::set_media(self, media);
+    type Error = EngineError;
+
+    fn set_media(&mut self, media: MediaFeatures) -> Result<(), EngineError> {
+        Self::set_media(self, media)
     }
 
-    fn resolve(&mut self, now_seconds: f64) {
-        Self::resolve(self, now_seconds);
+    fn resolve(&mut self, now_seconds: f64) -> Result<(), EngineError> {
+        Self::resolve(self, now_seconds)
     }
 
-    fn layout_snapshot(&self) -> LayoutSnapshot {
+    fn layout_snapshot(&self) -> Result<LayoutSnapshot, EngineError> {
         Self::layout_snapshot(self)
     }
 }
@@ -76,7 +78,7 @@ impl TreeEdit for EngineDocument {
 impl NodeLookup for EngineDocument {
     type Error = EngineError;
 
-    fn node_at_point(&self, point: Point) -> Option<NodeId> {
+    fn node_at_point(&self, point: Point) -> Result<Option<NodeId>, EngineError> {
         Self::node_at_point(self, point)
     }
 

@@ -83,10 +83,12 @@ pub fn rows() -> Vec<Row> {
                        @media (prefers-reduced-motion: reduce){#t{height:50px}}\
                        @media (prefers-reduced-motion: no-preference){#t{width:50px}}";
                 let mut p = page("<body><div id=t></div></body>", css);
-                p.doc.set_media(MediaFeatures {
-                    motion: MotionPreference::Reduce,
-                    ..MediaFeatures::default()
-                });
+                p.doc
+                    .set_media(MediaFeatures {
+                        motion: MotionPreference::Reduce,
+                        ..MediaFeatures::default()
+                    })
+                    .expect("media");
                 p.resolve(0.0);
                 let kept = p
                     .rule(&[1])

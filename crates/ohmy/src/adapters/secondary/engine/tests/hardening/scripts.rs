@@ -34,7 +34,7 @@ fn hardening_script_nothing_runs_and_nothing_script_related_is_fetched() {
     let loader = MapLoader::default();
     let mut doc = EngineDocument::from_html(HOSTILE, options(&loader, Limits::default()))
         .expect("a hostile document is still a document");
-    doc.resolve(0.0);
+    doc.resolve(0.0).expect("resolve");
 
     // The script would have replaced the body; it did not run.
     assert!(doc.element_by_id("pwned").is_none(), "script text ran");
@@ -47,11 +47,11 @@ fn hardening_script_nothing_runs_and_nothing_script_related_is_fetched() {
 
     // Events reach no handler: the attributes are inert text.
     let centre = Point::new(Px(50.0), Px(10.0));
-    assert_eq!(doc.node_at_point(centre), Some(t));
+    assert_eq!(doc.node_at_point(centre), Ok(Some(t)));
     doc.set_state(t, crate::domain::element_state::ElementState::Hover, true)
         .expect("state");
-    doc.resolve(0.1);
-    doc.flush_styles(0.2);
+    doc.resolve(0.1).expect("resolve");
+    doc.flush_styles(0.2).expect("resolve");
 
     let errors = doc.take_resource_errors();
     // Only resources a markup element asked for are even attempted. A `javascript:` URL stops
@@ -103,8 +103,8 @@ fn hardening_script_a_script_element_and_handlers_leave_the_tree_untouched() {
     let mut scripted =
         EngineDocument::from_html(with, options(&MapLoader::default(), Limits::default()))
             .expect("parses");
-    plain.resolve(0.0);
-    scripted.resolve(0.0);
+    plain.resolve(0.0).expect("resolve");
+    scripted.resolve(0.0).expect("resolve");
     let height = |d: &EngineDocument| {
         d.rect_of(d.element_by_id("a").expect("a"))
             .expect("box")

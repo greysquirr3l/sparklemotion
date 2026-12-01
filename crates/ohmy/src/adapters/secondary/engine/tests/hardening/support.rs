@@ -4,10 +4,17 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use blitz_traits::net::Url;
+
 use crate::adapters::secondary::engine::{
     EngineDocument, EngineError, EngineOptions, LimitKind, Limits, LoadError, ResourceLoader,
     ResourceUrl,
 };
+
+/// The base URL the scans resolve relative references against.
+pub(super) fn base() -> Url {
+    Url::parse("embedded://app/index.html").expect("a base URL")
+}
 
 /// Serves bytes by URL path and counts how often it was asked.
 #[derive(Clone, Default)]

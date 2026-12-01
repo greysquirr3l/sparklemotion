@@ -24,9 +24,10 @@ refers to. The host application is trusted. The attacker wants one of:
 
 Not in scope: attacks on the machine through the font or image decoders themselves (Blitz,
 Parley, `image`, `usvg` are third-party parsers; their own bugs are tracked through
-`cargo deny` advisories), a malicious host, and anything a trusted host does through the
-mutation API (`set_attribute`, `append_element`, ...), which is not counted against the
-document limits.
+`cargo deny` advisories), and a malicious host. The mutation API (`set_attribute`,
+`append_element`, ...) is driven by the host, so it is not a way for an attacker to reach the
+engine, but it is still counted against the node and depth limits and its style text is
+still scanned.
 
 ## What the design does
 
@@ -195,8 +196,11 @@ What this does not stop:
   `max_dom_depth` (to about 100) if you run debug builds on small stacks. A stack overflow
   aborts the process.
 - **Images in formats the header check does not read** (ICO, TIFF, and anything else the
-  `image` crate may decode) and **SVG** (`usvg`): only the byte limits apply to them. Decode
-  failures of CSS `background-image` are not reported, only `<img>` ones.
+  `image` crate may decode): only the byte limits apply to them. Decode failures of CSS
+  `background-image` are not reported, only `<img>` ones. **SVG is not decoded at all**: the
+  engine builds blitz-dom without its `svg` feature, so an SVG resource is refused with a
+  decode error instead of being rendered. That is deliberate: `usvg` resolves an `<image>`
+  `href` against the filesystem, which would let a document read a local file.
 - **WOFF/WOFF2 decompression** is bounded by the size the header declares, not by what the
   decoder produces. A header that lies is the decoder's to catch.
 - **Font internals.** The header check catches truncated and garbage files. A file with a
@@ -209,12 +213,17 @@ What this does not stop:
 - **Fan-out cost.** The request budget stops loader calls at 512, but Blitz still calls the
   provider once per `@import` rule it parses (one 1 MiB sheet can hold about 100 000), and each
   call is cheap but not free.
-- **Blitz panics.** The property tests (random HTML and CSS, 64 cases per property, plus a
-  hostile corpus) found one: a relative `@import` in a document with no base URL, now avoided
-  by the default base URL. They cannot show there are no others. The engine does not catch
-  panics, so a Blitz panic on some other input would reach the host.
-- **Host mutation.** `set_text`, `append_element` and friends are not counted against
-  `max_node_count`.
+- **Blitz panics.** The engine contains panics: every call into Blitz, Stylo, Taffy and Parley
+  runs inside `guard::contain`, which catches an unwind and reports it as
+  `EngineError::EnginePanic` instead of letting it reach the host. The document is marked
+  poisoned after one, so later calls fail fast rather than panicking again. This does not
+  cover a stack overflow, which aborts without unwinding, nor a build with `panic = "abort"`.
+  The inputs found so far are also removed before they reach Blitz: a URL Blitz cannot
+  resolve is renamed, an `@import` with no usable target is cut out, a table row wider than
+  `max_table_columns` is refused, and a CSS length too large for float layout is clamped.
+- **Host mutation.** `set_text`, `append_element` and friends are counted against
+  `max_node_count` and `max_dom_depth`, and the text set under a `<style>` element is scanned
+  as CSS.
 - **The `cargo test` filter.** The tests are selected by name (`hardening`). The memory test is
   its own test binary because it swaps the global allocator.
 

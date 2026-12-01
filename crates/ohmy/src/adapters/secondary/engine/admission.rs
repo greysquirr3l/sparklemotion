@@ -94,7 +94,9 @@ impl Admission {
                     })
                 }
             }
-            Kind::Html => scan_html(&String::from_utf8_lossy(bytes), &self.limits).map_err(fail),
+            Kind::Html => scan_html(&String::from_utf8_lossy(bytes), &self.limits, url)
+                .map(|_| ())
+                .map_err(fail),
             Kind::Svg => Ok(()),
             Kind::Other => self.admit_text(url, bytes),
         }
@@ -122,7 +124,7 @@ impl Admission {
             return Ok(());
         };
         let report =
-            scan_css(css, &self.limits).map_err(|e| LoadError::exceeded(url.as_str(), e))?;
+            scan_css(css, &self.limits, url).map_err(|e| LoadError::exceeded(url.as_str(), e))?;
         let mut budget = self.budget();
         let depth = budget.import_depth.get(url.as_str()).copied().unwrap_or(0) + 1;
         for target in report.imports {

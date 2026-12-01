@@ -106,6 +106,32 @@ pub enum EngineError {
         /// The configured limit.
         max: u64,
     },
+    /// A URL in an attribute does not resolve against the document's base URL. Blitz panics on
+    /// such a value, so the engine refuses it. Parsing a document does not return this: the
+    /// attribute is dropped and the failure is reported through `take_resource_errors`.
+    #[error("{attribute}={url:?} cannot be resolved against the document's base URL")]
+    UnresolvableUrl {
+        /// The attribute that held the URL.
+        attribute: String,
+        /// The value, cut short when very long.
+        url: String,
+    },
+    /// Blitz, Stylo, Parley, or Taffy panicked. The panic was caught at the engine boundary.
+    /// For a stateful call the document is now poisoned: every later call returns
+    /// [`EngineError::Poisoned`]. See `docs/security.md` for what is and is not contained.
+    #[error("the engine panicked during {stage}: {message}")]
+    EnginePanic {
+        /// The call that panicked (`"parse"`, `"resolve"`, `"set_attribute"`, ...).
+        stage: &'static str,
+        /// The panic message, cut short.
+        message: String,
+    },
+    /// An earlier call panicked inside the engine, so this document is no longer used.
+    #[error("the document is poisoned: the engine panicked earlier during {stage}")]
+    Poisoned {
+        /// The call that panicked first.
+        stage: &'static str,
+    },
     /// A resource could not be loaded.
     #[error(transparent)]
     Resource(#[from] LoadError),
