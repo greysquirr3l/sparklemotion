@@ -1,0 +1,154 @@
+//! Matrix rows for selectors and pseudo-classes.
+
+use super::probe::{Row, obs, page, row, seen};
+use crate::domain::element_state::ElementState;
+
+/// Sets every state the caller can supply, then looks for a match. A selector that never
+/// matches under any of them is ignored by the engine.
+fn tried_every_state(
+    html: &str,
+    css: &str,
+    selector: &str,
+    extra_attr: Option<(&str, &str)>,
+) -> super::Observation {
+    let mut p = page(html, css);
+    let t = p.id("t");
+    if let Some((name, value)) = extra_attr {
+        p.doc.set_attribute(t, name, value).expect("attr");
+    }
+    for state in ElementState::ALL {
+        p.doc.set_state(t, state, true).ok();
+    }
+    p.resolve(0.0);
+    obs(
+        p.doc.query_selector(selector).is_ok(),
+        seen(p.h("t") == 50.0),
+    )
+}
+
+pub fn rows() -> Vec<Row> {
+    vec![
+        row(
+            "`:has()`",
+            "selector(:has(a))",
+            "T12 (selectors)",
+            "`div:has(> .x)` restyles only the div that has the child",
+            || {
+                let p = page(
+                    "<body><div id=a><i class=x></i></div><div id=b></div></body>",
+                    "div{height:10px}div:has(> .x){height:50px}",
+                );
+                obs(
+                    p.doc.query_selector("div:has(> .x)").is_ok(),
+                    seen(p.h("a") == 50.0 && p.h("b") == 10.0),
+                )
+            },
+        ),
+        row(
+            "`:focus-within`",
+            "selector(:focus-within)",
+            "T12 (selectors)",
+            "focus set on a child; the parent never matches",
+            || {
+                let mut p = page(
+                    "<body><div id=a><input id=i></div></body>",
+                    "div{height:10px}div:focus-within{height:50px}",
+                );
+                let i = p.id("i");
+                p.doc
+                    .set_state(i, ElementState::Focus, true)
+                    .expect("focus");
+                p.resolve(0.0);
+                obs(
+                    p.doc.query_selector("div:focus-within").is_ok(),
+                    seen(p.h("a") == 50.0),
+                )
+            },
+        ),
+        row(
+            "`:focus-visible`",
+            "selector(:focus-visible)",
+            "T12 (selectors)",
+            "focus and focus-visible set on a button; it never matches",
+            || {
+                let mut p = page(
+                    "<body><button id=t>x</button></body>",
+                    "button{display:block;height:10px}button:focus-visible{height:50px}",
+                );
+                let t = p.id("t");
+                p.doc
+                    .set_state(t, ElementState::Focus, true)
+                    .expect("focus");
+                p.doc
+                    .set_state(t, ElementState::FocusVisible, true)
+                    .expect("ring");
+                p.resolve(0.0);
+                obs(
+                    p.doc.query_selector("button:focus-visible").is_ok(),
+                    seen(p.h("t") == 50.0),
+                )
+            },
+        ),
+        row(
+            "`:placeholder-shown`",
+            "selector(:placeholder-shown)",
+            "T13 (form pseudo-classes)",
+            "an empty input with a placeholder never matches",
+            || {
+                let p = page(
+                    "<body><input id=t placeholder=x></body>",
+                    "input{display:block;box-sizing:border-box;height:10px}\
+                     input:placeholder-shown{height:50px}",
+                );
+                obs(
+                    p.doc.query_selector("input:placeholder-shown").is_ok(),
+                    seen(p.h("t") == 50.0),
+                )
+            },
+        ),
+        row(
+            "`:user-invalid`",
+            "selector(:user-invalid)",
+            "T13 (form pseudo-classes)",
+            "a required empty input under every caller-supplied state never matches",
+            || {
+                tried_every_state(
+                    "<body><input id=t required></body>",
+                    "input{display:block;box-sizing:border-box;height:10px}\
+                     input:user-invalid{height:50px}",
+                    "input:user-invalid",
+                    None,
+                )
+            },
+        ),
+        row(
+            "`:user-valid`",
+            "selector(:user-valid)",
+            "T13 (form pseudo-classes)",
+            "a valid input under every caller-supplied state never matches",
+            || {
+                tried_every_state(
+                    "<body><input id=t value=ok></body>",
+                    "input{display:block;box-sizing:border-box;height:10px}\
+                     input:user-valid{height:50px}",
+                    "input:user-valid",
+                    None,
+                )
+            },
+        ),
+        row(
+            "`:popover-open`",
+            "selector(:popover-open)",
+            "T18 (popover)",
+            "a popover element with `open` and every state set never matches",
+            || {
+                tried_every_state(
+                    "<body><div id=t popover></div></body>",
+                    "#t{display:block;height:10px}#t:popover-open{height:50px}",
+                    "#t:popover-open",
+                    Some(("open", "")),
+                )
+            },
+        ),
+    ]
+}

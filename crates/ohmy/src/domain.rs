@@ -12,6 +12,8 @@
 //! - [`fill`], [`border`], [`shadow`], [`text`], [`image`], [`path`], [`clip`], [`stacking`]:
 //!   the parts of a display item
 //! - [`item`], [`display_list`]: the item enum and the validated list
+//! - [`viewport`], [`element_state`], [`layout_snapshot`]: what the caller tells the engine
+//!   and what comes back
 //! - [`resources`]: font and image bytes keyed by [`ids::ResourceId`]
 //! - [`classifier`]: native or raster decision for each item
 
@@ -22,11 +24,13 @@ pub mod classifier;
 pub mod clip;
 pub mod color;
 pub mod display_list;
+pub mod element_state;
 pub mod fill;
 pub mod geometry;
 pub mod ids;
 pub mod image;
 pub mod item;
+pub mod layout_snapshot;
 pub mod oklab;
 pub mod path;
 pub mod resources;
@@ -34,3 +38,4 @@ pub mod shadow;
 pub mod stacking;
 pub mod text;
 pub mod transform;
+pub mod viewport;

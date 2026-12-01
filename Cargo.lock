@@ -3925,6 +3925,7 @@ version = "0.1.0"
 dependencies = [
  "blitz-dom",
  "blitz-html",
+ "blitz-traits",
  "gpui-pre",
  "gpui-pre-platform",
  "harfrust 0.12.0",
@@ -3935,6 +3936,7 @@ dependencies = [
  "read-fonts 0.41.0",
  "serde",
  "serde_json",
+ "stylo_dom",
  "thiserror 2.0.21",
  "trybuild",
 ]
