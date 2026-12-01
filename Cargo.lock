@@ -3927,7 +3927,12 @@ dependencies = [
  "blitz-html",
  "gpui-pre",
  "gpui-pre-platform",
+ "harfrust 0.12.0",
+ "image",
+ "objc2-core-foundation",
+ "objc2-core-video",
  "ohmy_macros",
+ "read-fonts 0.41.0",
  "trybuild",
 ]
 

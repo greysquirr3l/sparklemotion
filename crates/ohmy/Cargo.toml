@@ -26,6 +26,15 @@ required-features = ["document"]
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform.workspace = true
 trybuild = "1.0.125"
+# spike_paint only. All four are already in Cargo.lock through gpui-pre, blitz-dom
+# or both, so they add no new crates to the graph.
+harfrust = "0.12.0"
+image = { version = "0.25.10", default-features = false }
+read-fonts = "0.41.0"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFDictionary", "CFString"] }
+objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn", "CVBase"] }
 
 [lints]
 workspace = true
