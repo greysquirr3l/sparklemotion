@@ -22,6 +22,16 @@ serde = ["dep:serde"]
 name = "spike_coexist"
 required-features = ["document"]
 
+# Diagnostics for hostile input. They print what the engine did with a document that used
+# to crash the process, and are how a regression in the scans is noticed.
+[[example]]
+name = "probe_hostile"
+required-features = ["document"]
+
+[[example]]
+name = "probe_sweep"
+required-features = ["document"]
+
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform.workspace = true
