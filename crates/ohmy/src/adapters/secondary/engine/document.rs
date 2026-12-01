@@ -22,6 +22,7 @@ use super::html_scan::scan_html;
 use super::limits::{LimitKind, Limits, widen};
 use super::loader::{LoadError, ResourceLoader};
 use super::provider::{ErrorLog, ErrorSink, LoaderNetProvider};
+use super::selector_work::WorkTally;
 
 /// The base URL of a document that was not given one.
 const DEFAULT_BASE_URL: &str = "embedded://document/";
@@ -70,6 +71,13 @@ impl EngineOptions {
     }
 }
 
+/// Stylesheet text that passed the CSS limits, with the clamps and cuts applied.
+pub(super) struct CheckedCss<'a> {
+    pub(super) text: Cow<'a, str>,
+    /// The cascade work of its selectors, in the units of `selector_work`.
+    pub(super) work: u64,
+}
+
 /// A parsed document with its cascade and layout. Every operation that names a node takes a
 /// [`NodeId`] and checks it first.
 ///
@@ -103,8 +111,14 @@ pub struct EngineDocument {
     /// Nodes in the tree: what the parse produced, plus what the mutation API added, minus what
     /// it removed. The mutation API holds this to `max_node_count`.
     pub(super) nodes: usize,
+    /// The estimated cascade work of the selectors the document holds (see `selector_work`),
+    /// shared with the provider that answers its fetches.
+    pub(super) work: Arc<WorkTally>,
     /// The stage of the first engine panic. Once set, no call reaches the Blitz document.
     poisoned: Cell<Option<&'static str>>,
+    /// The tree changed since the last resolve, so a geometry query would reach Blitz with a
+    /// layout that no longer matches it.
+    layout_stale: Cell<bool>,
 }
 
 impl std::fmt::Debug for EngineOptions {
@@ -181,14 +195,17 @@ impl EngineDocument {
     /// an `@import` with no usable target, are cut out before Blitz sees them. The rest of the
     /// document loads, and each cut is reported by
     /// [`take_resource_errors`](Self::take_resource_errors) as a [`LoadError::Unresolvable`].
-    /// An SVG image or inline `<svg>` is not drawn: SVG support is compiled out (see
+    /// A number too large for float layout in CSS (`padding:1e38px`) or in an HTML length
+    /// attribute (`<table width=40000000>`) is clamped in place, keeping its sign and unit. An
+    /// SVG image or inline `<svg>` is not drawn: SVG support is compiled out (see
     /// `docs/security.md`).
     ///
     /// # Errors
     ///
     /// Returns [`EngineError::InvalidBaseUrl`] for a base URL that is not absolute or cannot
     /// be a base (`data:`, `javascript:`, `mailto:`), [`EngineError::LimitExceeded`] when the
-    /// document crosses a limit, and [`EngineError::EnginePanic`] when the engine panicked
+    /// document crosses a limit (including [`LimitKind::SelectorWork`](super::LimitKind), the
+    /// estimate of cascade cost), and [`EngineError::EnginePanic`] when the engine panicked
     /// while parsing. Nothing is kept after an error.
     pub fn from_html(html: &str, options: EngineOptions) -> Result<Self, EngineError> {
         super::prefs::apply();
@@ -211,6 +228,8 @@ impl EngineDocument {
         } else {
             Cow::Owned(edit::apply(html, &report.edits))
         };
+        let work = Arc::new(WorkTally::default());
+        work.add(report.selector_work);
         let errors: ErrorSink = Arc::new(Mutex::new(ErrorLog::with_capacity(
             limits.max_recorded_errors,
         )));
@@ -220,26 +239,53 @@ impl EngineDocument {
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(refused);
         }
-        let provider = LoaderNetProvider::new(options.loader, limits, Arc::clone(&errors));
+        let provider = LoaderNetProvider::new(
+            options.loader,
+            limits,
+            Arc::clone(&errors),
+            Arc::clone(&work),
+        );
         let config = DocumentConfig {
             viewport: Some(blitz_viewport(&options.media)),
             base_url: Some(String::from(base.clone())),
             net_provider: Some(Arc::new(provider)),
             ..DocumentConfig::default()
         };
-        let (doc, nodes) = contain("parse", || {
+        let (doc, size) = contain("parse", || {
             let doc = HtmlDocument::from_html(&source, config);
-            check_tree(&doc, &limits).map(|nodes| (doc, nodes))
+            check_tree(&doc, &limits).map(|size| (doc, size))
         })??;
+        // The sheets the loader returned while the tree was built are already in the tally.
+        work.raise_siblings(size.max_siblings);
+        work.check(&limits)?;
         Ok(Self {
             doc,
             media: options.media,
             errors,
             base,
             limits,
-            nodes,
+            nodes: size.nodes,
+            work,
             poisoned: Cell::new(None),
+            layout_stale: Cell::new(false),
         })
+    }
+
+    /// Notes that a node was added, removed, or had its text replaced.
+    pub(super) fn mark_layout_stale(&self) {
+        self.layout_stale.set(true);
+    }
+
+    /// [`EngineError::NeedsResolve`] when the tree changed since the last resolve.
+    pub(super) const fn check_layout_fresh(
+        &self,
+        operation: &'static str,
+    ) -> Result<(), EngineError> {
+        if self.layout_stale.get() {
+            Err(EngineError::NeedsResolve { operation })
+        } else {
+            Ok(())
+        }
     }
 
     /// Runs `f` on the Blitz document, or returns [`EngineError::Poisoned`] when an earlier call
@@ -294,7 +340,7 @@ impl EngineDocument {
     /// Measures stylesheet text against the CSS limits and cuts out the `@import` rules Blitz
     /// would panic on, reporting each. This is the one gate for every stylesheet the caller
     /// hands in.
-    pub(super) fn checked_css<'a>(&self, css: &'a str) -> Result<Cow<'a, str>, EngineError> {
+    pub(super) fn checked_css<'a>(&self, css: &'a str) -> Result<CheckedCss<'a>, EngineError> {
         let report = scan_css(css, &self.limits, &self.base)?;
         if !report.refused.is_empty() {
             let mut log = self.errors.lock().unwrap_or_else(PoisonError::into_inner);
@@ -304,10 +350,14 @@ impl EngineDocument {
                 });
             }
         }
-        Ok(if report.edits.is_empty() {
+        let text = if report.edits.is_empty() {
             Cow::Borrowed(css)
         } else {
             Cow::Owned(edit::apply(css, &report.edits))
+        };
+        Ok(CheckedCss {
+            text,
+            work: report.selector_work,
         })
     }
 
@@ -320,14 +370,16 @@ impl EngineDocument {
     /// # Errors
     ///
     /// Returns [`EngineError::LimitExceeded`] when `css` crosses a stylesheet limit (its
-    /// size, its block nesting or count, or the token count of one selector) or the document
-    /// is at its node limit, and [`EngineError::EnginePanic`] when the engine panicked.
+    /// size, its block nesting or count, or the token count of one selector), when the
+    /// selectors it adds would put the document over [`Limits::max_selector_work`], or when the
+    /// document is at its node limit, and [`EngineError::EnginePanic`] when the engine panicked.
     pub fn add_stylesheet(&mut self, css: &str) -> Result<NodeId, EngineError> {
         self.check_alive()?;
         let css = self.checked_css(css)?;
         // The style element and its text node.
         self.limits
             .check(LimitKind::NodeCount, widen(self.nodes.saturating_add(2)))?;
+        self.work.try_add(css.work, &self.limits)?;
         let id = self.guard_mut("add_stylesheet", |doc| {
             let host = doc
                 .find_head_node()
@@ -339,7 +391,7 @@ impl EngineDocument {
                 QualName::new(None, ns!(html), local_name!("style")),
                 Vec::new(),
             );
-            let text = edit.create_text_node(&css);
+            let text = edit.create_text_node(&css.text);
             edit.append_children(style, &[text]);
             edit.append_children(host, &[style]);
             NodeId(style.as_u64())
@@ -377,9 +429,14 @@ impl EngineDocument {
     /// # Errors
     ///
     /// Returns [`EngineError::EnginePanic`] when the engine panicked (the document is then
-    /// poisoned) and [`EngineError::Poisoned`] on a document that already is.
+    /// poisoned), [`EngineError::Poisoned`] on a document that already is, and
+    /// [`EngineError::LimitExceeded`] for [`LimitKind::SelectorWork`](super::LimitKind) when the
+    /// selectors the document holds (a stylesheet a loader returned after the parse, say) are
+    /// estimated to cost more than [`Limits::max_selector_work`].
     pub fn resolve(&mut self, now_seconds: f64) -> Result<(), EngineError> {
+        self.work.check(&self.limits)?;
         self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        self.layout_stale.set(false);
         self.report_undecoded_images();
         Ok(())
     }
@@ -392,7 +449,10 @@ impl EngineDocument {
     ///
     /// The same as [`resolve`](Self::resolve).
     pub fn flush_styles(&mut self, now_seconds: f64) -> Result<(), EngineError> {
-        self.guard_mut("flush_styles", |doc| doc.resolve(now_seconds))
+        self.work.check(&self.limits)?;
+        self.guard_mut("flush_styles", |doc| doc.resolve(now_seconds))?;
+        self.layout_stale.set(false);
+        Ok(())
     }
 
     /// True while an animation or transition needs another resolve. False on a poisoned

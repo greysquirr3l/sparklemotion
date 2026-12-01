@@ -14,6 +14,9 @@ const MIB: usize = 1024 * KIB;
 /// The recorded-error cap used when no [`Limits`] is in play (see [`Limits::max_recorded_errors`]).
 pub(super) const DEFAULT_RECORDED_ERRORS: usize = 256;
 
+/// The default for [`Limits::max_selector_work`].
+const DEFAULT_SELECTOR_WORK: usize = 60_000_000;
+
 /// Which limit tripped. The `Display` form is the field name on [`Limits`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
@@ -58,11 +61,13 @@ pub enum LimitKind {
     CssRules,
     /// Rewrites the CSS shim may apply to one document. Enforced by the CSS shim.
     CssRewrites,
+    /// Estimated cascade work of the document's selectors (see `selector_work`).
+    SelectorWork,
 }
 
 impl LimitKind {
     /// Every kind, in the order [`Limits`] declares them.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::HtmlBytes,
         Self::DomDepth,
         Self::NodeCount,
@@ -83,6 +88,7 @@ impl LimitKind {
         Self::CssNestingDepth,
         Self::CssRules,
         Self::CssRewrites,
+        Self::SelectorWork,
     ];
 
     /// The name of the [`Limits`] field that sets this limit.
@@ -109,6 +115,7 @@ impl LimitKind {
             Self::CssNestingDepth => "max_css_nesting_depth",
             Self::CssRules => "max_css_rules",
             Self::CssRewrites => "max_css_rewrites",
+            Self::SelectorWork => "max_selector_work",
         }
     }
 }
@@ -207,6 +214,12 @@ pub struct Limits {
     /// Most rewrites the CSS shim may apply to one document. Default 100 000. The CSS shim
     /// enforces it; the engine adapter does not read it.
     pub max_css_rewrites: usize,
+    /// Largest estimated cascade work, which is the summed weight of the document's expensive
+    /// selectors times the square of the most children any one parent has. Default 60 000 000.
+    /// Blitz's cascade cannot be interrupted, and sibling-heavy selectors (`p:has(~ p ~ p)`)
+    /// cost time that grows faster than the node count. See `docs/security.md` for what the
+    /// default admits, how it was measured, and why it is an estimate and not a proof.
+    pub max_selector_work: usize,
 }
 
 impl Default for Limits {
@@ -233,6 +246,7 @@ impl Default for Limits {
             max_css_nesting_depth: 32,
             max_css_rules: 50_000,
             max_css_rewrites: 100_000,
+            max_selector_work: DEFAULT_SELECTOR_WORK,
         }
     }
 }
@@ -263,6 +277,7 @@ impl Limits {
             max_css_nesting_depth: usize::MAX,
             max_css_rules: usize::MAX,
             max_css_rewrites: usize::MAX,
+            max_selector_work: usize::MAX,
         }
     }
 
@@ -315,6 +330,7 @@ impl Limits {
             LimitKind::CssNestingDepth => &mut self.max_css_nesting_depth,
             LimitKind::CssRules => &mut self.max_css_rules,
             LimitKind::CssRewrites => &mut self.max_css_rewrites,
+            LimitKind::SelectorWork => &mut self.max_selector_work,
         }
     }
 

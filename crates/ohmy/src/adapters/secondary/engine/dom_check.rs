@@ -9,10 +9,19 @@ use blitz_dom::{BaseDocument, local_name};
 
 use super::limits::{Exceeded, LimitKind, Limits, widen};
 
-/// Depth counts the root element as 1, so `<html><body><div>` puts the `div` at 3. Returns the
-/// number of nodes, which the mutation API keeps counting from.
-pub(super) fn check_tree(doc: &BaseDocument, limits: &Limits) -> Result<usize, Exceeded> {
+/// What the exact walk measured, for the mutation API to keep counting from.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TreeSize {
+    /// Nodes in the tree.
+    pub(super) nodes: usize,
+    /// The most element children any one parent has, which the cascade-cost estimate squares.
+    pub(super) max_siblings: usize,
+}
+
+/// Depth counts the root element as 1, so `<html><body><div>` puts the `div` at 3.
+pub(super) fn check_tree(doc: &BaseDocument, limits: &Limits) -> Result<TreeSize, Exceeded> {
     let mut nodes = 0_usize;
+    let mut max_siblings = 0_usize;
     let mut stack = vec![(doc.root_node().id, 0_usize)];
     while let Some((id, depth)) = stack.pop() {
         let Some(node) = doc.get_node(id) else {
@@ -27,9 +36,21 @@ pub(super) fn check_tree(doc: &BaseDocument, limits: &Limits) -> Result<usize, E
             }
         }
         limits.check(LimitKind::DomDepth, widen(depth))?;
+        let elements = node
+            .children
+            .iter()
+            .filter(|child| {
+                doc.get_node(**child)
+                    .is_some_and(blitz_dom::Node::is_element)
+            })
+            .count();
+        max_siblings = max_siblings.max(elements);
         stack.extend(node.children.iter().map(|child| (*child, depth + 1)));
     }
-    Ok(nodes)
+    Ok(TreeSize {
+        nodes,
+        max_siblings,
+    })
 }
 
 /// What a tree measures, for tests that need the exact boundary of a limit.

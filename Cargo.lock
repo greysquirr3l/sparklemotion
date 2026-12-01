@@ -3924,6 +3924,7 @@ dependencies = [
  "blitz-dom",
  "blitz-html",
  "blitz-traits",
+ "cssparser",
  "gpui-pre",
  "gpui-pre-platform",
  "harfrust 0.12.0",

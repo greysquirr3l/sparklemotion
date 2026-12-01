@@ -300,7 +300,7 @@ fn hardening_contain_loaded_and_imported_stylesheets_are_cleaned_too() {
             "/a.css",
             b"@import ''; @import 'b.css'; p{padding:1e38px;zoom:1e38;color:red}".to_vec(),
         ),
-        ("/b.css", b"@import url( ); p{margin:-1e38px}".to_vec()),
+        ("/b.css", b"@import url( ); p{margin:1e38px}".to_vec()),
         (
             "/c.css",
             b"@import url('http://['); a{width:1e400px}".to_vec(),

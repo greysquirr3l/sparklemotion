@@ -10,8 +10,10 @@ use blitz_dom::{LocalName, QualName, local_name, ns};
 use crate::domain::ids::NodeId;
 
 use super::css_lengths::clamp_css_text;
+use super::css_scan;
 use super::document::EngineDocument;
 use super::error::EngineError;
+use super::html_lengths::clamp_attribute_text;
 use super::html_scan::{URL_ATTRIBUTES, url_resolves};
 use super::limits::{LimitKind, widen};
 use super::loader::shorten;
@@ -51,13 +53,18 @@ impl EngineDocument {
         value: &str,
     ) -> Result<(), EngineError> {
         let name = names::attribute(name)?;
-        self.element(node)?;
+        let tag = self
+            .element(node)?
+            .element_data()
+            .map_or_else(String::new, |e| e.name.local.to_string());
         self.check_attribute_value(&name, value)?;
-        // A `style` value is CSS, so its lengths are clamped the way a stylesheet's are.
+        // A `style` value is CSS, so its lengths are clamped the way a stylesheet's are, and
+        // the legacy length attributes Blitz maps to CSS are clamped the way the source scan
+        // clamps them.
         let value = if name.eq_ignore_ascii_case("style") {
-            Cow::Owned(clamp_css_text(value))
+            Cow::Owned(clamp_css_text(value)?)
         } else {
-            Cow::Borrowed(value)
+            clamp_attribute_text(tag.as_bytes(), name.as_bytes(), value)
         };
         self.guard_mut("set_attribute", |doc| {
             doc.mutate()
@@ -95,20 +102,9 @@ impl EngineDocument {
         if name.eq_ignore_ascii_case("style") {
             self.limits
                 .check(LimitKind::InlineStyleBytes, widen(value.len()))?;
-            // The CSS scan finds the `@import` rules Blitz panics on. A style attribute holds
-            // declarations, not at-rules, so a refused one is reported and the value is kept.
-            let report = super::css_scan::scan_css(value, &self.limits, &self.base)?;
-            if !report.refused.is_empty() {
-                let mut log = self
-                    .errors
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                for target in &report.refused {
-                    log.push(super::loader::LoadError::Unresolvable {
-                        url: shorten(target),
-                    });
-                }
-            }
+            // A style attribute holds declarations, so there is no `@import` to look for; the
+            // scan holds the value to the nesting and block limits.
+            super::css_scan::scan_declarations(value, &self.limits)?;
         }
         if URL_ATTRIBUTES
             .iter()
@@ -275,7 +271,7 @@ impl EngineDocument {
         }
         // The same clamp the source scan applies: a length past what float layout can carry
         // makes Parley panic during the next resolve.
-        let value = clamp_css_text(value);
+        let value = clamp_css_text(value)?;
         self.guard_mut("set_style_property", |doc| {
             doc.mutate()
                 .set_style_property(blitz_id(node), property, &value);
@@ -329,10 +325,14 @@ impl EngineDocument {
             0
         };
         let text = if self.holds_css(id) {
-            self.checked_css(text)?.into_owned()
+            let old = css_scan::selector_work_of(&self.node(node)?.text_content());
+            let checked = self.checked_css(text)?;
+            self.work.try_replace(old, checked.work, &self.limits)?;
+            checked.text.into_owned()
         } else {
             text.to_owned()
         };
+        self.mark_layout_stale();
         self.guard_mut("set_text", |doc| {
             let mut edit = doc.mutate();
             if is_element {
@@ -400,6 +400,8 @@ impl EngineDocument {
         let tag = names::tag(tag)?;
         self.element(parent)?;
         self.check_growth(parent, 1)?;
+        self.check_siblings(parent)?;
+        self.mark_layout_stale();
         let child = self.guard_mut("append_element", |doc| {
             let mut edit = doc.mutate();
             let name = QualName::new(None, ns!(html), LocalName::from(tag.as_str()));
@@ -423,10 +425,13 @@ impl EngineDocument {
         self.element(parent)?;
         self.check_growth(parent, 1)?;
         let text = if self.holds_css(blitz_id(parent)) {
-            self.checked_css(text)?.into_owned()
+            let checked = self.checked_css(text)?;
+            self.work.try_add(checked.work, &self.limits)?;
+            checked.text.into_owned()
         } else {
             text.to_owned()
         };
+        self.mark_layout_stale();
         let child = self.guard_mut("append_text", |doc| {
             let mut edit = doc.mutate();
             let child = edit.create_text_node(&text);
@@ -448,6 +453,27 @@ impl EngineDocument {
         let depth = self.depth_of(parent)?;
         self.limits
             .check(LimitKind::DomDepth, widen(depth.saturating_add(count)))?;
+        Ok(())
+    }
+
+    /// Holds the widest sibling run to the cascade-cost estimate: adding one more element under
+    /// `parent` is refused when it would put the estimate over [`LimitKind::SelectorWork`].
+    fn check_siblings(&self, parent: NodeId) -> Result<(), EngineError> {
+        let children = &self.node(parent)?.children;
+        // Counting the element children is linear, so it only runs when the cheap count of all
+        // children could be a new high.
+        if children.len().saturating_add(1) > self.work.siblings() {
+            let elements = children
+                .iter()
+                .filter(|c| {
+                    self.doc
+                        .get_node(**c)
+                        .is_some_and(blitz_dom::Node::is_element)
+                })
+                .count();
+            self.work
+                .try_raise_siblings(elements.saturating_add(1), &self.limits)?;
+        }
         Ok(())
     }
 
@@ -481,6 +507,7 @@ impl EngineDocument {
             return Err(EngineError::RootNode(node));
         }
         let gone = self.descendants(id).saturating_add(1);
+        self.mark_layout_stale();
         self.guard_mut("remove", |doc| doc.mutate().remove_and_drop_node(id))?;
         self.nodes = self.nodes.saturating_sub(gone);
         Ok(())

@@ -132,6 +132,16 @@ pub enum EngineError {
         /// The call that panicked first.
         stage: &'static str,
     },
+    /// A geometry query was made after the tree changed and before [`resolve`] ran. Layout is
+    /// stale then, and Blitz panics when asked for a box of a node it no longer lays out, so the
+    /// engine refuses the query and leaves the document usable. Call `resolve` and ask again.
+    ///
+    /// [`resolve`]: super::EngineDocument::resolve
+    #[error("{operation} needs layout, which is stale after a change to the tree: resolve first")]
+    NeedsResolve {
+        /// The query that was refused.
+        operation: &'static str,
+    },
     /// A resource could not be loaded.
     #[error(transparent)]
     Resource(#[from] LoadError),

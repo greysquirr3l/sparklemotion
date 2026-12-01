@@ -19,6 +19,7 @@ use super::admission::{Admission, Admitted};
 use super::data_url::{self, DataUrlError};
 use super::limits::{DEFAULT_RECORDED_ERRORS, LimitKind, Limits, widen};
 use super::loader::{LoadError, ResourceLoader, ResourceUrl, check_size, shorten};
+use super::selector_work::WorkTally;
 
 /// The failures kept so far and how many more were dropped for lack of room.
 #[derive(Debug)]
@@ -115,10 +116,11 @@ impl LoaderNetProvider {
         loader: Option<Arc<dyn ResourceLoader>>,
         limits: Limits,
         errors: ErrorSink,
+        work: Arc<WorkTally>,
     ) -> Self {
         Self {
             loader,
-            admission: Admission::new(limits),
+            admission: Admission::new(limits, work),
             errors,
         }
     }

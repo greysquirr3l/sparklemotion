@@ -1,25 +1,24 @@
-//! A single linear pass over stylesheet text that enforces limits before Stylo sees it.
+//! Measures stylesheet text against the limits before Stylo sees it, and finds what to rewrite.
 //!
-//! This is not a CSS parser. It tracks just enough (comments, strings, `url(...)`, braces,
-//! escapes) to measure four things in O(n) time with no allocation proportional to the input:
+//! Two passes, both linear in the size of the sheet:
 //!
-//! - the size of the sheet,
-//! - how deeply blocks nest and how many there are,
-//! - how many tokens one selector has, and
-//! - which `@import` targets the sheet names, so the loader can bound the import chain.
-//!
-//! A selector token is an identifier run, one of `. # : * [...]`, a combinator (`> + ~ |`), or
-//! a run of whitespace between two operands (the descendant combinator). The text before a
-//! `{` is measured, and a comma outside parentheses starts a new selector, so `a, b, c` is
-//! three small selectors, not one big one. Declarations end in `;` or `}` and are never
-//! measured, so a long value cannot trip the selector limit.
-//!
-//! Inputs this does not understand degrade to over- or under-counting, never to a panic: the
-//! engine's real parser still runs afterwards and drops what it cannot read.
+//! - A measuring pass that is not a CSS parser. It tracks just enough (comments, strings,
+//!   `url(...)`, braces, escapes) to count the size of the sheet, how deeply blocks nest and how
+//!   many there are, how many tokens one selector has, and how costly the selectors will be for
+//!   the cascade (see [`selector_work`](super::selector_work)). A selector token is an
+//!   identifier run, one of `. # : * [...]`, a combinator (`> + ~ |`), or a run of whitespace
+//!   between two operands (the descendant combinator). The text before a `{` is measured, and a
+//!   comma outside parentheses starts a new selector, so `a, b, c` is three small selectors.
+//!   Declarations end in `;` or `}` and are never measured. Inputs this pass does not understand
+//!   degrade to over- or under-counting, never to a panic: the engine's real parser still runs
+//!   afterwards and drops what it cannot read.
+//! - A token walk on the `cssparser` tokenizer ([`css_tokens`](super::css_tokens)) that finds
+//!   the numbers too large for float layout and the `@import` rules Blitz would panic on. Only
+//!   those tokens are edited.
 
 use blitz_traits::net::Url;
 
-use super::css_lengths::clamp_css_lengths;
+use super::css_tokens::{Import, walk};
 use super::edit::Edit;
 use super::limits::{Exceeded, LimitKind, Limits, widen};
 
@@ -37,78 +36,78 @@ const REFUSED_AT_RULE: &str = "@ohmy-x";
 /// What a clean scan found.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct CssReport {
-    /// `@import` targets as written (not yet resolved against the sheet URL).
+    /// `@import` targets, with CSS escapes decoded (not yet resolved against the sheet URL).
     pub(super) imports: Vec<String>,
-    /// Edits that turn every `@import` Blitz would panic on into an unknown at-rule.
+    /// Edits that clamp numbers too large for float layout and turn every `@import` Blitz would
+    /// panic on into an unknown at-rule. Sorted, not overlapping.
     pub(super) edits: Vec<Edit>,
-    /// The first targets that were refused, as written, for the error report.
+    /// The first targets that were refused, for the error report.
     pub(super) refused: Vec<String>,
+    /// How much cascade work the selectors of this sheet add, in the units of
+    /// [`selector_work`](super::selector_work).
+    pub(super) selector_work: u64,
 }
 
 /// Measures `css` against the stylesheet limits. `base` is the URL `@import` targets resolve
 /// against; a target that is empty or does not resolve is refused, because Blitz panics on it.
 pub(super) fn scan_css(css: &str, limits: &Limits, base: &Url) -> Result<CssReport, Exceeded> {
-    limits.check(LimitKind::StylesheetBytes, widen(css.len()))?;
-    let mut report = Scanner::new(css.as_bytes(), *limits, base).run()?;
-    // A length too large for float layout makes Parley abort while it breaks a line, so the
-    // number is clamped to what the layout engine can carry. The edits do not overlap: the
-    // clamp only rewrites numbers, and the `@import` edit only rewrites the rule's name.
-    report.edits.extend(clamp_css_lengths(css));
-    report.edits.sort_by_key(|e| e.start);
-    Ok(report)
+    scan(css, limits, Some(base))
 }
 
-/// Decodes CSS escapes (`\2f`, `\/`), which the CSS parser applies before Blitz resolves a URL.
-fn unescape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            out.push(c);
-            continue;
+/// Measures `css` that holds declarations (a `style` attribute value): numbers are clamped and
+/// there is no `@import` to look for.
+pub(super) fn scan_declarations(css: &str, limits: &Limits) -> Result<CssReport, Exceeded> {
+    scan(css, limits, None)
+}
+
+fn scan(css: &str, limits: &Limits, base: Option<&Url>) -> Result<CssReport, Exceeded> {
+    limits.check(LimitKind::StylesheetBytes, widen(css.len()))?;
+    let mut report = Scanner::new(css.as_bytes(), *limits).run()?;
+    let found = walk(css, base.is_some())?;
+    // A length too large for float layout makes Parley abort while it breaks a line, so the
+    // number is clamped to what the layout engine can carry. The edits do not overlap: a number
+    // is not an `@import` keyword.
+    report.edits = found.numbers;
+    report.selector_work = found.selector_work;
+    if let Some(base) = base {
+        for import in found.imports {
+            note_import(import, base, &mut report);
         }
-        let mut code = 0_u32;
-        let mut digits = 0;
-        while digits < 6
-            && let Some(d) = chars.peek().and_then(|d| d.to_digit(16))
-        {
-            code = code * 16 + d;
-            digits += 1;
-            chars.next();
-        }
-        if digits > 0 {
-            if chars.peek().is_some_and(char::is_ascii_whitespace) {
-                chars.next();
-            }
-            out.push(
-                char::from_u32(code)
-                    .filter(|c| *c != '\0')
-                    .unwrap_or('\u{fffd}'),
-            );
-        } else if let Some(next) = chars.next()
-            && next != '\n'
-        {
-            out.push(next);
-        }
+        report.edits.sort_by_key(|e| e.start);
     }
-    out
+    Ok(report)
 }
 
 /// True when Blitz can resolve `target` against `base`.
 fn target_resolves(target: &str, base: &Url) -> bool {
-    let target = unescape(target);
     let target = target.trim();
     !target.is_empty() && base.join(target).is_ok()
 }
 
+fn note_import(import: Import, base: &Url, report: &mut CssReport) {
+    let Some(target) = import.target else { return };
+    if target_resolves(&target, base) {
+        if report.imports.len() < MAX_IMPORTS_PER_SHEET {
+            report.imports.push(target);
+        }
+        return;
+    }
+    report.edits.push(Edit::fixed(
+        import.keyword.0,
+        import.keyword.1,
+        REFUSED_AT_RULE,
+    ));
+    if report.refused.len() < MAX_REFUSED_NAMED {
+        report.refused.push(target);
+    }
+}
+
 struct Scanner<'a> {
     bytes: &'a [u8],
-    base: &'a Url,
     at: usize,
     limits: Limits,
     depth: usize,
     rules: usize,
-    report: CssReport,
     /// Tokens in the selector being read.
     tokens: usize,
     edge: Edge,
@@ -135,15 +134,13 @@ const fn is_ident(b: u8) -> bool {
 }
 
 impl<'a> Scanner<'a> {
-    fn new(bytes: &'a [u8], limits: Limits, base: &'a Url) -> Self {
+    const fn new(bytes: &'a [u8], limits: Limits) -> Self {
         Self {
             bytes,
-            base,
             at: 0,
             limits,
             depth: 0,
             rules: 0,
-            report: CssReport::default(),
             tokens: 0,
             edge: Edge::Open,
             in_ident: false,
@@ -186,7 +183,7 @@ impl<'a> Scanner<'a> {
                 }
                 b'@' if self.tokens == 0 && !self.at_rule => {
                     self.at_rule = true;
-                    self.read_at_rule();
+                    self.skip_at_keyword();
                 }
                 b'(' => {
                     self.open_paren();
@@ -231,7 +228,7 @@ impl<'a> Scanner<'a> {
                 _ => self.at += 1,
             }
         }
-        Ok(self.report)
+        Ok(CssReport::default())
     }
 
     /// An operand token: counts the descendant combinator before it when whitespace separated
@@ -324,8 +321,8 @@ impl<'a> Scanner<'a> {
     }
 
     fn open_paren(&mut self) {
-        // The loop already cleared `in_ident` for this byte; the identifier just before it is
-        // `url` only when it ends exactly here.
+        // The loop already cleared `in_ident` for this byte; the identifier just before it ends
+        // exactly here.
         let is_url = self
             .bytes
             .get(self.ident_start..self.at)
@@ -357,100 +354,18 @@ impl<'a> Scanner<'a> {
         }
     }
 
-    /// Reads the name after `@` and, for `@import`, the target after it.
-    fn read_at_rule(&mut self) {
-        let at_sign = self.at;
+    /// Skips `@` and the name after it.
+    fn skip_at_keyword(&mut self) {
         self.at += 1;
-        let start = self.at;
         while self.peek(0).is_some_and(is_ident) {
             self.at += 1;
         }
-        let is_import = self
-            .bytes
-            .get(start..self.at)
-            .is_some_and(|name| name.eq_ignore_ascii_case(b"import"));
-        if is_import {
-            self.skip_trivia();
-            self.read_import_target(at_sign);
-        }
     }
+}
 
-    /// Skips whitespace and comments.
-    fn skip_trivia(&mut self) {
-        loop {
-            self.skip_spaces();
-            if self.peek(0) == Some(b'/') && self.peek(1) == Some(b'*') {
-                self.skip_comment();
-            } else {
-                return;
-            }
-        }
-    }
-
-    fn read_import_target(&mut self, at_sign: usize) {
-        let Some(first) = self.peek(0) else { return };
-        let target = match first {
-            b'"' | b'\'' => self.read_quoted(first),
-            b'u' | b'U' => {
-                let is_url = self
-                    .bytes
-                    .get(self.at..self.at.saturating_add(4))
-                    .is_some_and(|word| word.eq_ignore_ascii_case(b"url("));
-                if !is_url {
-                    return;
-                }
-                self.at += 4;
-                self.skip_spaces();
-                match self.peek(0) {
-                    Some(q @ (b'"' | b'\'')) => self.read_quoted(q),
-                    _ => self.read_raw_url(),
-                }
-            }
-            _ => None,
-        };
-        let Some(target) = target else { return };
-        if !target_resolves(&target, self.base) {
-            self.report.edits.push(Edit {
-                start: at_sign,
-                end: at_sign + "@import".len(),
-                with: REFUSED_AT_RULE,
-            });
-            if self.report.refused.len() < MAX_REFUSED_NAMED {
-                self.report.refused.push(target);
-            }
-        } else if self.report.imports.len() < MAX_IMPORTS_PER_SHEET {
-            self.report.imports.push(target);
-        }
-    }
-
-    fn read_quoted(&mut self, quote: u8) -> Option<String> {
-        self.at += 1;
-        let start = self.at;
-        while let Some(c) = self.peek(0) {
-            match c {
-                b'\\' => self.at += 2,
-                b'\n' => return None,
-                c if c == quote => {
-                    let text = self.slice(start, self.at);
-                    self.at += 1;
-                    return text;
-                }
-                _ => self.at += 1,
-            }
-        }
-        None
-    }
-
-    fn read_raw_url(&mut self) -> Option<String> {
-        let start = self.at;
-        self.skip_raw_url();
-        let text = self.slice(start, self.at)?;
-        Some(text.trim().to_owned())
-    }
-
-    fn slice(&self, from: usize, to: usize) -> Option<String> {
-        self.bytes
-            .get(from..to)
-            .map(|b| String::from_utf8_lossy(b).into_owned())
-    }
+/// The cascade work of the selectors in `css`, in the units of
+/// [`selector_work`](super::selector_work). Text that nests too deeply to walk counts as nothing,
+/// because it is refused before it is stored.
+pub(super) fn selector_work_of(css: &str) -> u64 {
+    walk(css, false).map_or(0, |found| found.selector_work)
 }

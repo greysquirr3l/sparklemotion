@@ -108,8 +108,10 @@ impl EngineDocument {
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError::EnginePanic`] or [`EngineError::Poisoned`].
+    /// Returns [`EngineError::NeedsResolve`] when the tree changed since the last resolve, and
+    /// [`EngineError::EnginePanic`] or [`EngineError::Poisoned`].
     pub fn node_at_point(&self, point: Point) -> Result<Option<NodeId>, EngineError> {
+        self.check_layout_fresh("node_at_point")?;
         self.guard("node_at_point", |doc| {
             doc.element_from_point(point.x.get(), point.y.get())
                 .map(domain_id)
@@ -122,13 +124,16 @@ impl EngineDocument {
     /// # Errors
     ///
     /// Returns [`EngineError::NodeNotFound`], [`EngineError::NotAnElement`],
-    /// [`EngineError::EnginePanic`], or [`EngineError::Poisoned`].
+    /// [`EngineError::NeedsResolve`] when the tree changed since the last resolve (Blitz
+    /// panics on the box of a node it no longer lays out), [`EngineError::EnginePanic`], or
+    /// [`EngineError::Poisoned`].
     #[expect(
         clippy::cast_possible_truncation,
         reason = "layout values are small CSS pixel counts; f32 is the domain's precision"
     )]
     pub fn rect_of(&self, node: NodeId) -> Result<Rect, EngineError> {
         self.element(node)?;
+        self.check_layout_fresh("rect_of")?;
         // An element with no box (display: none, an empty inline) has an empty rect.
         let Some(b) = self.guard("rect_of", |doc| {
             doc.get_client_bounding_rect(blitz_id(node))
@@ -150,8 +155,10 @@ impl EngineDocument {
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError::EnginePanic`] or [`EngineError::Poisoned`].
+    /// Returns [`EngineError::NeedsResolve`] when the tree changed since the last resolve, and
+    /// [`EngineError::EnginePanic`] or [`EngineError::Poisoned`].
     pub fn layout_snapshot(&self) -> Result<LayoutSnapshot, EngineError> {
+        self.check_layout_fresh("layout_snapshot")?;
         self.guard("layout_snapshot", |doc| snapshot::layout_snapshot_of(doc))
     }
 

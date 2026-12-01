@@ -7,7 +7,7 @@
 //! scan text, so a refused resource costs the bytes already loaded and no more.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use blitz_traits::net::Url;
 
@@ -16,6 +16,7 @@ use super::edit::apply;
 use super::html_scan::scan_html;
 use super::limits::{LimitKind, Limits, widen};
 use super::loader::{LoadError, shorten};
+use super::selector_work::WorkTally;
 use super::sniff::{Kind, classify, font_header_is_sound};
 
 /// How many `@import` targets are remembered across a document. Past this, imports are no
@@ -37,13 +38,16 @@ struct Budget {
 pub(super) struct Admission {
     limits: Limits,
     budget: Mutex<Budget>,
+    /// The selector weight of the document, which a stylesheet a loader returns adds to.
+    work: Arc<WorkTally>,
 }
 
 impl Admission {
-    pub(super) fn new(limits: Limits) -> Self {
+    pub(super) fn new(limits: Limits, work: Arc<WorkTally>) -> Self {
         Self {
             limits,
             budget: Mutex::default(),
+            work,
         }
     }
 
@@ -138,6 +142,11 @@ impl Admission {
         };
         let report =
             scan_css(css, &self.limits, url).map_err(|e| LoadError::exceeded(url.as_str(), e))?;
+        // A sheet that would put the document's estimated cascade work over the limit is
+        // refused like any other over-limit resource: it reaches Blitz as an empty sheet.
+        self.work
+            .try_add(report.selector_work, &self.limits)
+            .map_err(|e| LoadError::exceeded(url.as_str(), e))?;
         let mut budget = self.budget();
         let depth = budget.import_depth.get(url.as_str()).copied().unwrap_or(0) + 1;
         for target in &report.imports {

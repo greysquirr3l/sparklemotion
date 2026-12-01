@@ -19,13 +19,18 @@
 //! - [`limits`]: [`Limits`] and [`LimitKind`], the untrusted-content limits and their defaults
 //! - `html_scan`, `css_scan`, `dom_check`: the checks that enforce them before and after the
 //!   parse (see `docs/security.md`)
+//! - `css_tokens`, `css_lengths`, `html_lengths`, `attr_text`, `edit`: the rewrites that clamp a
+//!   number too large for float layout and cut an `@import` Blitz would panic on, each on the
+//!   span of one real token and nothing else; `selector_work` estimates cascade cost
 //! - `provider`, `admission`, `sniff`, `data_url`: how a document's fetches are answered,
 //!   budgeted and checked
 //! - [`ports`]: implementations of the application handlers' port traits
 
 mod admission;
+mod attr_text;
 mod css_lengths;
 mod css_scan;
+mod css_tokens;
 mod data_url;
 mod diagnostics;
 mod document;
@@ -33,6 +38,7 @@ mod dom_check;
 mod edit;
 mod error;
 mod guard;
+mod html_lengths;
 mod html_scan;
 mod limits;
 mod loader;
@@ -42,6 +48,7 @@ mod ports;
 mod prefs;
 mod provider;
 mod query;
+mod selector_work;
 mod snapshot;
 mod sniff;
 mod states;

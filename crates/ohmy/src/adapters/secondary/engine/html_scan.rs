@@ -30,9 +30,11 @@
 
 use blitz_traits::net::Url;
 
+use super::attr_text::{decode_entities, encode_attribute};
 use super::css_lengths::clamp_css_lengths;
 use super::css_scan::scan_css;
-use super::edit::{Edit, shift};
+use super::edit::{Edit, apply, shift};
+use super::html_lengths::clamp_attribute;
 use super::limits::{Exceeded, LimitKind, Limits, widen};
 use super::loader::{LoadError, shorten};
 
@@ -182,6 +184,9 @@ pub(super) struct HtmlReport {
     pub(super) edits: Vec<Edit>,
     /// One error per value that was cut out.
     pub(super) refused: Vec<LoadError>,
+    /// The summed selector weight of every `<style>` in the document, `srcdoc` documents
+    /// included.
+    pub(super) selector_work: u64,
 }
 
 /// Measures `html` against the document limits and finds what to cut out. `Ok` means the scan
@@ -376,7 +381,7 @@ impl<'a> Tokenizer<'a> {
             srcdoc,
             colspan,
             rowspan,
-        } = self.attributes(is_any(name, &[b"iframe"]))?;
+        } = self.attributes(name)?;
         self.count_table_columns(name, colspan, rowspan)?;
         let is_root_of_foreign = is_any(name, &[b"svg", b"math"]);
         if is_any(name, BREAKOUT) {
@@ -397,6 +402,10 @@ impl<'a> Tokenizer<'a> {
             && self.nesting < MAX_SRCDOC_DEPTH
         {
             let nested = scan_document(&doc, self.limits, self.base, self.nodes, self.nesting + 1)?;
+            self.report.selector_work = self
+                .report
+                .selector_work
+                .saturating_add(nested.selector_work);
             if !nested.edits.is_empty() {
                 // Edits inside an entity-encoded value cannot be mapped back, so the nested
                 // document is dropped whole.
@@ -451,11 +460,9 @@ impl<'a> Tokenizer<'a> {
 
     /// Cuts an attribute out by renaming it, and keeps the error for the report.
     fn refuse_attribute(&mut self, name_at: (usize, usize), error: Option<LoadError>) {
-        self.report.edits.push(Edit {
-            start: name_at.0,
-            end: name_at.1,
-            with: REFUSED_ATTRIBUTE,
-        });
+        self.report
+            .edits
+            .push(Edit::fixed(name_at.0, name_at.1, REFUSED_ATTRIBUTE));
         if let Some(error) = error {
             self.report.refused.push(error);
         }
@@ -464,7 +471,8 @@ impl<'a> Tokenizer<'a> {
     /// Reads attributes up to the `>` that closes the tag. Returns whether the tag ended in
     /// `/>`, the decoded `srcdoc` value of an iframe with the span of its name, and the
     /// `colspan` of a table cell.
-    fn attributes(&mut self, is_iframe: bool) -> Result<TagAttributes, Exceeded> {
+    fn attributes(&mut self, tag: &[u8]) -> Result<TagAttributes, Exceeded> {
+        let is_iframe = is_any(tag, &[b"iframe"]);
         let mut count = 0_usize;
         let mut srcdoc = None;
         let mut slash = false;
@@ -499,7 +507,9 @@ impl<'a> Tokenizer<'a> {
                     {
                         self.limits
                             .check(LimitKind::InlineStyleBytes, widen(style.text.len()))?;
-                        self.clamp_style_value(style.value_at);
+                        self.clamp_value(style, clamp_css_lengths)?;
+                    } else if let Some(length) = value.as_ref() {
+                        self.clamp_value(length, |text| Ok(clamp_attribute(tag, attr_name, text)))?;
                     }
                     if attr_name.eq_ignore_ascii_case(b"colspan")
                         && let Some(raw) = value.as_ref()
@@ -507,8 +517,7 @@ impl<'a> Tokenizer<'a> {
                         // A `colspan` that is not a number counts as one, as the HTML spec
                         // says, and a value that does not fit a column count is refused with
                         // the row.
-                        colspan = raw
-                            .text
+                        colspan = decode_entities(raw.text)
                             .trim()
                             .parse::<usize>()
                             .ok()
@@ -518,8 +527,7 @@ impl<'a> Tokenizer<'a> {
                     if attr_name.eq_ignore_ascii_case(b"rowspan")
                         && let Some(raw) = value.as_ref()
                     {
-                        rowspan = raw
-                            .text
+                        rowspan = decode_entities(raw.text)
                             .trim()
                             .parse::<usize>()
                             .ok()
@@ -550,24 +558,33 @@ impl<'a> Tokenizer<'a> {
         })
     }
 
-    /// Clamps the lengths in a `style` attribute value. A length too large for float layout
-    /// makes Parley abort while it breaks a line, so it is clamped to what the layout engine
-    /// can carry, as a browser would.
-    fn clamp_style_value(&mut self, value_at: (usize, usize)) {
-        let Some(text) = self
-            .bytes
-            .get(value_at.0..value_at.1)
-            .and_then(|b| std::str::from_utf8(b).ok())
-        else {
-            return;
-        };
-        for edit in clamp_css_lengths(text) {
-            self.report.edits.push(Edit {
-                start: value_at.0.saturating_add(edit.start),
-                end: value_at.0.saturating_add(edit.end),
-                with: edit.with,
-            });
+    /// Clamps the lengths in an attribute value with `clamp`, which returns the edits for the
+    /// text it is given. A length too large for float layout makes Parley abort while it breaks
+    /// a line, so it is clamped to what the layout engine can carry, as a browser would.
+    ///
+    /// Blitz sees the value after the parser has decoded its character references, so a value
+    /// that has any (`width="&#52;0000000"`) is clamped as decoded and put back whole, encoded.
+    /// A value without any is edited in place, at the number and nothing else.
+    fn clamp_value(
+        &mut self,
+        value: &AttributeValue<'_>,
+        clamp: impl Fn(&str) -> Result<Vec<Edit>, Exceeded>,
+    ) -> Result<(), Exceeded> {
+        let (start, end) = value.value_at;
+        if !value.text.contains('&') {
+            let edits = clamp(value.text)?;
+            self.report.edits.extend(shift(edits, start));
+            return Ok(());
         }
+        let decoded = decode_entities(value.text);
+        let edits = clamp(&decoded)?;
+        if !edits.is_empty() {
+            let clamped = apply(&decoded, &edits);
+            self.report
+                .edits
+                .push(Edit::owned(start, end, encode_attribute(&clamped)));
+        }
+        Ok(())
     }
 
     /// Reads `= value` if present. The value is returned only as text, never interpreted.
@@ -646,6 +663,10 @@ impl<'a> Tokenizer<'a> {
                 .and_then(|b| std::str::from_utf8(b).ok())
         {
             let sheet = scan_css(css, self.limits, self.base)?;
+            self.report.selector_work = self
+                .report
+                .selector_work
+                .saturating_add(sheet.selector_work);
             self.report.edits.extend(shift(sheet.edits, start));
             self.report.refused.extend(
                 sheet
@@ -656,43 +677,4 @@ impl<'a> Tokenizer<'a> {
         }
         Ok(())
     }
-}
-
-/// Decodes the character references that can hide markup in an attribute value. Anything
-/// else is left as written, which only under-counts.
-fn decode_entities(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    let mut rest = value;
-    while let Some(amp) = rest.find('&') {
-        out.push_str(rest.get(..amp).unwrap_or_default());
-        let tail = rest.get(amp + 1..).unwrap_or_default();
-        let decoded = tail.find(';').filter(|end| *end <= 8).and_then(|end| {
-            let name = tail.get(..end)?;
-            let ch = match name {
-                "lt" => '<',
-                "gt" => '>',
-                "amp" => '&',
-                "quot" => '"',
-                "apos" => '\'',
-                _ => {
-                    let number = name.strip_prefix('#')?;
-                    let code = match number.strip_prefix(['x', 'X']) {
-                        Some(hex) => u32::from_str_radix(hex, 16).ok()?,
-                        None => number.parse().ok()?,
-                    };
-                    char::from_u32(code)?
-                }
-            };
-            Some((ch, end + 1))
-        });
-        if let Some((ch, used)) = decoded {
-            out.push(ch);
-            rest = tail.get(used..).unwrap_or_default();
-        } else {
-            out.push('&');
-            rest = tail;
-        }
-    }
-    out.push_str(rest);
-    out
 }
