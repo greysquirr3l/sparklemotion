@@ -3,7 +3,7 @@
 //! Parses an HTML string with blitz-html, resolves styles and layout through
 //! blitz-dom (Stylo, Taffy, Parley), prints the layout tree to stdout, then
 //! opens a GPUI window. Blitz types never reach GPUI: only plain numbers and
-//! strings cross, so the two Taffy copies (if the graph has two) never meet.
+//! strings cross, so the single shared Taffy copy never sees both sides.
 
 use std::cell::RefCell;
 use std::fmt::{self, Write as _};

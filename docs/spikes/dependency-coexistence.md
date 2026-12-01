@@ -935,7 +935,11 @@ stable Rust 1.100.1, and the example runs both engines in one process.
 
 - No `links` conflicts, no nightly requirement, `cargo deny check` clean with no new
   ignores or licences.
-- Taffy is a single shared copy, so there is no cross-version type risk. The cost is
+- Taffy is a single shared copy (0.15.1). That removes the version-mismatch error, but it
+  also means gpui-pre types and blitz types could now cross by accident, because the
+  compiler will no longer object. Only the layer rule keeps them apart: blitz types
+  stay under `src/adapters/secondary/engine`, gpui types under `src/adapters/primary`,
+  and the display list in `src/domain` sits between them. The cost is
   feature coupling: gpui-pre turns on Taffy's `float_layout`, so blitz-dom needs its
   `floats` feature. A GPUI or blitz bump can break this; the bump policy should rerun
   this spike's build.
@@ -946,3 +950,8 @@ stable Rust 1.100.1, and the example runs both engines in one process.
   the 7-day cooldown; the window was not inspected visually; usvg is duplicated.
 
 The out-of-process fallback is not needed.
+
+Note for T06: its verify check
+`grep -rlE "blitz_(dom|html|traits)" crates/ohmy/src | grep -v adapters/secondary/engine`
+would match this spike's `#[cfg(feature = "document")] use blitz_html as _;` in
+`crates/ohmy/src/adapters/secondary.rs`. T06 must remove that line.
