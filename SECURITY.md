@@ -11,15 +11,42 @@ Only the latest release and `main` get fixes while the crate is pre-1.0.
 ## Untrusted-content model
 
 ohmy is meant to render HTML and CSS documents that may come from untrusted
-sources, and to treat every document as hostile input. The document loaders do
-not exist yet, so most of that model is still a plan. This section keeps the two
-apart.
+sources, and to treat every document as hostile input. `docs/security.md` has the
+threat model, every limit with its default and reason, the measured cost of hostile
+documents, and what is not covered. This section keeps the enforced items and the
+planned ones apart.
 
 ### Enforced now
 
-- No script engine. No crate in the workspace depends on a JavaScript engine,
-  so nothing can run script. This holds because nothing parses documents yet,
-  not because of a sandbox.
+- No script engine. No crate in the workspace depends on a JavaScript engine, and
+  blitz-dom is built without a script runtime. `<script>` content, `<script src>`,
+  inline event handler attributes and `javascript:` URLs are inert: a script source is
+  never requested and a script URL is refused before any loader sees it. Tested in
+  `engine/tests/hardening/scripts.rs`.
+- Network access is off. A document can't fetch anything on its own: `http`, `https`,
+  `ftp`, `ws` and `wss` URLs fail with `LoadError::NetworkDisabled`, and there is no
+  network loader. Stylesheets, images, fonts and iframe sources load only through a
+  `ResourceLoader` the host supplies, or from a `data:` URL under 64 KiB.
+- Loader allowlist. The provided loaders are `FileLoader` (one canonicalised
+  directory), `EmbeddedLoader` (bytes compiled into the program) and `ChainLoader`. A
+  document with no loader loads nothing and the failure is reported.
+- Path canonicalisation. `FileLoader` canonicalises its root and every requested path
+  (resolving `..`, symlinks and percent-encoded separators) and compares canonical
+  paths. Anything outside the root is `LoadError::OutsideRoot`. One race remains: a local
+  process that can rewrite files inside the served directory while a load is in flight.
+- Resource limits, on by default (`Limits::default()`): HTML bytes, DOM depth, node
+  count, attributes per element, stylesheet bytes, selector complexity, `@import` depth,
+  decoded image pixels (per image and per document), font bytes, resource bytes (per
+  resource and per document), requests per document, `data:` URL bytes, and CSS nesting
+  and rule count. A crossing returns a typed error naming the limit. Document limits are
+  checked before the parse and again on the finished tree. These bound sizes and counts,
+  not CPU time, and image formats other than PNG, GIF, JPEG, WebP and BMP, and SVG, are
+  only held to the byte limits. See `docs/security.md`.
+- Graceful degradation in the engine adapter: a missing or refused resource leaves an
+  empty box or a fallback font, a CSS parse error drops the rule, and each failure is
+  kept once in a typed, capped error list (`EngineDocument::take_resource_errors`).
+  Corrupt images and fonts whose header is broken are reported. Property tests over
+  random HTML and CSS found one Blitz panic, now avoided; they can't rule out others.
 - The manifest denies these lints for all three crates (each crate sets
   `[lints] workspace = true`): rustc `warnings`, and clippy `unwrap_used`,
   `expect_used`, `panic`, `indexing_slicing`, `cast_ptr_alignment` and the
@@ -32,22 +59,19 @@ apart.
 
 ### Planned (T07, not yet implemented)
 
-None of the following exists in the repository today.
+What T07 did not finish. T27 closes this section.
 
-- Network access off by default. A document can't fetch anything on its own.
-  Stylesheets, images, fonts, and links load only through a resource loader the
-  host supplies, and the host decides which schemes and origins it accepts.
-- Loader allowlist. The default loaders read embedded or explicitly allowed
-  local files and nothing else.
-- Path canonicalisation. Local paths from a document are canonicalised and
-  rejected if they leave the directories the host names.
-- Resource limits on document size, nesting depth, and decoded image size. The
-  default values will be set and documented in T07.
-- Graceful degradation. A malformed or oversized document fails with an error
-  instead of exhausting memory or panicking.
-- Inert scripting content. `<script>` content, inline event handler attributes,
-  and `javascript:` URLs will be ignored when the document parser lands.
-- Parsing once at the adapter boundary into typed values.
+- Two CSS shim limits, `max_css_input_bytes` and `max_css_rewrites`, are defined in
+  `Limits` but nothing reads them until the CSS shim (T17) lands.
+- Layout time. A document under every limit can still take seconds to lay out
+  (about 14 s for 99 000 inline elements in a debug build). There is no timeout or
+  work budget yet.
+- `HtmlDocument` (T11) must expose the load-error list the engine document keeps.
+- Parsing once at the adapter boundary into typed values: resource URLs are typed
+  (`ResourceUrl`) and limits are typed, but HTML and CSS values are still parsed by
+  Blitz and Stylo, not converted to ohmy's domain types until the display-list task.
+- Decode failures that Blitz does not report (CSS background images, fonts with a sound
+  header and corrupt tables) are not surfaced.
 
 ## Supply chain
 

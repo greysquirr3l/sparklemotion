@@ -246,9 +246,9 @@ impl EngineDocument {
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError::NodeNotFound`] or [`EngineError::TooLarge`].
+    /// Returns [`EngineError::NodeNotFound`] or [`EngineError::LimitExceeded`].
     pub fn set_text(&mut self, node: NodeId, text: &str) -> Result<(), EngineError> {
-        self.limits.check_text("text", text.len())?;
+        self.limits.check_text(text.len())?;
         let is_element = self.node(node)?.is_element();
         let id = blitz_id(node);
         let mut edit = self.doc.mutate();
@@ -285,9 +285,9 @@ impl EngineDocument {
     /// # Errors
     ///
     /// Returns [`EngineError::NodeNotFound`], [`EngineError::NotAnElement`] (the parent), or
-    /// [`EngineError::TooLarge`].
+    /// [`EngineError::LimitExceeded`].
     pub fn append_text(&mut self, parent: NodeId, text: &str) -> Result<NodeId, EngineError> {
-        self.limits.check_text("text", text.len())?;
+        self.limits.check_text(text.len())?;
         self.element(parent)?;
         let mut edit = self.doc.mutate();
         let child = edit.create_text_node(text);

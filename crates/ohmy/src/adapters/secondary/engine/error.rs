@@ -4,7 +4,18 @@
 use crate::domain::element_state::ElementState;
 use crate::domain::ids::NodeId;
 
+use super::limits::{Exceeded, LimitKind};
 use super::loader::LoadError;
+
+impl From<Exceeded> for EngineError {
+    fn from(e: Exceeded) -> Self {
+        Self::LimitExceeded {
+            limit: e.limit,
+            observed: e.observed,
+            max: e.max,
+        }
+    }
+}
 
 /// What kind of name failed validation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,15 +94,17 @@ pub enum EngineError {
         /// The requested state.
         state: ElementState,
     },
-    /// The HTML or stylesheet text is larger than the configured limit.
-    #[error("{what} is {size} bytes, over the limit of {limit}")]
-    TooLarge {
-        /// What was measured.
-        what: &'static str,
-        /// The measured size.
-        size: usize,
+    /// The document or stylesheet crosses a configured limit. `observed` is the value when the
+    /// check stopped, which is `max + 1` for counts: the engine stops at the first crossing
+    /// and does not measure the rest.
+    #[error("{limit}: {observed} is over the limit of {max}")]
+    LimitExceeded {
+        /// The limit that tripped.
+        limit: LimitKind,
+        /// The value when the check stopped.
+        observed: u64,
         /// The configured limit.
-        limit: usize,
+        max: u64,
     },
     /// A resource could not be loaded.
     #[error(transparent)]

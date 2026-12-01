@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use super::support::rect;
 use crate::adapters::secondary::engine::{
-    EmbeddedLoader, EngineDocument, EngineError, EngineOptions, Limits, LoadError,
+    EmbeddedLoader, EngineDocument, EngineError, EngineOptions, LimitKind, Limits, LoadError,
 };
 
 const SHEET: &[u8] = b"#a{height:77px}";
@@ -79,29 +79,26 @@ fn no_loader_means_no_loading_and_says_so() {
 }
 
 #[test]
-fn data_urls_on_a_link_and_an_img_are_unsupported_schemes() {
-    let link = "data:text/css,%23a%7Bheight:99px%7D";
-    let img = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+fn small_data_urls_load_and_oversized_ones_are_refused_naming_the_limit() {
+    let sheet = "data:text/css,%23a%7Bheight:99px%7D";
+    let big = format!("data:text/css,{}", "a".repeat(70_000));
     let html = format!(
-        "<head><link rel=stylesheet href='{link}'></head>\
-         <body><div id=a style='height:5px'></div><img src='{img}'></body>"
+        "<head><link rel=stylesheet href='{sheet}'><link rel=stylesheet href='{big}'></head>\
+         <body><div id=a style='height:5px'></div></body>"
     );
     let mut doc = EngineDocument::from_html(&html, options()).expect("parses");
     doc.resolve(0.0);
-    assert_eq!(
-        rect(&doc, "a").size.height.0,
-        5.0,
-        "the data stylesheet did not apply"
-    );
     let errors = doc.take_resource_errors();
-    for url in [link, img] {
-        assert!(
-            errors.contains(&LoadError::UnsupportedScheme {
-                url: url.to_owned()
-            }),
-            "no UnsupportedScheme for {url}: {errors:?}"
-        );
-    }
+    assert!(
+        matches!(
+            errors.as_slice(),
+            [LoadError::LimitExceeded {
+                limit: LimitKind::DataUrlBytes,
+                ..
+            }]
+        ),
+        "{errors:?}"
+    );
 }
 
 #[test]
@@ -160,24 +157,28 @@ fn the_base_url_must_be_absolute() {
 fn text_and_resource_limits_are_enforced() {
     let limits = Limits::default()
         .with_max_text_bytes(16)
-        .with_max_resource_bytes(4);
+        .with_max_resource_bytes(4)
+        .with_limit(LimitKind::StylesheetBytes, 16);
     let big = EngineDocument::from_html(
         &"x".repeat(17),
         EngineOptions::default().with_limits(limits),
     );
     assert!(matches!(
         big,
-        Err(EngineError::TooLarge {
-            what: "html",
-            size: 17,
-            limit: 16
+        Err(EngineError::LimitExceeded {
+            limit: LimitKind::HtmlBytes,
+            observed: 17,
+            max: 16
         })
     ));
     let mut doc = EngineDocument::from_html("<p>", EngineOptions::default().with_limits(limits))
         .expect("parses");
     assert!(matches!(
         doc.add_stylesheet(&"a".repeat(40)),
-        Err(EngineError::TooLarge { .. })
+        Err(EngineError::LimitExceeded {
+            limit: LimitKind::StylesheetBytes,
+            ..
+        })
     ));
     let html = "<head><link rel=stylesheet href=app.css></head>";
     let opts = options().with_limits(Limits::default().with_max_resource_bytes(4));

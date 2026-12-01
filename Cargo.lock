@@ -3933,6 +3933,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-video",
  "ohmy_macros",
+ "proptest",
  "read-fonts 0.41.0",
  "serde",
  "serde_json",

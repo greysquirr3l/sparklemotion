@@ -3,13 +3,18 @@
 //! The caller supplies a [`ResourceLoader`]. Two are provided: [`FileLoader`], which serves
 //! only files under one canonicalised directory, and [`EmbeddedLoader`], which serves bytes
 //! compiled into the program. There is no network loader: `http` and `https` URLs fail with
-//! [`LoadError::NetworkDisabled`] before any loader sees them.
+//! [`LoadError::NetworkDisabled`] before any loader sees them. `javascript:` URLs fail with
+//! [`LoadError::ScriptUrl`] and `data:` URLs are decoded by the engine within a size cap, so
+//! neither reaches a loader either. `docs/security.md` has the full order of checks.
 
 use std::collections::BTreeMap;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
-use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request, Url};
+use blitz_traits::net::Url;
+
+use super::limits::{Exceeded, LimitKind};
 
 /// Why a resource did not load. Carries the URL or path involved.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -62,6 +67,36 @@ pub enum LoadError {
         /// The configured limit.
         limit: usize,
     },
+    /// The URL runs script (`javascript:`, `vbscript:`). ohmy never runs script, and such a
+    /// URL is refused before any loader sees it.
+    #[error("{url}: script URLs are not allowed")]
+    ScriptUrl {
+        /// The requested URL.
+        url: String,
+    },
+    /// A configured limit (other than a resource's size) stopped the load. See
+    /// [`LimitKind`] for which ones can.
+    #[error("{url}: {limit} is {observed}, over the limit of {max}")]
+    LimitExceeded {
+        /// The requested URL.
+        url: String,
+        /// The limit that tripped.
+        limit: LimitKind,
+        /// The measured value.
+        observed: u64,
+        /// The configured limit.
+        max: u64,
+    },
+    /// The bytes arrived but are not usable as what the document asked for: a font whose
+    /// header does not hold together, or an image the decoder rejected. The document renders
+    /// without it.
+    #[error("{url}: not a usable {what}")]
+    Undecodable {
+        /// The requested URL.
+        url: String,
+        /// `"font"` or `"image"`.
+        what: &'static str,
+    },
     /// Reading failed.
     #[error("{url}: read failed ({kind})")]
     Io {
@@ -79,7 +114,40 @@ pub enum LoadError {
     },
 }
 
+/// The longest URL text kept in an error. A document can carry URLs as long as its own source,
+/// and the error log keeps hundreds of them.
+const MAX_URL_IN_ERROR: usize = 256;
+
+/// Shortens URL text for an error, on a character boundary.
+pub(super) fn shorten(text: &str) -> String {
+    if text.len() <= MAX_URL_IN_ERROR {
+        return text.to_owned();
+    }
+    let cut = (0..=MAX_URL_IN_ERROR)
+        .rev()
+        .find(|i| text.is_char_boundary(*i))
+        .unwrap_or(0);
+    format!("{}...", text.get(..cut).unwrap_or_default())
+}
+
+impl LoadError {
+    /// A [`LoadError::LimitExceeded`] for `url`.
+    pub(super) fn exceeded(url: &str, e: Exceeded) -> Self {
+        Self::LimitExceeded {
+            url: shorten(url),
+            limit: e.limit,
+            observed: e.observed,
+            max: e.max,
+        }
+    }
+}
+
 /// A parsed absolute URL a loader is asked for.
+///
+/// Parsing is where a URL is judged: text that is not an absolute URL, and URLs that run
+/// script, never become a `ResourceUrl`, so no loader has to defend against them. Network
+/// and `data:` URLs do parse; the engine answers those itself and never passes them to a
+/// loader.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResourceUrl(Url);
 
@@ -88,13 +156,26 @@ impl ResourceUrl {
     ///
     /// # Errors
     ///
-    /// Returns [`LoadError::InvalidPath`] when the text is not an absolute URL.
+    /// Returns [`LoadError::InvalidPath`] when the text is not an absolute URL, and
+    /// [`LoadError::ScriptUrl`] for `javascript:` and `vbscript:` URLs.
     pub fn parse(text: &str) -> Result<Self, LoadError> {
-        Url::parse(text)
-            .map(Self)
-            .map_err(|_| LoadError::InvalidPath {
-                url: text.to_owned(),
-            })
+        let url = Url::parse(text).map_err(|_| LoadError::InvalidPath { url: shorten(text) })?;
+        Self::from_url(url)
+    }
+
+    /// Wraps an already parsed URL, applying the same checks as [`parse`](Self::parse).
+    pub(super) fn from_url(url: Url) -> Result<Self, LoadError> {
+        if matches!(url.scheme(), "javascript" | "vbscript") {
+            return Err(LoadError::ScriptUrl {
+                url: shorten(url.as_str()),
+            });
+        }
+        Ok(Self(url))
+    }
+
+    /// The URL text as an error carries it, cut short if it is very long.
+    pub(super) fn label(&self) -> String {
+        shorten(self.0.as_str())
     }
 
     /// The URL scheme, lower case.
@@ -196,7 +277,7 @@ impl FileLoader {
 
 impl ResourceLoader for FileLoader {
     fn load(&self, url: &ResourceUrl, max_bytes: Option<usize>) -> Result<Vec<u8>, LoadError> {
-        let text = url.as_str().to_owned();
+        let text = url.label();
         if url.scheme() != "file" {
             return Err(LoadError::UnsupportedScheme { url: text });
         }
@@ -221,9 +302,21 @@ impl ResourceLoader for FileLoader {
             url: text.clone(),
             kind: e.kind(),
         };
-        let size = std::fs::metadata(&path).map_err(io)?.len();
-        check_size(&text, size, max_bytes)?;
-        std::fs::read(&path).map_err(io)
+        let file = std::fs::File::open(&path).map_err(io)?;
+        let meta = file.metadata().map_err(io)?;
+        // A FIFO or device inside the directory would block or never end.
+        if !meta.is_file() {
+            return Err(LoadError::InvalidPath { url: text.clone() });
+        }
+        check_size(&text, meta.len(), max_bytes)?;
+        // The size above can be stale if the file grows; the read itself is bounded too.
+        let cap = max_bytes.map_or(u64::MAX, |m| u64::try_from(m).unwrap_or(u64::MAX));
+        let mut bytes = Vec::new();
+        file.take(cap.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .map_err(io)?;
+        check_size(&text, bytes.len() as u64, max_bytes)?;
+        Ok(bytes)
     }
 }
 
@@ -250,7 +343,7 @@ impl EmbeddedLoader {
 
 impl ResourceLoader for EmbeddedLoader {
     fn load(&self, url: &ResourceUrl, max_bytes: Option<usize>) -> Result<Vec<u8>, LoadError> {
-        let text = url.as_str().to_owned();
+        let text = url.label();
         if url.scheme() != "embedded" {
             return Err(LoadError::UnsupportedScheme { url: text });
         }
@@ -306,7 +399,7 @@ impl ResourceLoader for ChainLoader {
     }
 }
 
-fn check_size(url: &str, size: u64, max_bytes: Option<usize>) -> Result<(), LoadError> {
+pub(super) fn check_size(url: &str, size: u64, max_bytes: Option<usize>) -> Result<(), LoadError> {
     match max_bytes {
         Some(limit) if size > limit as u64 => Err(LoadError::TooLarge {
             url: url.to_owned(),
@@ -314,105 +407,6 @@ fn check_size(url: &str, size: u64, max_bytes: Option<usize>) -> Result<(), Load
             limit,
         }),
         _ => Ok(()),
-    }
-}
-
-/// How many failures one document keeps between calls to `take_resource_errors`. A hostile
-/// document with thousands of `<img>` tags would otherwise grow the list without bound. The
-/// final untrusted-content limits belong to T07; this is the seam it tunes.
-pub(super) const MAX_RECORDED_ERRORS: usize = 256;
-
-/// The failures kept so far and how many more were dropped for lack of room.
-#[derive(Debug, Default)]
-pub(super) struct ErrorLog {
-    errors: Vec<LoadError>,
-    dropped: usize,
-}
-
-impl ErrorLog {
-    fn push(&mut self, error: LoadError) {
-        if self.errors.len() < MAX_RECORDED_ERRORS {
-            self.errors.push(error);
-        } else {
-            self.dropped = self.dropped.saturating_add(1);
-        }
-    }
-
-    /// Empties the log. A non-zero drop count ends the list with [`LoadError::Overflow`], so
-    /// the loss is visible to the caller.
-    pub(super) fn take(&mut self) -> Vec<LoadError> {
-        let mut errors = std::mem::take(&mut self.errors);
-        let dropped = std::mem::take(&mut self.dropped);
-        if dropped > 0 {
-            errors.push(LoadError::Overflow { dropped });
-        }
-        errors
-    }
-}
-
-/// Failures recorded while the engine asked for resources during parse and resolve, where
-/// there is no caller to return them to.
-pub(super) type ErrorSink = Arc<Mutex<ErrorLog>>;
-
-/// Adapts a [`ResourceLoader`] to Blitz's fetch interface.
-pub(super) struct LoaderNetProvider {
-    loader: Option<Arc<dyn ResourceLoader>>,
-    max_bytes: Option<usize>,
-    errors: ErrorSink,
-}
-
-impl LoaderNetProvider {
-    pub(super) fn new(
-        loader: Option<Arc<dyn ResourceLoader>>,
-        max_bytes: Option<usize>,
-        errors: ErrorSink,
-    ) -> Self {
-        Self {
-            loader,
-            max_bytes,
-            errors,
-        }
-    }
-
-    fn record(&self, error: LoadError) {
-        self.errors
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(error);
-    }
-
-    fn load(&self, url: &Url) -> Result<Vec<u8>, LoadError> {
-        let text = url.as_str().to_owned();
-        if matches!(url.scheme(), "http" | "https" | "ftp" | "ws" | "wss") {
-            return Err(LoadError::NetworkDisabled { url: text });
-        }
-        let loader = self
-            .loader
-            .as_ref()
-            .ok_or_else(|| LoadError::NoLoader { url: text.clone() })?;
-        let bytes = loader.load(&ResourceUrl(url.clone()), self.max_bytes)?;
-        check_size(&text, bytes.len() as u64, self.max_bytes)?;
-        Ok(bytes)
-    }
-}
-
-impl NetProvider for LoaderNetProvider {
-    fn fetch(&self, _doc_id: usize, request: Request, handler: Box<dyn NetHandler>) {
-        let url = request.url.to_string();
-        match self.load(&request.url) {
-            Ok(bytes) => handler.bytes(url, Bytes::from(bytes)),
-            Err(error) => {
-                self.record(error);
-                // Blitz holds rendering back until every critical resource answers, so a
-                // failed one still answers, with no bytes: an empty stylesheet, an image that
-                // fails to decode. The typed error is kept for the caller.
-                handler.bytes(url, Bytes::new());
-            }
-        }
-    }
-
-    fn is_noop(&self) -> bool {
-        self.loader.is_none()
     }
 }
 

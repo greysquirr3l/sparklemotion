@@ -5,6 +5,7 @@
 )]
 
 mod cascade;
+mod hardening;
 mod incremental;
 mod interaction;
 mod layout;

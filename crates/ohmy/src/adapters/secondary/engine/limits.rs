@@ -1,47 +1,317 @@
-//! The seam for untrusted-content limits. T07 (untrusted content hardening) fills in the
-//! defaults and adds the remaining caps; the engine already honours the two below.
+//! Limits on untrusted input, with defaults that are safe for a hostile document.
 //!
-//! One cap is not configurable yet: a document keeps at most 256 resource failures between
-//! calls to `take_resource_errors` (`MAX_RECORDED_ERRORS` in the loader module), and the
-//! rest are counted in a trailing `LoadError::Overflow`. T07 owns the final limits and
-//! should move that constant here as a field.
+//! Every limit has a [`LimitKind`] that names it in errors. A limit that trips returns an
+//! [`EngineError::LimitExceeded`](super::EngineError::LimitExceeded) when the caller supplied
+//! the input (HTML, a stylesheet) and a [`LoadError::LimitExceeded`](super::LoadError) when
+//! the document asked for it (an image, a font, an `@import`). `docs/security.md` lists each
+//! default and the reason for it.
 
-/// Size caps applied to input from outside. `None` means unlimited.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+use std::fmt;
+
+const KIB: usize = 1024;
+const MIB: usize = 1024 * KIB;
+
+/// The recorded-error cap used when no [`Limits`] is in play (see [`Limits::max_recorded_errors`]).
+pub(super) const DEFAULT_RECORDED_ERRORS: usize = 256;
+
+/// Which limit tripped. The `Display` form is the field name on [`Limits`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum LimitKind {
+    /// Size of the HTML source text.
+    HtmlBytes,
+    /// Element nesting depth.
+    DomDepth,
+    /// Nodes in the parsed tree (elements, text, comments).
+    NodeCount,
+    /// Attributes on one element.
+    AttributeCount,
+    /// Size of one stylesheet.
+    StylesheetBytes,
+    /// Tokens in one selector.
+    SelectorComplexity,
+    /// Nesting of `@import` rules.
+    ImportDepth,
+    /// Width times height of one decoded image.
+    ImagePixels,
+    /// Width times height summed over every image of a document.
+    TotalImagePixels,
+    /// Size of one font file.
+    FontBytes,
+    /// Size of one loaded resource.
+    ResourceBytes,
+    /// Bytes loaded for one document, all resources together.
+    TotalResourceBytes,
+    /// Resources one document may ask for.
+    ResourceRequests,
+    /// Size of one `data:` URL.
+    DataUrlBytes,
+    /// CSS text a document carries, all stylesheets together. Enforced by the CSS shim.
+    CssInputBytes,
+    /// Nested `{` blocks in a stylesheet.
+    CssNestingDepth,
+    /// Rule blocks in a stylesheet.
+    CssRules,
+    /// Rewrites the CSS shim may apply to one document. Enforced by the CSS shim.
+    CssRewrites,
+}
+
+impl LimitKind {
+    /// Every kind, in the order [`Limits`] declares them.
+    pub const ALL: [Self; 18] = [
+        Self::HtmlBytes,
+        Self::DomDepth,
+        Self::NodeCount,
+        Self::AttributeCount,
+        Self::StylesheetBytes,
+        Self::SelectorComplexity,
+        Self::ImportDepth,
+        Self::ImagePixels,
+        Self::TotalImagePixels,
+        Self::FontBytes,
+        Self::ResourceBytes,
+        Self::TotalResourceBytes,
+        Self::ResourceRequests,
+        Self::DataUrlBytes,
+        Self::CssInputBytes,
+        Self::CssNestingDepth,
+        Self::CssRules,
+        Self::CssRewrites,
+    ];
+
+    /// The name of the [`Limits`] field that sets this limit.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::HtmlBytes => "max_text_bytes",
+            Self::DomDepth => "max_dom_depth",
+            Self::NodeCount => "max_node_count",
+            Self::AttributeCount => "max_attributes_per_element",
+            Self::StylesheetBytes => "max_stylesheet_bytes",
+            Self::SelectorComplexity => "max_selector_complexity",
+            Self::ImportDepth => "max_import_depth",
+            Self::ImagePixels => "max_image_pixels",
+            Self::TotalImagePixels => "max_total_image_pixels",
+            Self::FontBytes => "max_font_bytes",
+            Self::ResourceBytes => "max_resource_bytes",
+            Self::TotalResourceBytes => "max_total_resource_bytes",
+            Self::ResourceRequests => "max_resource_requests",
+            Self::DataUrlBytes => "max_data_url_bytes",
+            Self::CssInputBytes => "max_css_input_bytes",
+            Self::CssNestingDepth => "max_css_nesting_depth",
+            Self::CssRules => "max_css_rules",
+            Self::CssRewrites => "max_css_rewrites",
+        }
+    }
+}
+
+impl fmt::Display for LimitKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// A limit that was crossed, before it is attached to a document or a URL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Exceeded {
+    pub(super) limit: LimitKind,
+    /// The value when the check stopped. Scans stop at the first crossing, so this is
+    /// `max + 1` for counts and the real size for byte and pixel sizes.
+    pub(super) observed: u64,
+    pub(super) max: u64,
+}
+
+/// Widens a count. A `usize` always fits in 64 bits on the platforms ohmy supports; the
+/// fallback keeps the call total.
+pub(super) fn widen(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+/// Caps on input from outside. The defaults are meant for untrusted documents; use
+/// [`Limits::unlimited`] only for content you wrote yourself.
+///
+/// ```
+/// # #[cfg(feature = "document")]
+/// # {
+/// use ohmy::adapters::secondary::engine::{EngineDocument, EngineError, EngineOptions, LimitKind, Limits};
+///
+/// let limits = Limits::default().with_limit(LimitKind::NodeCount, 10);
+/// let html = "<p>1</p><p>2</p><p>3</p><p>4</p><p>5</p><p>6</p><p>7</p><p>8</p>";
+/// let error = EngineDocument::from_html(html, EngineOptions::default().with_limits(limits))
+///     .expect_err("too many nodes");
+/// assert!(matches!(error, EngineError::LimitExceeded { limit: LimitKind::NodeCount, .. }));
+/// # }
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Limits {
-    /// Largest HTML or stylesheet text the engine will parse, in bytes.
-    pub max_text_bytes: Option<usize>,
-    /// Largest single resource a loader may hand to the engine, in bytes.
-    pub max_resource_bytes: Option<usize>,
+    /// Largest HTML source text, in bytes. Default 4 MiB.
+    pub max_text_bytes: usize,
+    /// Deepest element nesting. Default 256, half of what browsers allow, because Stylo and
+    /// Taffy recurse once per level.
+    pub max_dom_depth: usize,
+    /// Most nodes in one parsed tree. Default 100 000.
+    pub max_node_count: usize,
+    /// Most attributes on one element. Default 128.
+    pub max_attributes_per_element: usize,
+    /// Largest single stylesheet, in bytes. Default 1 MiB.
+    pub max_stylesheet_bytes: usize,
+    /// Most tokens in one selector. Default 512.
+    pub max_selector_complexity: usize,
+    /// Deepest `@import` chain below a linked stylesheet. Default 4. Blitz stops at 16 on its
+    /// own.
+    pub max_import_depth: usize,
+    /// Most pixels in one decoded image. Default 16 777 216 (4096 by 4096, 64 MiB decoded).
+    pub max_image_pixels: usize,
+    /// Most pixels summed over every image a document loads. Default 67 108 864 (256 MiB
+    /// decoded).
+    pub max_total_image_pixels: usize,
+    /// Largest font file, in bytes. Default 8 MiB.
+    pub max_font_bytes: usize,
+    /// Largest single loaded resource, in bytes. Default 8 MiB.
+    pub max_resource_bytes: usize,
+    /// Most bytes a document may load in total. Default 64 MiB.
+    pub max_total_resource_bytes: usize,
+    /// Most resources a document may ask for. Default 512. Requests over it are answered with
+    /// an error and no bytes.
+    pub max_resource_requests: usize,
+    /// Largest `data:` URL, in bytes of URL text. Default 64 KiB.
+    pub max_data_url_bytes: usize,
+    /// Most resource failures kept between calls to `take_resource_errors`; the rest are
+    /// counted in a trailing `LoadError::Overflow`. Default 256.
+    pub max_recorded_errors: usize,
+    /// CSS text a document may carry across all its stylesheets. Default 4 MiB. The CSS shim
+    /// enforces it; the engine adapter does not read it.
+    pub max_css_input_bytes: usize,
+    /// Deepest `{` nesting in a stylesheet. Default 32.
+    pub max_css_nesting_depth: usize,
+    /// Most rule blocks in one stylesheet. Default 50 000.
+    pub max_css_rules: usize,
+    /// Most rewrites the CSS shim may apply to one document. Default 100 000. The CSS shim
+    /// enforces it; the engine adapter does not read it.
+    pub max_css_rewrites: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_text_bytes: 4 * MIB,
+            max_dom_depth: 256,
+            max_node_count: 100_000,
+            max_attributes_per_element: 128,
+            max_stylesheet_bytes: MIB,
+            max_selector_complexity: 512,
+            max_import_depth: 4,
+            max_image_pixels: 4096 * 4096,
+            max_total_image_pixels: 4 * 4096 * 4096,
+            max_font_bytes: 8 * MIB,
+            max_resource_bytes: 8 * MIB,
+            max_total_resource_bytes: 64 * MIB,
+            max_resource_requests: 512,
+            max_data_url_bytes: 64 * KIB,
+            max_recorded_errors: DEFAULT_RECORDED_ERRORS,
+            max_css_input_bytes: 4 * MIB,
+            max_css_nesting_depth: 32,
+            max_css_rules: 50_000,
+            max_css_rewrites: 100_000,
+        }
+    }
 }
 
 impl Limits {
-    /// Caps the HTML and stylesheet text size.
+    /// No limit at all. For documents the host wrote and ships itself.
+    #[must_use]
+    pub const fn unlimited() -> Self {
+        Self {
+            max_text_bytes: usize::MAX,
+            max_dom_depth: usize::MAX,
+            max_node_count: usize::MAX,
+            max_attributes_per_element: usize::MAX,
+            max_stylesheet_bytes: usize::MAX,
+            max_selector_complexity: usize::MAX,
+            max_import_depth: usize::MAX,
+            max_image_pixels: usize::MAX,
+            max_total_image_pixels: usize::MAX,
+            max_font_bytes: usize::MAX,
+            max_resource_bytes: usize::MAX,
+            max_total_resource_bytes: usize::MAX,
+            max_resource_requests: usize::MAX,
+            max_data_url_bytes: usize::MAX,
+            max_recorded_errors: DEFAULT_RECORDED_ERRORS,
+            max_css_input_bytes: usize::MAX,
+            max_css_nesting_depth: usize::MAX,
+            max_css_rules: usize::MAX,
+            max_css_rewrites: usize::MAX,
+        }
+    }
+
+    /// Caps the HTML source size.
     #[must_use]
     pub const fn with_max_text_bytes(mut self, bytes: usize) -> Self {
-        self.max_text_bytes = Some(bytes);
+        self.max_text_bytes = bytes;
         self
     }
 
     /// Caps the size of a loaded resource.
     #[must_use]
     pub const fn with_max_resource_bytes(mut self, bytes: usize) -> Self {
-        self.max_resource_bytes = Some(bytes);
+        self.max_resource_bytes = bytes;
         self
     }
 
-    /// The error for `size` bytes of `what`, if it is over the text cap.
-    pub(super) const fn check_text(
-        self,
-        what: &'static str,
-        size: usize,
-    ) -> Result<(), super::error::EngineError> {
-        match self.max_text_bytes {
-            Some(limit) if size > limit => {
-                Err(super::error::EngineError::TooLarge { what, size, limit })
-            }
-            _ => Ok(()),
+    /// Sets one limit by kind.
+    #[must_use]
+    pub const fn with_limit(mut self, kind: LimitKind, value: usize) -> Self {
+        *self.slot(kind) = value;
+        self
+    }
+
+    /// The current value of one limit.
+    #[must_use]
+    pub const fn get(mut self, kind: LimitKind) -> usize {
+        *self.slot(kind)
+    }
+
+    const fn slot(&mut self, kind: LimitKind) -> &mut usize {
+        match kind {
+            LimitKind::HtmlBytes => &mut self.max_text_bytes,
+            LimitKind::DomDepth => &mut self.max_dom_depth,
+            LimitKind::NodeCount => &mut self.max_node_count,
+            LimitKind::AttributeCount => &mut self.max_attributes_per_element,
+            LimitKind::StylesheetBytes => &mut self.max_stylesheet_bytes,
+            LimitKind::SelectorComplexity => &mut self.max_selector_complexity,
+            LimitKind::ImportDepth => &mut self.max_import_depth,
+            LimitKind::ImagePixels => &mut self.max_image_pixels,
+            LimitKind::TotalImagePixels => &mut self.max_total_image_pixels,
+            LimitKind::FontBytes => &mut self.max_font_bytes,
+            LimitKind::ResourceBytes => &mut self.max_resource_bytes,
+            LimitKind::TotalResourceBytes => &mut self.max_total_resource_bytes,
+            LimitKind::ResourceRequests => &mut self.max_resource_requests,
+            LimitKind::DataUrlBytes => &mut self.max_data_url_bytes,
+            LimitKind::CssInputBytes => &mut self.max_css_input_bytes,
+            LimitKind::CssNestingDepth => &mut self.max_css_nesting_depth,
+            LimitKind::CssRules => &mut self.max_css_rules,
+            LimitKind::CssRewrites => &mut self.max_css_rewrites,
+        }
+    }
+
+    /// Text a caller hands to the engine (HTML, or text set through the mutation API) is held
+    /// to the HTML size limit.
+    pub(super) fn check_text(self, size: usize) -> Result<(), super::error::EngineError> {
+        Ok(self.check(LimitKind::HtmlBytes, widen(size))?)
+    }
+
+    /// Fails when `observed` is over the limit for `kind`.
+    pub(super) const fn check(self, kind: LimitKind, observed: u64) -> Result<(), Exceeded> {
+        let max = self.get(kind) as u64;
+        if observed > max {
+            Err(Exceeded {
+                limit: kind,
+                observed,
+                max,
+            })
+        } else {
+            Ok(())
         }
     }
 }
@@ -51,10 +321,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unlimited_by_default_and_capped_on_request() {
-        assert_eq!(Limits::default().check_text("html", usize::MAX), Ok(()));
-        let capped = Limits::default().with_max_text_bytes(4);
-        assert_eq!(capped.check_text("html", 4), Ok(()));
-        assert!(capped.check_text("html", 5).is_err());
+    fn every_kind_reads_and_writes_its_own_field() {
+        let mut limits = Limits::default();
+        for (i, kind) in LimitKind::ALL.into_iter().enumerate() {
+            limits = limits.with_limit(kind, 1000 + i);
+        }
+        for (i, kind) in LimitKind::ALL.into_iter().enumerate() {
+            assert_eq!(limits.get(kind), 1000 + i, "{kind}");
+        }
+    }
+
+    #[test]
+    fn check_passes_at_the_limit_and_fails_one_over() {
+        let limits = Limits::default().with_limit(LimitKind::DomDepth, 8);
+        assert_eq!(limits.check(LimitKind::DomDepth, 8), Ok(()));
+        assert_eq!(
+            limits.check(LimitKind::DomDepth, 9),
+            Err(Exceeded {
+                limit: LimitKind::DomDepth,
+                observed: 9,
+                max: 8
+            })
+        );
+    }
+
+    #[test]
+    fn names_are_unique() {
+        let mut names: Vec<_> = LimitKind::ALL.iter().map(|k| k.name()).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), LimitKind::ALL.len());
     }
 }

@@ -16,23 +16,35 @@
 //! - [`query`]: selectors, node at point, layout boxes, computed style, `@supports`
 //! - [`states`]: element states and custom properties supplied by the caller
 //! - [`loader`]: [`ResourceLoader`] and the file, embedded, and chained loaders
-//! - [`limits`]: the seam T07 fills with untrusted-content limits
+//! - [`limits`]: [`Limits`] and [`LimitKind`], the untrusted-content limits and their defaults
+//! - `html_scan`, `css_scan`, `dom_check`: the checks that enforce them before and after the
+//!   parse (see `docs/security.md`)
+//! - `provider`, `admission`, `sniff`, `data_url`: how a document's fetches are answered,
+//!   budgeted and checked
 //! - [`ports`]: implementations of the application handlers' port traits
 
+mod admission;
+mod css_scan;
+mod data_url;
+mod diagnostics;
 mod document;
+mod dom_check;
 mod error;
+mod html_scan;
 mod limits;
 mod loader;
 mod mutation;
 mod names;
 mod ports;
 mod prefs;
+mod provider;
 mod query;
+mod sniff;
 mod states;
 
 pub use document::{EngineDocument, EngineOptions, EngineParser};
 pub use error::{EngineError, NameKind};
-pub use limits::Limits;
+pub use limits::{LimitKind, Limits};
 pub use loader::{ChainLoader, EmbeddedLoader, FileLoader, LoadError, ResourceLoader, ResourceUrl};
 
 #[cfg(test)]

@@ -1,0 +1,218 @@
+//! The pre-parse scans on their own, without a document.
+
+use crate::adapters::secondary::engine::css_scan::scan_css;
+use crate::adapters::secondary::engine::html_scan::scan_html;
+use crate::adapters::secondary::engine::limits::{Exceeded, LimitKind, Limits};
+
+fn html_trip(html: &str, limits: Limits) -> Option<LimitKind> {
+    scan_html(html, &limits).err().map(|e| e.limit)
+}
+
+fn css_trip(css: &str, limits: Limits) -> Option<LimitKind> {
+    scan_css(css, &limits).err().map(|e| e.limit)
+}
+
+#[test]
+fn hardening_scan_depth_is_exact_at_the_limit() {
+    // html and body supply depth 2, so n divs put the deepest at n + 2.
+    let limits = Limits::default().with_limit(LimitKind::DomDepth, 12);
+    let nested = |n: usize| format!("{}{}", "<div>".repeat(n), "</div>".repeat(n));
+    assert_eq!(html_trip(&nested(10), limits), None);
+    assert_eq!(html_trip(&nested(11), limits), Some(LimitKind::DomDepth));
+}
+
+#[test]
+fn hardening_scan_stops_at_the_first_crossing() {
+    let limits = Limits::default().with_limit(LimitKind::DomDepth, 5);
+    let err = scan_html(&"<div>".repeat(1_000_000), &limits).expect_err("too deep");
+    assert_eq!(
+        err,
+        Exceeded {
+            limit: LimitKind::DomDepth,
+            observed: 6,
+            max: 5
+        },
+        "it stops one past the limit instead of measuring a million levels"
+    );
+}
+
+#[test]
+fn hardening_scan_does_not_deepen_for_implied_end_tags_or_void_elements() {
+    let limits = Limits::default().with_limit(LimitKind::DomDepth, 4);
+    // Unclosed p, li and td are closed by the parser, so none of these nests.
+    let flat = format!(
+        "{}{}{}{}",
+        "<p>x".repeat(500),
+        "<ul>".to_owned() + &"<li>x".repeat(500),
+        "<br><img src=a>".repeat(500),
+        "<div/>".repeat(500),
+    );
+    assert_eq!(html_trip(&flat, limits), None);
+}
+
+#[test]
+fn hardening_scan_counts_nodes_attributes_and_ignores_script_and_comment_text() {
+    let limits = Limits::default().with_limit(LimitKind::NodeCount, 3);
+    assert_eq!(html_trip("<b></b><i></i><u></u>", limits), None);
+    assert_eq!(
+        html_trip("<b></b><i></i><u></u><s></s>", limits),
+        Some(LimitKind::NodeCount)
+    );
+    // Tag-looking text inside script, comments and attribute values is not markup.
+    let hidden =
+        "<script>if (a<b) { '<i><i><i><i>' }</script><!-- <b><b><b><b> --><p title='<b><b><b>'>";
+    assert_eq!(html_trip(hidden, limits), None);
+
+    let attrs = Limits::default().with_limit(LimitKind::AttributeCount, 4);
+    assert_eq!(html_trip("<p a b c='x y' d=1>", attrs), None);
+    assert_eq!(
+        html_trip("<p a b c='x y' d=1 e>", attrs),
+        Some(LimitKind::AttributeCount)
+    );
+}
+
+#[test]
+fn hardening_scan_reads_iframe_srcdoc_as_a_nested_document() {
+    let limits = Limits::default().with_limit(LimitKind::NodeCount, 6);
+    let inner = "&lt;b&gt;&lt;/b&gt;".repeat(6);
+    let html = format!("<iframe srcdoc=\"{inner}\"></iframe>");
+    assert_eq!(html_trip(&html, limits), Some(LimitKind::NodeCount));
+    let hex = "&#x3c;i&#62;".repeat(6);
+    let html = format!("<iframe srcdoc='{hex}'></iframe>");
+    assert_eq!(html_trip(&html, limits), Some(LimitKind::NodeCount));
+    // A srcdoc that nests itself ten deep gets no further than the engine would.
+    let mut nested = String::from("<b>");
+    for _ in 0..12 {
+        nested = format!(
+            "<iframe srcdoc=\"{}\"></iframe>",
+            nested.replace('<', "&lt;").replace('&', "&amp;")
+        );
+    }
+    assert_eq!(html_trip(&nested, Limits::default()), None);
+}
+
+#[test]
+fn hardening_scan_measures_style_elements_as_css() {
+    let limits = Limits::default().with_limit(LimitKind::CssRules, 2);
+    assert_eq!(html_trip("<style>a{}b{}</style>", limits), None);
+    assert_eq!(
+        html_trip("<style>a{}b{}c{}</style>", limits),
+        Some(LimitKind::CssRules)
+    );
+}
+
+#[test]
+fn hardening_scan_survives_cut_off_markup() {
+    for html in [
+        "<",
+        "<a",
+        "<a b",
+        "<a b=",
+        "<a b='",
+        "<!--",
+        "<!",
+        "</",
+        "</a",
+        "<style>a{",
+        "<iframe srcdoc=",
+    ] {
+        assert_eq!(html_trip(html, Limits::default()), None, "{html:?}");
+    }
+}
+
+fn selector(parts: usize) -> String {
+    format!("{}{{}}", vec!["a"; parts].join(" "))
+}
+
+#[test]
+fn hardening_css_selector_complexity_is_exact_at_the_limit() {
+    // `a b c` is five tokens: three names and two descendant combinators.
+    let limits = Limits::default().with_limit(LimitKind::SelectorComplexity, 9);
+    assert_eq!(css_trip(&selector(5), limits), None);
+    assert_eq!(
+        css_trip(&selector(6), limits),
+        Some(LimitKind::SelectorComplexity)
+    );
+    assert_eq!(css_trip("a > b + c ~ d e {}", limits), None);
+}
+
+#[test]
+fn hardening_css_a_selector_list_is_measured_per_selector() {
+    let limits = Limits::default().with_limit(LimitKind::SelectorComplexity, 5);
+    assert_eq!(
+        css_trip(&format!("{}{{}}", vec!["a b c"; 1000].join(",")), limits),
+        None
+    );
+    // Inside :is() the list is part of one selector.
+    let bomb = format!("a:is({}){{}}", vec!["a"; 100].join(","));
+    assert_eq!(css_trip(&bomb, limits), Some(LimitKind::SelectorComplexity));
+}
+
+#[test]
+fn hardening_css_declarations_and_at_rule_preludes_are_not_selectors() {
+    let limits = Limits::default().with_limit(LimitKind::SelectorComplexity, 5);
+    let long_value = format!("a{{margin: {} }}", "1px ".repeat(100));
+    assert_eq!(css_trip(&long_value, limits), None);
+    let at = format!(
+        "@media {} {{ a{{}} }}",
+        "(min-width: 1px) and ".repeat(50) + "screen"
+    );
+    assert_eq!(css_trip(&at, limits), None);
+}
+
+#[test]
+fn hardening_css_nesting_and_rule_count_are_exact_at_the_limit() {
+    let nesting = Limits::default().with_limit(LimitKind::CssNestingDepth, 3);
+    assert_eq!(css_trip("a{b{c{}}}", nesting), None);
+    assert_eq!(
+        css_trip("a{b{c{d{}}}}", nesting),
+        Some(LimitKind::CssNestingDepth)
+    );
+    let rules = Limits::default().with_limit(LimitKind::CssRules, 3);
+    assert_eq!(css_trip("a{}b{}c{}", rules), None);
+    assert_eq!(css_trip("a{}b{}c{}d{}", rules), Some(LimitKind::CssRules));
+}
+
+#[test]
+fn hardening_css_braces_in_strings_comments_and_urls_are_not_syntax() {
+    let limits = Limits::default().with_limit(LimitKind::CssRules, 1);
+    let css = "a{content:'}}}{{{'; background:url(x{y};z) } /* b{}c{}d{} */ @import 'q{';";
+    assert_eq!(css_trip(css, limits), None);
+    // An escaped quote does not end the string early.
+    assert_eq!(css_trip(r#"a{content:"\"{{{{"}"#, limits), None);
+}
+
+#[test]
+fn hardening_css_reports_import_targets_in_both_forms() {
+    let css = "@import 'a.css'; @IMPORT url(b.css); @import url( \"c.css\" ) screen; a{}";
+    let report = scan_css(css, &Limits::default()).expect("scans");
+    assert_eq!(report.imports, ["a.css", "b.css", "c.css"]);
+}
+
+#[test]
+fn hardening_css_sheet_size_is_exact_at_the_limit() {
+    let limits = Limits::default().with_limit(LimitKind::StylesheetBytes, 8);
+    assert_eq!(css_trip("a{}     ", limits), None);
+    assert_eq!(
+        css_trip("a{}      ", limits),
+        Some(LimitKind::StylesheetBytes)
+    );
+}
+
+#[test]
+fn hardening_css_survives_cut_off_input() {
+    for css in [
+        "a{",
+        "a{b:'",
+        "/*",
+        "@import",
+        "@import url(",
+        "@import '",
+        "url(",
+        "a[",
+        "\\",
+        "a{b:url(x",
+    ] {
+        assert_eq!(css_trip(css, Limits::default()), None, "{css:?}");
+    }
+}

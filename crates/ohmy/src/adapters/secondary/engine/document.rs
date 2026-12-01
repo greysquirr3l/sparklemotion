@@ -1,7 +1,7 @@
 //! The document handle: parse HTML, add stylesheets, set the viewport and media features,
 //! and resolve styles and layout.
 
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use blitz_dom::{DocumentConfig, QualName, local_name, ns};
 use blitz_html::HtmlDocument;
@@ -11,9 +11,16 @@ use blitz_traits::shell::{ColorScheme as BlitzScheme, Viewport as BlitzViewport}
 use crate::domain::ids::NodeId;
 use crate::domain::viewport::{ColorScheme, MediaFeatures};
 
+use super::css_scan::scan_css;
+use super::dom_check::check_tree;
 use super::error::EngineError;
+use super::html_scan::scan_html;
 use super::limits::Limits;
-use super::loader::{ErrorSink, LoadError, LoaderNetProvider, ResourceLoader};
+use super::loader::{LoadError, ResourceLoader};
+use super::provider::{ErrorLog, ErrorSink, LoaderNetProvider};
+
+/// The base URL of a document that was not given one.
+const DEFAULT_BASE_URL: &str = "embedded://document/";
 
 /// What a document is parsed with.
 #[derive(Clone, Default)]
@@ -86,7 +93,8 @@ impl EngineOptions {
 pub struct EngineDocument {
     pub(super) doc: HtmlDocument,
     media: MediaFeatures,
-    errors: ErrorSink,
+    pub(super) errors: ErrorSink,
+    pub(super) base: Url,
     pub(super) limits: Limits,
 }
 
@@ -118,7 +126,7 @@ impl EngineParser {
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError::InvalidBaseUrl`] or [`EngineError::TooLarge`].
+    /// Returns [`EngineError::InvalidBaseUrl`] or [`EngineError::LimitExceeded`].
     pub fn parse(&self, html: &str, base_url: Option<&str>) -> Result<EngineDocument, EngineError> {
         let mut options = self.options.clone();
         if let Some(url) = base_url {
@@ -155,38 +163,49 @@ fn blitz_viewport(media: &MediaFeatures) -> BlitzViewport {
 impl EngineDocument {
     /// Parses an HTML document and lays out nothing yet; call [`resolve`](Self::resolve).
     ///
+    /// The source is measured against the document limits before Blitz sees it (size, a
+    /// cheap tag pass for node count, nesting and attributes) and the finished tree is
+    /// measured again exactly. A document over any limit returns
+    /// [`EngineError::LimitExceeded`] naming it, and nothing is kept.
+    ///
     /// # Errors
     ///
     /// Returns [`EngineError::InvalidBaseUrl`] for a base URL that is not absolute, and
-    /// [`EngineError::TooLarge`] when `html` is over the text limit.
+    /// [`EngineError::LimitExceeded`] when the document crosses a limit.
     pub fn from_html(html: &str, options: EngineOptions) -> Result<Self, EngineError> {
         super::prefs::apply();
-        options.limits.check_text("html", html.len())?;
-        let base_url = options
-            .base_url
-            .map(|text| {
-                Url::parse(&text)
-                    .map(String::from)
-                    .map_err(|_| EngineError::InvalidBaseUrl { url: text })
-            })
-            .transpose()?;
-        let errors = ErrorSink::default();
-        let provider = LoaderNetProvider::new(
-            options.loader,
-            options.limits.max_resource_bytes,
-            Arc::clone(&errors),
-        );
+        let limits = options.limits;
+        limits.check_text(html.len())?;
+        scan_html(html, &limits)?;
+        // Blitz panics on a relative `@import` when the document has no base URL to resolve it
+        // against, so there is always one. A document without its own resolves references
+        // against `embedded://document/`, which reaches only the host's loader.
+        let base = match options.base_url {
+            Some(text) => {
+                Url::parse(&text).map_err(|_| EngineError::InvalidBaseUrl { url: text })?
+            }
+            None => Url::parse(DEFAULT_BASE_URL).map_err(|_| EngineError::InvalidBaseUrl {
+                url: DEFAULT_BASE_URL.to_owned(),
+            })?,
+        };
+        let errors: ErrorSink = Arc::new(Mutex::new(ErrorLog::with_capacity(
+            limits.max_recorded_errors,
+        )));
+        let provider = LoaderNetProvider::new(options.loader, limits, Arc::clone(&errors));
         let config = DocumentConfig {
             viewport: Some(blitz_viewport(&options.media)),
-            base_url,
+            base_url: Some(String::from(base.clone())),
             net_provider: Some(Arc::new(provider)),
             ..DocumentConfig::default()
         };
+        let doc = HtmlDocument::from_html(html, config);
+        check_tree(&doc, &limits)?;
         Ok(Self {
-            doc: HtmlDocument::from_html(html, config),
+            doc,
             media: options.media,
             errors,
-            limits: options.limits,
+            base,
+            limits,
         })
     }
 
@@ -195,9 +214,10 @@ impl EngineDocument {
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError::TooLarge`] when `css` is over the text limit.
+    /// Returns [`EngineError::LimitExceeded`] when `css` crosses a stylesheet limit: its
+    /// size, its block nesting or count, or the token count of one selector.
     pub fn add_stylesheet(&mut self, css: &str) -> Result<NodeId, EngineError> {
-        self.limits.check_text("stylesheet", css.len())?;
+        scan_css(css, &self.limits)?;
         let html = || QualName::new(None, ns!(html), local_name!("style"));
         let host = self
             .doc
@@ -232,6 +252,7 @@ impl EngineDocument {
     /// never reads a clock of its own.
     pub fn resolve(&mut self, now_seconds: f64) {
         self.doc.resolve(now_seconds);
+        self.report_undecoded_images();
     }
 
     /// Forces pending style changes through the cascade at `now_seconds`. Call it between
@@ -247,6 +268,12 @@ impl EngineDocument {
         self.doc.is_animating()
     }
 
+    /// The limits this document was parsed under.
+    #[must_use]
+    pub const fn limits(&self) -> Limits {
+        self.limits
+    }
+
     /// The root `<html>` element, if the document has one.
     #[must_use]
     pub fn root(&self) -> Option<NodeId> {
@@ -255,7 +282,10 @@ impl EngineDocument {
 
     /// Takes the resource failures recorded since the last call. The engine asks for
     /// resources while parsing and resolving, where there is no caller to return an error to.
-    /// At most 256 are kept; when a document produced more, the list ends with a
+    /// This is the document's error log, for the UI layer to show: each failure is a typed
+    /// [`LoadError`] naming the URL and, for a limit, the limit. A failure repeated for the same
+    /// URL is kept once. At most `Limits::max_recorded_errors` (256 by default) are kept; when a
+    /// document produced more, the list ends with a
     /// [`LoadError::Overflow`] that counts the rest.
     #[must_use]
     pub fn take_resource_errors(&self) -> Vec<LoadError> {
