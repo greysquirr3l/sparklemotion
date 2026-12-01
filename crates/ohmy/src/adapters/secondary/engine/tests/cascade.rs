@@ -150,3 +150,38 @@ fn resolution_media_feature_follows_the_scale() {
     doc.resolve(0.0);
     assert_eq!(color(&doc, "a"), "rgb(9, 9, 9)");
 }
+
+const HAS_CSS: &str = "div{height:10px}div:has(> .x){height:50px}";
+
+#[test]
+fn has_selector_resizes_only_the_parent_that_has_the_child() {
+    let doc = styled(
+        "<body><div id=a><div class=x></div></div><div id=b><div></div></div></body>",
+        HAS_CSS,
+    );
+    let height = |id| doc.rect_of(by_id(&doc, id)).expect("box").size.height.0;
+    assert_eq!((height("a"), height("b")), (50.0, 10.0));
+}
+
+#[test]
+fn has_selector_restyles_when_the_class_is_added_and_removed_later() {
+    let mut doc = styled("<body><div id=a><div id=i></div></div></body>", HAS_CSS);
+    let (a, i) = (by_id(&doc, "a"), by_id(&doc, "i"));
+    let height = |doc: &crate::adapters::secondary::engine::EngineDocument| {
+        doc.rect_of(a).expect("box").size.height.0
+    };
+    assert_eq!(height(&doc), 10.0);
+    doc.add_class(i, "x").expect("adds");
+    doc.resolve(0.1);
+    assert_eq!(height(&doc), 50.0);
+    doc.remove_class(i, "x").expect("removes");
+    doc.resolve(0.2);
+    assert_eq!(height(&doc), 10.0);
+}
+
+#[test]
+fn supports_selector_has_is_true_because_the_engine_matches_it() {
+    let doc = styled("<p>", "");
+    assert!(doc.supports("selector(:has(*))"));
+    assert!(doc.supports("selector(:has(> .x))"));
+}

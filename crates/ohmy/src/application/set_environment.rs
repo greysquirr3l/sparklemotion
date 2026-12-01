@@ -3,7 +3,7 @@
 use crate::domain::element_state::ElementState;
 use crate::domain::ids::NodeId;
 
-/// The engine side of caller-supplied state.
+/// The engine side of caller-supplied state. [`move_hover`] and [`apply_theme`] drive it.
 pub trait EnvironmentSink {
     /// The adapter's typed failure.
     type Error;
@@ -35,6 +35,29 @@ pub trait EnvironmentSink {
 /// # Errors
 ///
 /// Returns the first error from the sink.
+///
+/// ```
+/// use ohmy::application::set_environment::{EnvironmentSink, move_hover};
+/// use ohmy::domain::element_state::ElementState;
+/// use ohmy::domain::ids::NodeId;
+///
+/// #[derive(Default)]
+/// struct Sink(Vec<(u64, bool)>);
+/// impl EnvironmentSink for Sink {
+///     type Error = ();
+///     fn set_state(&mut self, node: NodeId, _: ElementState, on: bool) -> Result<(), ()> {
+///         self.0.push((node.0, on));
+///         Ok(())
+///     }
+///     fn set_custom_property(&mut self, _: NodeId, _: &str, _: &str) -> Result<(), ()> {
+///         Ok(())
+///     }
+/// }
+///
+/// let mut sink = Sink::default();
+/// move_hover(&mut sink, Some(NodeId(1)), Some(NodeId(2))).expect("moves");
+/// assert_eq!(sink.0, [(1, false), (2, true)]);
+/// ```
 pub fn move_hover<S: EnvironmentSink>(
     sink: &mut S,
     from: Option<NodeId>,
@@ -57,6 +80,29 @@ pub fn move_hover<S: EnvironmentSink>(
 /// # Errors
 ///
 /// Returns the first error from the sink; earlier pairs stay applied.
+///
+/// ```
+/// use ohmy::application::set_environment::{EnvironmentSink, apply_theme};
+/// use ohmy::domain::element_state::ElementState;
+/// use ohmy::domain::ids::NodeId;
+///
+/// #[derive(Default)]
+/// struct Sink(Vec<String>);
+/// impl EnvironmentSink for Sink {
+///     type Error = ();
+///     fn set_state(&mut self, _: NodeId, _: ElementState, _: bool) -> Result<(), ()> {
+///         Ok(())
+///     }
+///     fn set_custom_property(&mut self, node: NodeId, name: &str, value: &str) -> Result<(), ()> {
+///         self.0.push(format!("{} {name}: {value}", node.0));
+///         Ok(())
+///     }
+/// }
+///
+/// let mut sink = Sink::default();
+/// apply_theme(&mut sink, NodeId(1), &[("--accent", "red")]).expect("themes");
+/// assert_eq!(sink.0, ["1 --accent: red"]);
+/// ```
 pub fn apply_theme<S: EnvironmentSink>(
     sink: &mut S,
     root: NodeId,

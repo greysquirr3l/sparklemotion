@@ -26,6 +26,7 @@ mod loader;
 mod mutation;
 mod names;
 mod ports;
+mod prefs;
 mod query;
 mod states;
 

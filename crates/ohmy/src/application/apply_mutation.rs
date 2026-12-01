@@ -94,6 +94,43 @@ pub enum Mutation {
 /// # Errors
 ///
 /// Returns the adapter's error; the document is unchanged by a failed mutation.
+///
+/// ```
+/// use ohmy::application::apply_mutation::{AttributeEdit, Mutation, TreeEdit, apply_mutation};
+/// use ohmy::domain::ids::NodeId;
+///
+/// #[derive(Default)]
+/// struct Doc(Vec<String>);
+/// impl AttributeEdit for Doc {
+///     type Error = ();
+///     fn set_attribute(&mut self, node: NodeId, name: &str, value: &str) -> Result<(), ()> {
+///         self.0.push(format!("{} {name}={value}", node.0));
+///         Ok(())
+///     }
+///     fn remove_attribute(&mut self, _: NodeId, _: &str) -> Result<(), ()> {
+///         Ok(())
+///     }
+/// }
+/// impl TreeEdit for Doc {
+///     type Error = ();
+///     fn set_text(&mut self, _: NodeId, _: &str) -> Result<(), ()> {
+///         Ok(())
+///     }
+///     fn append_element(&mut self, _: NodeId, _: &str) -> Result<NodeId, ()> {
+///         Ok(NodeId(7))
+///     }
+///     fn remove(&mut self, _: NodeId) -> Result<(), ()> {
+///         Ok(())
+///     }
+/// }
+///
+/// let mut doc = Doc::default();
+/// let set = Mutation::SetAttribute { node: NodeId(1), name: "class".into(), value: "on".into() };
+/// assert_eq!(apply_mutation(&mut doc, &set), Ok(None));
+/// assert_eq!(doc.0, ["1 class=on"]);
+/// let append = Mutation::Append { parent: NodeId(1), tag: "p".into() };
+/// assert_eq!(apply_mutation(&mut doc, &append), Ok(Some(NodeId(7))));
+/// ```
 pub fn apply_mutation<D>(
     doc: &mut D,
     mutation: &Mutation,

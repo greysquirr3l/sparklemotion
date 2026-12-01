@@ -1,5 +1,10 @@
 //! The seam for untrusted-content limits. T07 (untrusted content hardening) fills in the
 //! defaults and adds the remaining caps; the engine already honours the two below.
+//!
+//! One cap is not configurable yet: a document keeps at most 256 resource failures between
+//! calls to `take_resource_errors` (`MAX_RECORDED_ERRORS` in the loader module), and the
+//! rest are counted in a trailing `LoadError::Overflow`. T07 owns the final limits and
+//! should move that constant here as a field.
 
 /// Size caps applied to input from outside. `None` means unlimited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

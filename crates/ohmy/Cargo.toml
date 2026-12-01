@@ -13,7 +13,7 @@ authors.workspace = true
 
 [features]
 default = []
-document = ["dep:blitz-dom", "dep:blitz-html", "dep:blitz-traits", "dep:stylo_dom"]
+document = ["dep:blitz-dom", "dep:blitz-html", "dep:blitz-traits", "dep:stylo_dom", "dep:stylo_static_prefs"]
 raster-effects = []
 hot-reload = []
 serde = ["dep:serde"]
@@ -47,5 +47,7 @@ blitz-dom = { version = "=0.3.0-beta.4", optional = true, features = ["floats"] 
 blitz-html = { version = "=0.3.0-beta.4", optional = true }
 blitz-traits = { version = "=0.3.0-beta.4", optional = true }
 stylo_dom = { version = "0.22.0", optional = true }
+# Pinned to the version already in Cargo.lock; it carries the Stylo preference that turns on :has().
+stylo_static_prefs = { version = "=0.22.0", optional = true }
 thiserror = "2.0.21"
 serde = { version = "1.0.229", optional = true, features = ["derive", "rc"] }

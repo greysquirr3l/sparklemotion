@@ -73,6 +73,17 @@ impl EngineDocument {
             .map_err(|_| invalid(selector))
     }
 
+    /// The parent element of a node, or `None` for the root element, a removed node, or an
+    /// id this document does not know.
+    #[must_use]
+    pub fn parent_element(&self, node: NodeId) -> Option<NodeId> {
+        let parent = self.doc.get_node(blitz_id(node))?.parent?;
+        self.doc
+            .get_node(parent)
+            .filter(|p| p.is_element())
+            .map(|p| domain_id(p.id))
+    }
+
     /// The element with this `id` attribute.
     #[must_use]
     pub fn element_by_id(&self, id: &str) -> Option<NodeId> {

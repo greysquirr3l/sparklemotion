@@ -45,8 +45,37 @@ row. `@supports` for at-rules has no condition syntax in this Stylo, so those ro
   (`match_non_ts_pseudo_class` in `blitz-dom/src/stylo.rs`). T12 must supply the behaviour.
 - **`:placeholder-shown`, `:user-valid`, `:user-invalid`, `:popover-open`**: also hard-coded
   false. T13 and T18 own them.
-- **`:has()`, `@container`, `@starting-style`**: dropped by the parser in this build (the reason
-  was not investigated). Nothing in the matrix claims them, and `@supports` says false.
+
+## Why each gap exists
+
+These come from the evaluator's reading of the Blitz and Stylo sources, not from a run by the
+engine adapter's author, unless a line says it was re-tested. The `Gap owner` column in the
+table names the task that carries each one.
+
+- **`:has()`** (fixed): a Stylo preference, `layout.css.has-selector.enabled`, that is off by
+  default, so the parser dropped every rule using it. The engine now turns it on once per
+  process before the first document is created (`engine/prefs.rs`, through
+  `stylo_static_prefs::set_pref!`), and the row is supported with a layout test and a dynamic
+  test (adding the class later restyles). `@supports selector(:has(*))` is now true, and
+  honestly so.
+- **`@container`**: Blitz's `query_container_size` is a FIXME stub in beta.4, beta.5, and
+  beta.6, so container queries cannot work through the engine whatever Stylo parses.
+- **`@starting-style`**: it parses once a preference is set, but Stylo only resolves the
+  starting style under its `gecko` feature, so in the servo build it has no effect.
+- **`accent-color`, `field-sizing`, `scroll-padding-*`, `scroll-timeline-name`,
+  `view-timeline-name`, `timeline-scope`, the `animation-range` shorthand**: gecko-only in
+  Stylo 0.22 through 0.25, so the servo build drops them.
+- **`:focus-within`, `:focus-visible`, `:placeholder-shown`, `:user-valid`, `:user-invalid`,
+  `:popover-open`**: hard-coded to never match in Blitz beta.4. Beta.5 and beta.6 add a real
+  `:focus-within` (the `FOCUS_WITHIN` state bit); the other five stay false.
+- **Anchor positioning properties**: gecko-only on Stylo 0.22. They parse, without layout, on
+  Stylo 0.24 behind a preference.
+- **`prefers-reduced-motion`**: Stylo 0.25 adds a servo media feature, but Blitz does not
+  expose the `Device`, so the host still cannot reach it.
+
+The `@supports` defects listed under the table are the same gap seen from the stylesheet side:
+the engine says true for things it does not do. The css-shim task will own making every
+remaining `@supports` answer honest.
 
 ## Probes and what they run on
 
@@ -57,11 +86,11 @@ fonts, so no row depends on text metrics.
 ## Matrix
 
 <!-- matrix:start -->
-Totals: 26 supported, 11 parsed-but-ignored, 16 unsupported, 3 unknown.
+Totals: 27 supported, 11 parsed-but-ignored, 15 unsupported, 3 unknown.
 
 | Feature | Status | `@supports` probe | `@supports` answer | Gap owner | Evidence |
 |---|---|---|---|---|---|
-| `:has()` | unsupported | `selector(:has(a))` | false; honest | T12 (selectors) | `div:has(> .x)` restyles only the div that has the child |
+| `:has()` | supported | `selector(:has(a))` | true; honest | - | `div:has(> .x)` resizes only the div that has the block child, and again when the class is added later |
 | `:focus-within` | parsed-but-ignored | `selector(:focus-within)` | true; DEFECT: claims support | T12 (selectors) | focus set on a child; the parent never matches |
 | `:focus-visible` | parsed-but-ignored | `selector(:focus-visible)` | true; DEFECT: claims support | T12 (selectors) | focus and focus-visible set on a button; it never matches |
 | `:placeholder-shown` | parsed-but-ignored | `selector(:placeholder-shown)` | true; DEFECT: claims support | T13 (form pseudo-classes) | an empty input with a placeholder never matches |

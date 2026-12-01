@@ -3937,6 +3937,7 @@ dependencies = [
  "serde",
  "serde_json",
  "stylo_dom",
+ "stylo_static_prefs",
  "thiserror 2.0.21",
  "trybuild",
 ]

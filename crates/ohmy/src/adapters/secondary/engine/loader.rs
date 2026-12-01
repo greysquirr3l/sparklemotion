@@ -70,6 +70,13 @@ pub enum LoadError {
         /// The operating system error class.
         kind: std::io::ErrorKind,
     },
+    /// The document produced more failures than the engine keeps; this many were not
+    /// recorded. It only ever ends the list `take_resource_errors` returns.
+    #[error("{dropped} further resource errors were not recorded")]
+    Overflow {
+        /// How many failures were dropped.
+        dropped: usize,
+    },
 }
 
 /// A parsed absolute URL a loader is asked for.
@@ -114,6 +121,36 @@ impl ResourceUrl {
 /// Implementations must return [`LoadError::UnsupportedScheme`] for schemes they do not
 /// serve, so a [`ChainLoader`] can try the next one, and must refuse a resource larger than
 /// `max_bytes` with [`LoadError::TooLarge`].
+///
+/// ```
+/// # #[cfg(feature = "document")]
+/// # {
+/// use ohmy::adapters::secondary::engine::{
+///     EngineDocument, EngineOptions, LoadError, ResourceLoader, ResourceUrl,
+/// };
+///
+/// /// Serves one stylesheet for any `app:` URL.
+/// struct AppSheet;
+/// impl ResourceLoader for AppSheet {
+///     fn load(&self, url: &ResourceUrl, _max_bytes: Option<usize>) -> Result<Vec<u8>, LoadError> {
+///         if url.scheme() == "app" {
+///             Ok(b"#a{height:12px}".to_vec())
+///         } else {
+///             Err(LoadError::UnsupportedScheme { url: url.as_str().to_owned() })
+///         }
+///     }
+/// }
+///
+/// let options = EngineOptions::default()
+///     .with_base_url("app://host/index.html")
+///     .with_loader(AppSheet);
+/// let html = "<head><link rel=stylesheet href=a.css></head><body><div id=a></div></body>";
+/// let mut doc = EngineDocument::from_html(html, options).expect("parses");
+/// doc.resolve(0.0);
+/// let a = doc.element_by_id("a").expect("a");
+/// assert_eq!(doc.rect_of(a).expect("box").size.height.0, 12.0);
+/// # }
+/// ```
 pub trait ResourceLoader: Send + Sync + 'static {
     /// Loads the resource at `url`.
     ///
@@ -280,9 +317,42 @@ fn check_size(url: &str, size: u64, max_bytes: Option<usize>) -> Result<(), Load
     }
 }
 
+/// How many failures one document keeps between calls to `take_resource_errors`. A hostile
+/// document with thousands of `<img>` tags would otherwise grow the list without bound. The
+/// final untrusted-content limits belong to T07; this is the seam it tunes.
+pub(super) const MAX_RECORDED_ERRORS: usize = 256;
+
+/// The failures kept so far and how many more were dropped for lack of room.
+#[derive(Debug, Default)]
+pub(super) struct ErrorLog {
+    errors: Vec<LoadError>,
+    dropped: usize,
+}
+
+impl ErrorLog {
+    fn push(&mut self, error: LoadError) {
+        if self.errors.len() < MAX_RECORDED_ERRORS {
+            self.errors.push(error);
+        } else {
+            self.dropped = self.dropped.saturating_add(1);
+        }
+    }
+
+    /// Empties the log. A non-zero drop count ends the list with [`LoadError::Overflow`], so
+    /// the loss is visible to the caller.
+    pub(super) fn take(&mut self) -> Vec<LoadError> {
+        let mut errors = std::mem::take(&mut self.errors);
+        let dropped = std::mem::take(&mut self.dropped);
+        if dropped > 0 {
+            errors.push(LoadError::Overflow { dropped });
+        }
+        errors
+    }
+}
+
 /// Failures recorded while the engine asked for resources during parse and resolve, where
 /// there is no caller to return them to.
-pub(super) type ErrorSink = Arc<Mutex<Vec<LoadError>>>;
+pub(super) type ErrorSink = Arc<Mutex<ErrorLog>>;
 
 /// Adapts a [`ResourceLoader`] to Blitz's fetch interface.
 pub(super) struct LoaderNetProvider {

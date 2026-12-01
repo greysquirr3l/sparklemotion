@@ -189,3 +189,29 @@ fn removed_then_readded_animation_class_restarts_the_animation() {
     let restarted = opacity(&doc);
     assert!(restarted < 0.3, "began again around 10.6: {restarted}");
 }
+
+#[test]
+fn without_a_flush_between_remove_and_add_the_animation_does_not_restart() {
+    // The negative control for the test above: the same steps minus the flush in the middle.
+    // If this stopped holding, the positive test would no longer prove the flush matters.
+    let css = "@keyframes fade{from{opacity:0}to{opacity:1}}\
+               #a{opacity:1}#a.run{animation:fade 1s linear both}";
+    let mut doc = styled("<body><div id=a>x</div></body>", css);
+    let a = by_id(&doc, "a");
+    doc.add_class(a, "run").expect("starts");
+    doc.flush_styles(10.0);
+    doc.flush_styles(10.5);
+    doc.remove_class(a, "run").expect("stops");
+    doc.add_class(a, "run").expect("adds back");
+    doc.flush_styles(10.6);
+    doc.flush_styles(10.7);
+    let opacity: f32 = doc
+        .computed_style(a, "opacity")
+        .expect("computed")
+        .parse()
+        .expect("number");
+    assert!(
+        opacity > 0.5,
+        "still running from 10.0, so around 0.7, not restarted: {opacity}"
+    );
+}

@@ -61,6 +61,28 @@ impl EngineOptions {
 
 /// A parsed document with its cascade and layout. Every operation that names a node takes a
 /// [`NodeId`] and checks it first.
+///
+/// ```
+/// # #[cfg(feature = "document")]
+/// # {
+/// use ohmy::adapters::secondary::engine::{EngineDocument, EngineOptions};
+///
+/// let mut doc = EngineDocument::from_html(
+///     "<body><div id=a class=x></div></body>",
+///     EngineOptions::default(),
+/// )
+/// .expect("parses");
+/// doc.add_stylesheet("html,body{margin:0}#a{height:10px}#a.x{height:30px}")
+///     .expect("adds");
+/// doc.resolve(0.0);
+/// let a = doc.element_by_id("a").expect("a");
+/// assert_eq!(doc.rect_of(a).expect("box").size.height.0, 30.0);
+///
+/// doc.remove_class(a, "x").expect("removes");
+/// doc.resolve(0.1);
+/// assert_eq!(doc.rect_of(a).expect("box").size.height.0, 10.0);
+/// # }
+/// ```
 pub struct EngineDocument {
     pub(super) doc: HtmlDocument,
     media: MediaFeatures,
@@ -138,6 +160,7 @@ impl EngineDocument {
     /// Returns [`EngineError::InvalidBaseUrl`] for a base URL that is not absolute, and
     /// [`EngineError::TooLarge`] when `html` is over the text limit.
     pub fn from_html(html: &str, options: EngineOptions) -> Result<Self, EngineError> {
+        super::prefs::apply();
         options.limits.check_text("html", html.len())?;
         let base_url = options
             .base_url
@@ -232,9 +255,14 @@ impl EngineDocument {
 
     /// Takes the resource failures recorded since the last call. The engine asks for
     /// resources while parsing and resolving, where there is no caller to return an error to.
+    /// At most 256 are kept; when a document produced more, the list ends with a
+    /// [`LoadError::Overflow`] that counts the rest.
     #[must_use]
     pub fn take_resource_errors(&self) -> Vec<LoadError> {
-        std::mem::take(&mut *self.errors.lock().unwrap_or_else(PoisonError::into_inner))
+        self.errors
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 }
 

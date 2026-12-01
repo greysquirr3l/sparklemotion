@@ -3,7 +3,7 @@
 use crate::application::apply_mutation::{AttributeEdit, TreeEdit};
 use crate::application::build_frame::FrameSource;
 use crate::application::hit_test::NodeLookup;
-use crate::application::load_document::{DocumentParser, RootLookup, StylesheetSink};
+use crate::application::load_document::{DocumentParser, StylesheetSink};
 use crate::application::set_environment::EnvironmentSink;
 use crate::domain::element_state::ElementState;
 use crate::domain::geometry::Point;
@@ -28,12 +28,6 @@ impl StylesheetSink for EngineDocument {
 
     fn add_stylesheet(&mut self, css: &str) -> Result<(), EngineError> {
         Self::add_stylesheet(self, css).map(drop)
-    }
-}
-
-impl RootLookup for EngineDocument {
-    fn root(&self) -> Option<NodeId> {
-        Self::root(self)
     }
 }
 
@@ -86,8 +80,12 @@ impl NodeLookup for EngineDocument {
         Self::node_at_point(self, point)
     }
 
-    fn query_selector(&self, selector: &str) -> Result<Option<NodeId>, EngineError> {
-        Self::query_selector(self, selector)
+    fn matches(&self, node: NodeId, selector: &str) -> Result<bool, EngineError> {
+        Self::matches(self, node, selector)
+    }
+
+    fn parent(&self, node: NodeId) -> Option<NodeId> {
+        self.parent_element(node)
     }
 }
 

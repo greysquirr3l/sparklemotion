@@ -1,6 +1,8 @@
 //! Resource loading through the caller's loader, and the limits seam.
 
-use super::support::{by_id, rect};
+use std::fmt::Write as _;
+
+use super::support::rect;
 use crate::adapters::secondary::engine::{
     EmbeddedLoader, EngineDocument, EngineError, EngineOptions, Limits, LoadError,
 };
@@ -40,24 +42,112 @@ fn a_missing_resource_is_recorded_with_its_url_and_does_not_block_layout() {
 }
 
 #[test]
-fn network_urls_are_refused_and_no_loader_means_no_loading() {
+fn network_urls_are_refused_even_with_a_loader() {
     let html = "<head><link rel=stylesheet href='https://example.com/a.css'></head><body><div id=a></div></body>";
     let mut doc = EngineDocument::from_html(html, options()).expect("parses");
     doc.resolve(0.0);
-    assert!(matches!(
-        doc.take_resource_errors().as_slice(),
-        [LoadError::NetworkDisabled { .. }]
-    ));
-    let mut bare = EngineDocument::from_html(html, EngineOptions::default()).expect("parses");
+    assert_eq!(
+        doc.take_resource_errors(),
+        [LoadError::NetworkDisabled {
+            url: "https://example.com/a.css".to_owned()
+        }]
+    );
+}
+
+#[test]
+fn no_loader_means_no_loading_and_says_so() {
+    let html = "<head><link rel=stylesheet href=app.css></head><body><div id=a style='height:9px'></div></body>";
+    let opts = EngineOptions::default().with_base_url("embedded://app/index.html");
+    let mut bare = EngineDocument::from_html(html, opts).expect("parses");
+    bare.resolve(0.0);
+    assert_eq!(rect(&bare, "a").size.height.0, 9.0);
+    assert_eq!(
+        bare.take_resource_errors(),
+        [LoadError::NoLoader {
+            url: "embedded://app/app.css".to_owned()
+        }]
+    );
+    let network = "<head><link rel=stylesheet href='https://example.com/a.css'></head>";
+    let mut bare = EngineDocument::from_html(network, EngineOptions::default()).expect("parses");
     bare.resolve(0.0);
     assert_eq!(
-        by_id(&bare, "a"),
-        bare.query_selector("#a").expect("parses").expect("found")
+        bare.take_resource_errors(),
+        [LoadError::NetworkDisabled {
+            url: "https://example.com/a.css".to_owned()
+        }]
     );
-    assert!(bare.take_resource_errors().iter().all(|e| matches!(
-        e,
-        LoadError::NetworkDisabled { .. } | LoadError::NoLoader { .. }
-    )));
+}
+
+#[test]
+fn data_urls_on_a_link_and_an_img_are_unsupported_schemes() {
+    let link = "data:text/css,%23a%7Bheight:99px%7D";
+    let img = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+    let html = format!(
+        "<head><link rel=stylesheet href='{link}'></head>\
+         <body><div id=a style='height:5px'></div><img src='{img}'></body>"
+    );
+    let mut doc = EngineDocument::from_html(&html, options()).expect("parses");
+    doc.resolve(0.0);
+    assert_eq!(
+        rect(&doc, "a").size.height.0,
+        5.0,
+        "the data stylesheet did not apply"
+    );
+    let errors = doc.take_resource_errors();
+    for url in [link, img] {
+        assert!(
+            errors.contains(&LoadError::UnsupportedScheme {
+                url: url.to_owned()
+            }),
+            "no UnsupportedScheme for {url}: {errors:?}"
+        );
+    }
+}
+
+#[test]
+fn a_failed_image_load_is_recorded_and_layout_goes_on() {
+    let html = "<body><div id=a style='height:5px'></div><img src=gone.png></body>";
+    let mut doc = EngineDocument::from_html(html, options()).expect("parses");
+    doc.resolve(0.0);
+    assert_eq!(rect(&doc, "a").size.height.0, 5.0);
+    let errors = doc.take_resource_errors();
+    assert!(
+        matches!(errors.as_slice(), [LoadError::NotFound { url }] if url.ends_with("/gone.png")),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn a_failed_font_load_is_recorded_and_layout_goes_on() {
+    let html = "<head><style>@font-face{font-family:Gone;src:url(gone.woff2)}\
+                #a{font-family:Gone;height:6px}</style></head><body><div id=a>x</div></body>";
+    let mut doc = EngineDocument::from_html(html, options()).expect("parses");
+    doc.resolve(0.0);
+    assert_eq!(rect(&doc, "a").size.height.0, 6.0);
+    let errors = doc.take_resource_errors();
+    assert!(
+        matches!(errors.as_slice(), [LoadError::NotFound { url }] if url.ends_with("/gone.woff2")),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn a_document_with_many_failing_images_keeps_a_bounded_error_list() {
+    // Blitz asks once per distinct URL, so each image needs its own.
+    let mut images = String::new();
+    for i in 0..2000 {
+        write!(images, "<img src=gone{i}.png>").expect("writing to a String");
+    }
+    let html = format!("<body>{images}</body>");
+    let mut doc = EngineDocument::from_html(&html, options()).expect("parses");
+    doc.resolve(0.0);
+    let errors = doc.take_resource_errors();
+    assert!(errors.len() <= 257, "{} errors kept", errors.len());
+    assert!(
+        matches!(errors.last(), Some(LoadError::Overflow { dropped }) if *dropped > 0),
+        "the loss is visible: {:?}",
+        errors.last()
+    );
 }
 
 #[test]

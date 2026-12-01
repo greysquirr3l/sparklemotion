@@ -32,15 +32,19 @@ pub fn rows() -> Vec<Row> {
             "`:has()`",
             "selector(:has(a))",
             "T12 (selectors)",
-            "`div:has(> .x)` restyles only the div that has the child",
+            "`div:has(> .x)` resizes only the div that has the block child, and again when the class is added later",
             || {
-                let p = page(
-                    "<body><div id=a><i class=x></i></div><div id=b></div></body>",
+                let mut p = page(
+                    "<body><div id=a><div class=x></div></div><div id=b><div id=i></div></div></body>",
                     "div{height:10px}div:has(> .x){height:50px}",
                 );
+                let layout = p.h("a") == 50.0 && p.h("b") == 10.0;
+                let i = p.id("i");
+                p.doc.add_class(i, "x").expect("class");
+                p.resolve(0.1);
                 obs(
                     p.doc.query_selector("div:has(> .x)").is_ok(),
-                    seen(p.h("a") == 50.0 && p.h("b") == 10.0),
+                    seen(layout && p.h("b") == 50.0),
                 )
             },
         ),

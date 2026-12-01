@@ -1,7 +1,5 @@
 //! Load a document: parse the HTML, then add each author stylesheet in order.
 
-use crate::domain::ids::NodeId;
-
 /// Turns HTML text into a document. The adapter parses the base URL and the markup.
 pub trait DocumentParser {
     /// The parsed document.
@@ -84,12 +82,6 @@ pub fn load_document<P: DocumentParser>(
     Ok(document)
 }
 
-/// The node a document's root element has, for callers that start from the top.
-pub trait RootLookup {
-    /// The root element, if the document has one.
-    fn root(&self) -> Option<NodeId>;
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,11 +95,6 @@ mod tests {
             }
             self.0.push(css.to_owned());
             Ok(())
-        }
-    }
-    impl RootLookup for Doc {
-        fn root(&self) -> Option<NodeId> {
-            Some(NodeId(1))
         }
     }
     struct Parser;
@@ -138,7 +125,6 @@ mod tests {
             doc.as_ref().map(|d| d.0.clone()),
             Ok(vec!["a{}".into(), "b{}".into()])
         );
-        assert_eq!(doc.ok().and_then(|d| d.root()), Some(NodeId(1)));
     }
 
     #[test]
