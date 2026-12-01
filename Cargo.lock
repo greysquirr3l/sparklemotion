@@ -3933,6 +3933,9 @@ dependencies = [
  "objc2-core-video",
  "ohmy_macros",
  "read-fonts 0.41.0",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
  "trybuild",
 ]
 

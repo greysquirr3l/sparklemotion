@@ -1,0 +1,397 @@
+//! Decides, item by item, whether GPUI can paint a display item natively or whether it has to
+//! go through the raster layer.
+//!
+//! The rules come from the T04 spike (`docs/spikes/gpui-paint.md`, feature table). They are
+//! deliberately conservative: when native painting would differ from CSS, the answer is raster.
+//!
+//! | Feature | Verdict |
+//! |---|---|
+//! | solid fill, per-corner circular radii | native |
+//! | linear gradient, two stops, sRGB or Oklab, not repeating | native |
+//! | multi-stop, radial, conic, repeating gradient | raster |
+//! | border, one colour and one style over the visible sides, solid or dashed | native |
+//! | per-side border colours, dotted/double/groove/ridge/inset/outset, elliptical radii | raster |
+//! | box shadows (any number, inset or outset) | native |
+//! | text shadow | raster |
+//! | glyph run, image, path fill or stroke | native (paint of a path follows its fill) |
+//! | rectangular clip | native |
+//! | rounded clip, path clip | raster |
+//! | opacity below 1 on a context with at most one primitive | native (per-primitive) |
+//! | opacity below 1 on a context with several items | raster (no group opacity) |
+//! | filter, backdrop-filter, blend mode, mask, transform on a subtree | raster |
+//!
+//! Everything inside a raster clip or stacking context is rasterised with it, so it gets
+//! [`RasterReason::InsideRasterGroup`].
+
+use super::border::{BorderItem, BorderStyle};
+use super::clip::ClipShape;
+use super::color::ColorSpace;
+use super::display_list::DisplayList;
+use super::fill::{Fill, LinearGradient, Repeat};
+use super::geometry::CornerRadii;
+use super::item::DisplayItem;
+use super::path::PathPaint;
+use super::stacking::{BlendMode, PushStackingContextItem};
+use super::{image::ImageItem, shadow::BoxShadowItem, text::GlyphRunItem};
+
+/// Where an item is painted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Decision {
+    /// Stock GPUI primitives paint it.
+    Native,
+    /// The raster layer paints it, for the given reason.
+    Raster(RasterReason),
+}
+
+impl Decision {
+    /// True for [`Decision::Native`].
+    #[must_use]
+    pub const fn is_native(self) -> bool {
+        matches!(self, Self::Native)
+    }
+}
+
+/// Why an item cannot be painted natively.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RasterReason {
+    /// A linear gradient with three or more stops.
+    MultiStopGradient,
+    /// A radial gradient.
+    RadialGradient,
+    /// A conic gradient.
+    ConicGradient,
+    /// A repeating gradient.
+    RepeatingGradient,
+    /// Gradient stops interpolated in a space other than sRGB or Oklab.
+    GradientInterpolationSpace,
+    /// Visible border sides have different colours.
+    PerSideBorderColors,
+    /// Visible border sides have different styles.
+    MixedBorderStyles,
+    /// A border style GPUI's quad cannot draw (dotted, double, groove, ridge, inset, outset).
+    UnsupportedBorderStyle,
+    /// A corner radius with different horizontal and vertical axes.
+    EllipticalRadii,
+    /// A `text-shadow` on a glyph run.
+    TextShadow,
+    /// A clip with rounded corners.
+    RoundedClip,
+    /// A clip along an arbitrary path.
+    PathClip,
+    /// Opacity below 1 on a context holding more than one item.
+    GroupOpacity,
+    /// A `filter` list.
+    Filter,
+    /// A `backdrop-filter` list.
+    BackdropFilter,
+    /// A blend mode other than normal.
+    BlendMode,
+    /// A mask.
+    Mask,
+    /// A non-identity transform on a subtree.
+    Transform,
+    /// The item sits inside a clip or stacking context that is rasterised as a group.
+    InsideRasterGroup,
+}
+
+/// What a stacking context holds, as far as opacity handling is concerned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ContextContent {
+    /// Nothing paints inside the context.
+    Empty,
+    /// Exactly one primitive (quad, image, glyph run, ...) and no nested scope.
+    SinglePrimitive,
+    /// Several primitives or a nested clip or stacking context.
+    Multiple,
+}
+
+const fn raster(reason: RasterReason) -> Decision {
+    Decision::Raster(reason)
+}
+
+fn first_raster(decisions: impl IntoIterator<Item = Decision>) -> Decision {
+    decisions
+        .into_iter()
+        .find(|d| !d.is_native())
+        .unwrap_or(Decision::Native)
+}
+
+fn radii_decision(radii: &CornerRadii) -> Decision {
+    if radii.is_circular() {
+        Decision::Native
+    } else {
+        raster(RasterReason::EllipticalRadii)
+    }
+}
+
+fn linear_decision(g: &LinearGradient) -> Decision {
+    if g.repeat == Repeat::Repeating {
+        raster(RasterReason::RepeatingGradient)
+    } else if g.stops.len() != 2 {
+        raster(RasterReason::MultiStopGradient)
+    } else if !matches!(g.space, ColorSpace::Srgb | ColorSpace::Oklab) {
+        raster(RasterReason::GradientInterpolationSpace)
+    } else {
+        Decision::Native
+    }
+}
+
+/// Classifies a fill. Wide-gamut solid colours count as native: the paint backend converts
+/// them to sRGB, which the spike did not exercise.
+#[must_use]
+pub fn classify_fill(fill: &Fill) -> Decision {
+    match fill {
+        Fill::Solid(_) => Decision::Native,
+        Fill::Linear(g) => linear_decision(g),
+        Fill::Radial(g) if g.repeat == Repeat::Repeating => raster(RasterReason::RepeatingGradient),
+        Fill::Radial(_) => raster(RasterReason::RadialGradient),
+        Fill::Conic(g) if g.repeat == Repeat::Repeating => raster(RasterReason::RepeatingGradient),
+        Fill::Conic(_) => raster(RasterReason::ConicGradient),
+    }
+}
+
+/// Classifies a border: one colour and one style over the visible sides, solid or dashed,
+/// circular radii.
+#[must_use]
+pub fn classify_border(border: &BorderItem) -> Decision {
+    let style = border
+        .visible_sides()
+        .map(|s| s.style)
+        .find(|s| !matches!(s, BorderStyle::Solid | BorderStyle::Dashed))
+        .map_or(Decision::Native, |_| {
+            raster(RasterReason::UnsupportedBorderStyle)
+        });
+    first_raster([
+        radii_decision(&border.shape.radii),
+        style,
+        if border.has_uniform_style() {
+            Decision::Native
+        } else {
+            raster(RasterReason::MixedBorderStyles)
+        },
+        if border.has_uniform_color() {
+            Decision::Native
+        } else {
+            raster(RasterReason::PerSideBorderColors)
+        },
+    ])
+}
+
+/// Classifies box shadows: native for any number of layers, inset or outset.
+#[must_use]
+pub fn classify_box_shadow(shadow: &BoxShadowItem) -> Decision {
+    radii_decision(&shadow.shape.radii)
+}
+
+/// Classifies a glyph run: native unless it carries text shadows. Whether externally shaped
+/// glyph ids paint correctly is the open T04 check, not a classifier concern.
+#[must_use]
+pub const fn classify_glyph_run(run: &GlyphRunItem) -> Decision {
+    if run.shadows.is_empty() {
+        Decision::Native
+    } else {
+        raster(RasterReason::TextShadow)
+    }
+}
+
+/// Classifies an image: native unless its corner radii are elliptical.
+#[must_use]
+pub fn classify_image(image: &ImageItem) -> Decision {
+    radii_decision(&image.radii)
+}
+
+/// Classifies a path by the fill or stroke paint it carries.
+#[must_use]
+pub fn classify_path_paint(paint: &PathPaint) -> Decision {
+    match paint {
+        PathPaint::Fill { fill, .. } => classify_fill(fill),
+        PathPaint::Stroke(stroke) => classify_fill(&stroke.fill),
+    }
+}
+
+/// Classifies a clip region: only rectangles are native.
+#[must_use]
+pub fn classify_clip(shape: &ClipShape) -> Decision {
+    match shape {
+        ClipShape::Rect(_) => Decision::Native,
+        ClipShape::Rounded(r) if r.radii.is_zero() => Decision::Native,
+        ClipShape::Rounded(_) => raster(RasterReason::RoundedClip),
+        ClipShape::Path(_) => raster(RasterReason::PathClip),
+    }
+}
+
+/// Classifies a stacking context given what it holds.
+///
+/// Filters, backdrop filters, blend modes, masks, and non-identity transforms always need the
+/// raster layer. Opacity below 1 is native only when at most one primitive is inside, because
+/// GPUI fades each primitive on its own.
+#[must_use]
+pub fn classify_stacking_context(
+    ctx: &PushStackingContextItem,
+    content: ContextContent,
+) -> Decision {
+    if !ctx.filters.is_empty() {
+        raster(RasterReason::Filter)
+    } else if !ctx.backdrop_filters.is_empty() {
+        raster(RasterReason::BackdropFilter)
+    } else if ctx.blend_mode != BlendMode::Normal {
+        raster(RasterReason::BlendMode)
+    } else if ctx.mask.is_some() {
+        raster(RasterReason::Mask)
+    } else if !ctx.transform.is_identity() {
+        raster(RasterReason::Transform)
+    } else if !ctx.opacity.is_opaque() && content == ContextContent::Multiple {
+        raster(RasterReason::GroupOpacity)
+    } else {
+        Decision::Native
+    }
+}
+
+/// Classifies one item on its own. A stacking context is judged as if it held several
+/// items; use [`classify_list`] for the real content.
+#[must_use]
+pub fn classify_item(item: &DisplayItem) -> Decision {
+    match item {
+        DisplayItem::Fill(i) => {
+            first_raster([radii_decision(&i.shape.radii), classify_fill(&i.fill)])
+        }
+        DisplayItem::Border(i) => classify_border(i),
+        DisplayItem::BoxShadow(i) => classify_box_shadow(i),
+        DisplayItem::GlyphRun(i) => classify_glyph_run(i),
+        DisplayItem::Image(i) => classify_image(i),
+        DisplayItem::Path(i) => classify_path_paint(&i.paint),
+        DisplayItem::PushClip(i) => classify_clip(&i.shape),
+        DisplayItem::PushStackingContext(i) => {
+            classify_stacking_context(i, ContextContent::Multiple)
+        }
+        DisplayItem::PopClip(_) | DisplayItem::PopStackingContext(_) => Decision::Native,
+    }
+}
+
+/// What each open scope holds, gathered while walking the list.
+#[derive(Clone, Copy)]
+struct Open {
+    push_index: usize,
+    primitives: usize,
+    nested: bool,
+}
+
+/// The content of each stacking context, indexed like the items. Other slots are `None`.
+fn context_contents(list: &DisplayList) -> Vec<Option<ContextContent>> {
+    let mut contents = vec![None; list.items().len()];
+    let mut open: Vec<Open> = Vec::new();
+    for (index, item) in list.items().iter().enumerate() {
+        match item {
+            DisplayItem::PushClip(_) | DisplayItem::PushStackingContext(_) => {
+                if let Some(parent) = open.last_mut() {
+                    parent.nested = true;
+                }
+                open.push(Open {
+                    push_index: index,
+                    primitives: 0,
+                    nested: false,
+                });
+            }
+            DisplayItem::PopClip(_) | DisplayItem::PopStackingContext(_) => {
+                if let Some(scope) = open.pop() {
+                    let content = match (scope.nested, scope.primitives) {
+                        (false, 0) => ContextContent::Empty,
+                        (false, 1) => ContextContent::SinglePrimitive,
+                        (true | false, _) => ContextContent::Multiple,
+                    };
+                    if let Some(slot) = contents.get_mut(scope.push_index) {
+                        *slot = Some(content);
+                    }
+                }
+            }
+            DisplayItem::Fill(_)
+            | DisplayItem::Border(_)
+            | DisplayItem::BoxShadow(_)
+            | DisplayItem::GlyphRun(_)
+            | DisplayItem::Image(_)
+            | DisplayItem::Path(_) => {
+                if let Some(scope) = open.last_mut() {
+                    scope.primitives += 1;
+                }
+            }
+        }
+    }
+    contents
+}
+
+/// Classifies every item of a list, in order. A pop item gets the decision of its push, and
+/// everything inside a raster scope gets [`RasterReason::InsideRasterGroup`].
+#[must_use]
+pub fn classify_list(list: &DisplayList) -> Vec<Decision> {
+    let contents = context_contents(list);
+    let mut scopes: Vec<Decision> = Vec::new();
+    let mut raster_depth = 0_usize;
+    let mut decisions = Vec::with_capacity(list.items().len());
+    for (index, item) in list.items().iter().enumerate() {
+        let inside = raster_depth > 0;
+        let decision = match item {
+            DisplayItem::PushStackingContext(ctx) => {
+                let content = contents
+                    .get(index)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(ContextContent::Multiple);
+                open_scope(
+                    classify_stacking_context(ctx, content),
+                    inside,
+                    &mut scopes,
+                    &mut raster_depth,
+                )
+            }
+            DisplayItem::PushClip(clip) => open_scope(
+                classify_clip(&clip.shape),
+                inside,
+                &mut scopes,
+                &mut raster_depth,
+            ),
+            DisplayItem::PopClip(_) | DisplayItem::PopStackingContext(_) => {
+                let closed = scopes.pop().unwrap_or(Decision::Native);
+                if !closed.is_native() {
+                    raster_depth = raster_depth.saturating_sub(1);
+                }
+                closed
+            }
+            DisplayItem::Fill(_)
+            | DisplayItem::Border(_)
+            | DisplayItem::BoxShadow(_)
+            | DisplayItem::GlyphRun(_)
+            | DisplayItem::Image(_)
+            | DisplayItem::Path(_) => {
+                if inside {
+                    raster(RasterReason::InsideRasterGroup)
+                } else {
+                    classify_item(item)
+                }
+            }
+        };
+        decisions.push(decision);
+    }
+    decisions
+}
+
+/// Records a pushed scope and returns the decision for its push item.
+fn open_scope(
+    own: Decision,
+    inside_raster: bool,
+    scopes: &mut Vec<Decision>,
+    raster_depth: &mut usize,
+) -> Decision {
+    let recorded = if inside_raster {
+        raster(RasterReason::InsideRasterGroup)
+    } else {
+        own
+    };
+    if !recorded.is_native() {
+        *raster_depth += 1;
+    }
+    scopes.push(recorded);
+    recorded
+}
+
+#[cfg(test)]
+mod tests;

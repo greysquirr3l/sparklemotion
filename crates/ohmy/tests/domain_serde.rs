@@ -1,0 +1,159 @@
+//! Round-trip tests for the display list wire format. They only compile with `--features serde`.
+#![cfg(feature = "serde")]
+
+use std::sync::Arc;
+
+use ohmy::domain::border::{BorderItem, BorderSide, BorderStyle};
+use ohmy::domain::clip::{ClipShape, PopClipItem, PushClipItem};
+use ohmy::domain::color::{ColorSpace, Rgba};
+use ohmy::domain::display_list::DisplayList;
+use ohmy::domain::fill::{ColorStop, ColorStops, Fill, FillItem, LinearGradient, Repeat};
+use ohmy::domain::geometry::{Affine2, CornerRadii, Point, Px, Radius, Rect, RoundedRect, Scale};
+use ohmy::domain::ids::{GlyphId, NodeId, ResourceId};
+use ohmy::domain::item::DisplayItem;
+use ohmy::domain::resources::{FontData, ImageData, Resource, ResourceTable};
+use ohmy::domain::shadow::{BoxShadowItem, ShadowKind, ShadowLayer};
+use ohmy::domain::stacking::{
+    BlendMode, Filter, Opacity, PopStackingContextItem, PushStackingContextItem, Transform,
+};
+use ohmy::domain::text::{GlyphRunItem, PositionedGlyph};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+const fn rect() -> Rect {
+    Rect::from_xywh(1.0, 2.0, 30.0, 40.0)
+}
+
+fn sample_list() -> Result<DisplayList, Box<dyn std::error::Error>> {
+    let stops = ColorStops::new(vec![
+        ColorStop {
+            offset: 0.0,
+            color: Rgba::display_p3(1.0, 0.0, 0.0, 1.0),
+        },
+        ColorStop {
+            offset: 0.5,
+            color: Rgba::srgb(0.0, 1.0, 0.0, 0.5),
+        },
+        ColorStop {
+            offset: 1.0,
+            color: Rgba::linear(0.0, 0.0, 1.0, 1.0),
+        },
+    ])?;
+    let side = BorderSide {
+        width: Px(2.0),
+        style: BorderStyle::Dashed,
+        color: Rgba::BLACK,
+    };
+    let mut ctx = PushStackingContextItem::plain(NodeId(1), rect());
+    ctx.opacity = Opacity::new(0.5);
+    ctx.transform = Transform::Affine(Affine2::rotate_degrees(15.0));
+    ctx.filters = vec![Filter::Blur(Px(3.0))];
+    ctx.blend_mode = BlendMode::Multiply;
+    let shape = RoundedRect::new(
+        rect(),
+        CornerRadii::uniform(Radius {
+            x: Px(4.0),
+            y: Px(2.0),
+        }),
+    );
+    Ok(DisplayList::new(vec![
+        DisplayItem::PushStackingContext(ctx),
+        DisplayItem::PushClip(PushClipItem {
+            node: NodeId(2),
+            shape: ClipShape::Rounded(shape),
+        }),
+        DisplayItem::Fill(FillItem {
+            node: NodeId(3),
+            shape,
+            fill: Fill::Linear(LinearGradient {
+                angle_degrees: 45.0,
+                stops,
+                space: ColorSpace::Oklab,
+                repeat: Repeat::Repeating,
+            }),
+        }),
+        DisplayItem::Border(BorderItem {
+            node: NodeId(3),
+            shape,
+            top: side,
+            right: side,
+            bottom: side,
+            left: BorderSide::NONE,
+        }),
+        DisplayItem::BoxShadow(BoxShadowItem {
+            node: NodeId(3),
+            shape,
+            layers: vec![ShadowLayer {
+                kind: ShadowKind::Inset,
+                offset_x: Px(1.0),
+                offset_y: Px(1.0),
+                blur: Px(4.0),
+                spread: Px(0.0),
+                color: Rgba::BLACK,
+            }],
+        }),
+        DisplayItem::GlyphRun(GlyphRunItem {
+            node: NodeId(4),
+            font: ResourceId(0),
+            size: Px(16.0),
+            origin: Point::default(),
+            glyphs: vec![PositionedGlyph {
+                id: GlyphId(36),
+                x: Px(0.0),
+                y: Px(0.0),
+            }],
+            color: Rgba::BLACK,
+            decorations: Vec::new(),
+            shadows: Vec::new(),
+        }),
+        DisplayItem::PopClip(PopClipItem { node: NodeId(2) }),
+        DisplayItem::PopStackingContext(PopStackingContextItem { node: NodeId(1) }),
+    ])?)
+}
+
+#[test]
+fn display_list_round_trips_through_json() -> TestResult {
+    let list = sample_list()?;
+    let json = serde_json::to_string(&list)?;
+    let back: DisplayList = serde_json::from_str(&json)?;
+    assert_eq!(back, list);
+    Ok(())
+}
+
+#[test]
+fn unbalanced_list_is_rejected_on_deserialize() -> TestResult {
+    let list = sample_list()?;
+    let mut value = serde_json::to_value(&list)?;
+    let items = value.as_array_mut().ok_or("list is an array")?;
+    items.pop();
+    assert!(serde_json::from_value::<DisplayList>(value).is_err());
+    Ok(())
+}
+
+#[test]
+fn resource_table_round_trips() -> TestResult {
+    let mut table = ResourceTable::new();
+    table.insert(Resource::Font(FontData::new(
+        Arc::from(vec![1_u8, 2, 3]),
+        0,
+    )?));
+    table.insert(Resource::Image(ImageData::rgba8(
+        1,
+        2,
+        Arc::from(vec![0_u8; 8]),
+    )?));
+    let json = serde_json::to_string(&table)?;
+    let back: ResourceTable = serde_json::from_str(&json)?;
+    assert_eq!(back, table);
+    Ok(())
+}
+
+#[test]
+fn invalid_values_are_rejected_on_deserialize() {
+    assert!(serde_json::from_str::<Scale>("0.0").is_err());
+    assert!(serde_json::from_str::<ColorStops>("[]").is_err());
+    let bad_pixels = r#"{"Rgba8":{"width":2,"height":2,"pixels":[0,0,0]}}"#;
+    assert!(serde_json::from_str::<ImageData>(bad_pixels).is_err());
+    let opacity: Result<Opacity, _> = serde_json::from_str("7.5");
+    assert_eq!(opacity.map(Opacity::get).ok(), Some(1.0));
+}

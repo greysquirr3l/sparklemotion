@@ -1,3 +1,35 @@
 //! Pure domain types: display list IR, geometry, colors, ids, and animation timing.
 //!
 //! Nothing here imports GPUI, a CSS engine, or any I/O, and nothing reads a clock.
+//!
+//! `forbid(unsafe_code)` is applied to this module tree only. A crate-level `forbid` would
+//! also bind the adapters, which may need `unsafe` later (platform surfaces, FFI). The T26
+//! audit checks the domain and application trees for `unsafe` by grep.
+//!
+//! Layout:
+//!
+//! - [`ids`], [`geometry`], [`color`], [`oklab`]: value objects
+//! - [`fill`], [`border`], [`shadow`], [`text`], [`image`], [`path`], [`clip`], [`stacking`]:
+//!   the parts of a display item
+//! - [`item`], [`display_list`]: the item enum and the validated list
+//! - [`resources`]: font and image bytes keyed by [`ids::ResourceId`]
+//! - [`classifier`]: native or raster decision for each item
+
+#![forbid(unsafe_code)]
+
+pub mod border;
+pub mod classifier;
+pub mod clip;
+pub mod color;
+pub mod display_list;
+pub mod fill;
+pub mod geometry;
+pub mod ids;
+pub mod image;
+pub mod item;
+pub mod oklab;
+pub mod path;
+pub mod resources;
+pub mod shadow;
+pub mod stacking;
+pub mod text;
