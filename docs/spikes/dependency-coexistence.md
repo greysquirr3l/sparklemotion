@@ -15,8 +15,8 @@ Answer: yes. See the Conclusion at the end.
   parses an HTML string with `blitz_html::HtmlDocument::from_html`, calls
   `resolve(0.0)` (Stylo cascade, Taffy and Parley layout), prints the layout tree to
   stdout, then opens a GPUI window in the same process.
-- `crates/ohmy/src/adapters/secondary.rs`: a three-line `use blitz_html as _;` under
-  `cfg(feature = "document")`. Without it, `cargo::unused_dependencies = "deny"` fails
+- `crates/ohmy/src/adapters/secondary.rs`: a `#[cfg(feature = "document")]` attribute plus one
+  `use blitz_html as _;`. Without it, `cargo::unused_dependencies = "deny"` fails
   the build (the lint only counts the library target for a normal dependency). T06
   replaces it with the real engine module.
 

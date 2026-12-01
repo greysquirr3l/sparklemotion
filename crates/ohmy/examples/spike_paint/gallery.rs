@@ -105,14 +105,15 @@ pub(super) fn paint(
     };
 
     cells::background(window, bounds);
-    let labels = std::mem::take(&mut session.labels);
-    for (index, label) in labels.iter().enumerate() {
-        let origin = cell_origin(index) + offset;
-        let baseline = point(origin.x, origin.y + px(15.0));
-        let result = label.paint(window, session.font_id, baseline, hsla(0.0, 0.0, 0.85, 1.0));
-        session.note("label", result);
+    if let Some(text) = session.text.take() {
+        for (index, label) in text.labels.iter().enumerate() {
+            let origin = cell_origin(index) + offset;
+            let baseline = point(origin.x, origin.y + px(15.0));
+            let result = label.paint(window, text.font_id, baseline, hsla(0.0, 0.0, 0.85, 1.0));
+            session.note("label", result);
+        }
+        session.text = Some(text);
     }
-    session.labels = labels;
 
     cells::quad_radii(window, at(0));
     cells::quad_dashed(window, at(1));

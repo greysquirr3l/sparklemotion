@@ -3,10 +3,8 @@
 use std::collections::BTreeSet;
 use std::time::Instant;
 
-use gpui::FontId;
-
 use super::config::Config;
-use super::glyphs::GlyphRun;
+use super::glyphs::TextAssets;
 use super::raster::RasterLayer;
 use super::stats::FrameStats;
 use super::surface::SurfaceLayer;
@@ -19,9 +17,8 @@ pub(super) struct Session {
     pub(super) stats: FrameStats,
     pub(super) raster: RasterLayer,
     pub(super) surface: Option<SurfaceLayer>,
-    pub(super) font_id: FontId,
-    pub(super) labels: Vec<GlyphRun>,
-    pub(super) headline: GlyphRun,
+    /// `None` when the font file is missing: the glyph cells are skipped.
+    pub(super) text: Option<TextAssets>,
     pub(super) started: Option<Instant>,
     pub(super) glyph_check_done: bool,
     pub(super) scale_factor: f32,
@@ -34,18 +31,14 @@ impl Session {
         config: Config,
         raster: RasterLayer,
         surface: Option<SurfaceLayer>,
-        font_id: FontId,
-        labels: Vec<GlyphRun>,
-        headline: GlyphRun,
+        text: Option<TextAssets>,
     ) -> Self {
         Self {
             config,
             stats: FrameStats::default(),
             raster,
             surface,
-            font_id,
-            labels,
-            headline,
+            text,
             started: None,
             glyph_check_done: false,
             scale_factor: 1.0,

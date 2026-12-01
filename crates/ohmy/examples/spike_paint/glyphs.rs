@@ -7,14 +7,59 @@
 //! Whether the number means the same glyph to the platform text system is
 //! what [`compare_with_gpui`] checks.
 
+use std::path::{Path, PathBuf};
+
 use gpui::{FontId, GlyphId, Hsla, Pixels, Point, SharedString, TextRun, Window, font, point, px};
 use harfrust::{ShapeOptions, ShaperData, UnicodeBuffer};
 use read_fonts::{FontRef, TableProvider};
 
 use super::error::SpikeError;
 
-/// Inter Regular, SIL OFL 1.1. See `examples/assets/Inter-LICENSE`.
-pub(super) const INTER: &[u8] = include_bytes!("../assets/Inter-Regular.ttf");
+/// Where the font lives when neither `--font` nor `OHMY_SPIKE_FONT` is given.
+/// The file is gitignored (fonts never enter git); `scripts/fetch-fonts.sh`
+/// puts Inter Regular (SIL OFL 1.1, see `examples/assets/Inter-LICENSE`) there.
+const DEFAULT_FONT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/examples/assets/Inter-Regular.ttf"
+);
+
+/// Everything the glyph cells need once the font is loaded.
+#[derive(Debug)]
+pub(super) struct TextAssets {
+    pub(super) font_id: FontId,
+    pub(super) labels: Vec<GlyphRun>,
+    pub(super) headline: GlyphRun,
+}
+
+/// Reads the font bytes from `--font`, else `OHMY_SPIKE_FONT`, else the default
+/// path. A missing file prints one line and returns `None`, so the glyph cells
+/// are skipped and the rest of the run goes on.
+pub(super) fn load_font(cli: Option<&Path>) -> Option<Vec<u8>> {
+    let path = cli.map_or_else(
+        || {
+            std::env::var_os("OHMY_SPIKE_FONT")
+                .map_or_else(|| PathBuf::from(DEFAULT_FONT), PathBuf::from)
+        },
+        Path::to_path_buf,
+    );
+    match std::fs::read(&path) {
+        Ok(bytes) => Some(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            eprintln!(
+                "[glyphs] font not found at {}; run scripts/fetch-fonts.sh",
+                path.display()
+            );
+            None
+        }
+        Err(error) => {
+            eprintln!(
+                "[glyphs] cannot read font at {}: {error}; run scripts/fetch-fonts.sh",
+                path.display()
+            );
+            None
+        }
+    }
+}
 
 /// The family name the font registers under.
 pub(super) const FAMILY: &str = "Inter";
@@ -30,8 +75,8 @@ pub(super) struct GlyphRun {
 impl GlyphRun {
     /// Shapes `text` at `size` with harfrust. Advances come from the font
     /// units per em, so no hinting or rounding is applied.
-    pub(super) fn shape(text: &str, size: Pixels) -> Result<Self, SpikeError> {
-        let font = FontRef::new(INTER).map_err(|e| SpikeError(format!("parse font: {e}")))?;
+    pub(super) fn shape(bytes: &[u8], text: &str, size: Pixels) -> Result<Self, SpikeError> {
+        let font = FontRef::new(bytes).map_err(|e| SpikeError(format!("parse font: {e}")))?;
         let units_per_em = font
             .head()
             .map_err(|e| SpikeError(format!("head table: {e}")))?

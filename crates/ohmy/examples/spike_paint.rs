@@ -48,6 +48,7 @@ mod surface;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -59,7 +60,7 @@ use gpui::{
 use config::{Config, Mode};
 use element::{Kind, PaintSpike, strategy_for};
 use error::SpikeError;
-use glyphs::{FAMILY, GlyphRun, INTER};
+use glyphs::{FAMILY, GlyphRun, TextAssets, load_font};
 use raster::RasterLayer;
 use session::Session;
 use surface::SurfaceLayer;
@@ -97,9 +98,10 @@ impl Render for Spike {
     }
 }
 
-fn build_session(config: Config, cx: &App) -> Result<Session, SpikeError> {
+/// Registers the font with GPUI and shapes every label and the headline.
+fn build_text(bytes: &[u8], cx: &App) -> Result<TextAssets, SpikeError> {
     cx.text_system()
-        .add_fonts(vec![Cow::Borrowed(INTER)])
+        .add_fonts(vec![Cow::Owned(bytes.to_vec())])
         .map_err(|e| SpikeError(format!("add_fonts: {e}")))?;
     let names = cx.text_system().all_font_names();
     eprintln!(
@@ -111,9 +113,25 @@ fn build_session(config: Config, cx: &App) -> Result<Session, SpikeError> {
     let label_size = px(12.0);
     let labels = gallery::LABELS
         .iter()
-        .map(|text| GlyphRun::shape(text, label_size))
+        .map(|text| GlyphRun::shape(bytes, text, label_size))
         .collect::<Result<Vec<_>, _>>()?;
-    let headline = GlyphRun::shape("Hamburgefonstiv fi 0123", px(20.0))?;
+    let headline = GlyphRun::shape(bytes, "Hamburgefonstiv fi 0123", px(20.0))?;
+    Ok(TextAssets {
+        font_id,
+        labels,
+        headline,
+    })
+}
+
+fn build_session(
+    config: Config,
+    font_path: Option<&Path>,
+    cx: &App,
+) -> Result<Session, SpikeError> {
+    let text = match load_font(font_path) {
+        Some(bytes) => Some(build_text(&bytes, cx)?),
+        None => None,
+    };
     let surface = match config.mode {
         Mode::Surface | Mode::Gallery => match SurfaceLayer::new() {
             Ok(surface) => Some(surface),
@@ -128,20 +146,18 @@ fn build_session(config: Config, cx: &App) -> Result<Session, SpikeError> {
         config,
         RasterLayer::new(strategy_for(config.mode)),
         surface,
-        font_id,
-        labels,
-        headline,
+        text,
     ))
 }
 
 fn main() -> Result<(), SpikeError> {
-    let config = Config::from_args()?;
+    let (config, font_path) = Config::from_args()?;
     let failure: Rc<RefCell<Option<SpikeError>>> = Rc::new(RefCell::new(None));
 
     gpui_platform::application().run({
         let failure = Rc::clone(&failure);
         move |cx: &mut App| {
-            let session = match build_session(config, cx) {
+            let session = match build_session(config, font_path.as_deref(), cx) {
                 Ok(session) => Rc::new(RefCell::new(session)),
                 Err(error) => {
                     *failure.borrow_mut() = Some(error);

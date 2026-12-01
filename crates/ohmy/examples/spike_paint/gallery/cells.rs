@@ -236,11 +236,12 @@ pub(super) fn text(
     cx: &mut App,
     bounds: Bounds<Pixels>,
 ) -> gpui::Result<()> {
+    let Some(text) = session.text.as_ref() else {
+        return Ok(());
+    };
     let white = hsla(0.0, 0.0, 0.95, 1.0);
     let first = point(bounds.origin.x + px(4.0), bounds.origin.y + px(30.0));
-    session
-        .headline
-        .paint(window, session.font_id, first, white)?;
+    text.headline.paint(window, text.font_id, first, white)?;
 
     let line_text = SharedString::from("GPUI shape_line, same font");
     let runs = [TextRun {
@@ -263,9 +264,11 @@ pub(super) fn text(
         cx,
     )?;
 
-    if !session.glyph_check_done {
+    let font_id = text.font_id;
+    let comparison = (!session.glyph_check_done)
+        .then(|| super::super::glyphs::compare_with_gpui(window, &text.headline));
+    if let Some(comparison) = comparison {
         session.glyph_check_done = true;
-        let comparison = super::super::glyphs::compare_with_gpui(window, &session.headline);
         println!(
             "[glyphs] resolved_font={:?} same_font_as_gpui_run={} ids_agree={} max_pos_delta_px={:.3}\n[glyphs] external_ids={:?}\n[glyphs] gpui_ids    ={:?}",
             comparison.resolved_font,
@@ -275,7 +278,7 @@ pub(super) fn text(
             comparison.external_ids,
             comparison.gpui_ids,
         );
-        if comparison.resolved_font != session.font_id {
+        if comparison.resolved_font != font_id {
             return Err(SpikeError("font id changed after setup".into()).into());
         }
     }

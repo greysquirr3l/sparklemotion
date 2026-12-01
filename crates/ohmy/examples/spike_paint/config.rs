@@ -1,5 +1,7 @@
 //! Command line options.
 
+use std::path::PathBuf;
+
 use super::error::SpikeError;
 
 /// What the run paints and measures.
@@ -53,8 +55,10 @@ pub(super) struct Config {
 }
 
 impl Config {
-    /// Reads `--mode <name>` and `--seconds <n>` from the process arguments.
-    pub(super) fn from_args() -> Result<Self, SpikeError> {
+    /// Reads `--mode <name>`, `--seconds <n>` and `--font <path>` from the process
+    /// arguments. The font path is returned beside the config.
+    pub(super) fn from_args() -> Result<(Self, Option<PathBuf>), SpikeError> {
+        let mut font = None;
         let mut config = Self {
             mode: Mode::Gallery,
             seconds: 10.0,
@@ -65,6 +69,7 @@ impl Config {
                 .next()
                 .ok_or_else(|| SpikeError(format!("{flag} needs a value")))?;
             match flag.as_str() {
+                "--font" => font = Some(PathBuf::from(value)),
                 "--mode" => config.mode = Mode::parse(&value)?,
                 "--seconds" => {
                     config.seconds = value
@@ -74,6 +79,6 @@ impl Config {
                 other => return Err(SpikeError(format!("unknown flag {other:?}"))),
             }
         }
-        Ok(config)
+        Ok((config, font))
     }
 }
