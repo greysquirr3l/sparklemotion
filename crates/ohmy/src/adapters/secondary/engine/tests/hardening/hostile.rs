@@ -8,7 +8,8 @@
 
 use std::time::{Duration, Instant};
 
-use super::support::{MapLoader, each, load_trips, options, png_header, tripped};
+use super::support::{MapLoader, base, each, load_trips, options, png_header, tripped};
+use crate::adapters::secondary::engine::html_scan::scan_html;
 use crate::adapters::secondary::engine::{
     EngineDocument, EngineError, EngineOptions, LimitKind, Limits, LoadError,
 };
@@ -17,10 +18,27 @@ use crate::adapters::secondary::engine::{
 /// cheap. It is far above the real cost to leave room on a loaded CI machine.
 const BUDGET: Duration = Duration::from_secs(20);
 
+/// The scan of a hostile document must finish inside this. The scan is the engine's own
+/// code: a megabyte of hostile syntax costs it about half a second in a debug build, so
+/// this leaves an order of magnitude for a loaded machine while still catching a scan that
+/// stopped being linear.
+const SCAN_BUDGET: Duration = Duration::from_secs(15);
+
+/// Loading the whole corpus must finish inside this. The scan is not the cost here: a
+/// megabyte of garbage that the scan accepts goes on to Blitz's parser, and a debug build
+/// parses that far slower than a release one. This bound is a hang guard over the whole
+/// corpus rather than a per-case performance claim; the meaningful bound is
+/// [`SCAN_BUDGET`].
+const LOAD_BUDGET: Duration = Duration::from_secs(180);
+
 fn timed<T>(f: impl FnOnce() -> T) -> T {
+    timed_with(BUDGET, f)
+}
+
+fn timed_with<T>(budget: Duration, f: impl FnOnce() -> T) -> T {
     let start = Instant::now();
     let out = f();
-    assert!(start.elapsed() < BUDGET, "took {:?}", start.elapsed());
+    assert!(start.elapsed() < budget, "took {:?}", start.elapsed());
     out
 }
 
@@ -87,7 +105,7 @@ fn hardening_hostile_attribute_bomb() {
 #[test]
 fn hardening_hostile_input_that_is_only_syntax() {
     let size = 1 << 20;
-    for html in [
+    let corpus = [
         "<".repeat(size),
         "<a ".repeat(size / 3),
         "<!--".repeat(size / 4),
@@ -95,17 +113,28 @@ fn hardening_hostile_input_that_is_only_syntax() {
         "<style>".repeat(size / 7),
         "<a b=\"".repeat(size / 6),
         "</".repeat(size / 2),
-    ] {
-        // Whatever these do, they finish quickly and never panic. They may parse or trip a limit.
-        timed(|| {
-            let result = EngineDocument::from_html(&html, EngineOptions::default());
+    ];
+    for html in &corpus {
+        // The scan is the engine's own work and must stay cheap. It stops at the first
+        // crossing, so a megabyte of hostile syntax costs it a fraction of a second.
+        timed_with(SCAN_BUDGET, || {
+            let _ = scan_html(html, &Limits::default(), &base());
+        });
+    }
+
+    // Whatever these do, they finish and never panic. They may parse or trip a limit. The
+    // bound covers the whole corpus because a megabyte the scan accepts goes on to the
+    // engine's parser, whose debug-build cost is not the engine's to promise.
+    timed_with(LOAD_BUDGET, || {
+        for html in &corpus {
+            let result = EngineDocument::from_html(html, EngineOptions::default());
             assert!(
                 matches!(result, Ok(_) | Err(EngineError::LimitExceeded { .. })),
                 "{:?}",
                 result.err()
             );
-        });
-    }
+        }
+    });
 }
 
 #[test]
