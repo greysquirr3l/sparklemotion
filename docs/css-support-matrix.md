@@ -160,3 +160,23 @@ Totals: 27 supported, 11 parsed-but-ignored, 15 unsupported, 3 unknown.
 - view() timeline is parsed-but-ignored but `@supports (animation-timeline: view())` is true. Fix: T14 (animations).
 - CSS counters is parsed-but-ignored but `@supports (counter-increment: c)` is true. Fix: T08.
 <!-- matrix:end -->
+
+## SVG: unsupported, on purpose
+
+The engine adapter builds blitz-dom without its `svg` feature. An `<img>` whose bytes are
+SVG, a CSS `url()` that points at one, and an inline `<svg>` element draw nothing: the image
+is reported once as `LoadError::Undecodable { what: "image" }` and keeps an empty box of the
+size given by `width` and `height`. Nothing in the matrix above is probed through SVG.
+
+The reason is security, not missing work. With the feature on, Blitz parses SVG with
+`usvg::Options::default()`, whose `<image href>` resolver calls `Path::exists` and
+`std::fs::read` on any path with no allowlist. A document could read a local image into its
+own rendering, and a FIFO as the path hangs the load. Blitz exposes no way to replace that
+resolver, and a scan of the SVG text cannot prove an inline `<svg>` safe, so the feature is
+off (see `docs/security.md`, "SVG").
+
+The hook that would allow turning it back on is an `ImageHrefResolver` passed through
+`usvg::Options`, which blitz-dom beta.4 does not offer. The cost today: no SVG icons or
+illustrations in documents. The pattern_lab pages hold no `<svg` and no `.svg` reference, so
+they are unaffected. Re-enable it only with a resolver that serves `data:` hrefs and refuses
+everything else, and with the FIFO tests in `engine/tests/hardening/svg.rs` as the check.

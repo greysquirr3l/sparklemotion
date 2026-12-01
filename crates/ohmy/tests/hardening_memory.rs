@@ -117,7 +117,9 @@ fn repeat_with(count: usize, f: impl Fn(usize) -> String) -> String {
 
 fn refused_before_a_tree_is_built() -> TestResult {
     let base = baseline();
-    // About 3.5 MiB, the largest a 4 MiB document allows. Built before measuring.
+    // About 3.5 MiB, the largest a 4 MiB document allows. Built before measuring. A refusal
+    // measured +20 bytes (the error value) for these and +0 for the stylesheets below, so the
+    // 1 KiB bound is a real bound and not slack.
     let node_bomb = "<i></i>".repeat(500_000);
     let deep = "<div>".repeat(600_000);
     let attrs = format!("<p{}>", " a=1".repeat(800_000));
@@ -143,7 +145,7 @@ fn refused_before_a_tree_is_built() -> TestResult {
         let allowed = if name == "srcdoc bomb" {
             html.len()
         } else {
-            256 * 1024
+            1024
         };
         assert!(
             peak < allowed,
@@ -173,7 +175,7 @@ fn stylesheets_are_refused_without_growing() -> TestResult {
             matches!(&result, Err(EngineError::LimitExceeded { limit, .. }) if *limit == expected),
             "{name}: {result:?}"
         );
-        assert!(peak < 256 * 1024, "{name}: peak {peak} bytes");
+        assert!(peak < 1024, "{name}: peak {peak} bytes");
     }
     Ok(())
 }
@@ -217,11 +219,11 @@ fn resources_are_refused_after_reading_only_their_headers() -> TestResult {
 
 fn worst_accepted_documents() -> TestResult {
     // Just under the node limit: the most Blitz is ever asked to build for one document.
-    let nodes = "<span></span>".repeat(99_000);
+    let nodes = "<span></span>".repeat(19_000);
     let (doc, peak) = measure(|| parse(&nodes));
     let doc = doc?;
     eprintln!(
-        "99 000 spans (about {} KiB of HTML): parse peak +{} MiB",
+        "19 000 spans (about {} KiB of HTML): parse peak +{} MiB",
         nodes.len() / 1024,
         peak / MIB
     );
@@ -229,8 +231,8 @@ fn worst_accepted_documents() -> TestResult {
     drop(doc);
 
     // Layout time is not bounded by a limit, only by the node count. 10 000 inline spans
-    // (a tenth of the limit) take about 0.35 s in a debug build; the full 99 000 took 14 s
-    // when measured by hand, so layout time grows faster than the node count.
+    // (half the limit) take about 0.35 s in a debug build, and time grows faster than the node
+    // count (see docs/security.md for release-build numbers).
     let tenth = "<span></span>".repeat(10_000);
     let started = std::time::Instant::now();
     let (doc, _) = measure(|| parse(&tenth));
@@ -278,7 +280,7 @@ fn worst_accepted_documents() -> TestResult {
     eprintln!("2 000 elements of 127 attributes: peak +{} MiB", peak / MIB);
     assert!(peak < 512 * MIB, "peak {} MiB", peak / MIB);
 
-    assert_eq!(Limits::default().get(LimitKind::NodeCount), 100_000);
+    assert_eq!(Limits::default().get(LimitKind::NodeCount), 20_000);
     Ok(())
 }
 

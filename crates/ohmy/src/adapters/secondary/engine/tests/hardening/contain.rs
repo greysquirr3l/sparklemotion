@@ -289,3 +289,51 @@ fn hardening_contain_unlimited_limits_still_contain_panics() {
     let mut doc = EngineDocument::from_html("<img src='http://['>", options).expect("loads");
     doc.resolve(0.0).expect("resolves");
 }
+
+#[test]
+fn hardening_contain_loaded_and_imported_stylesheets_are_cleaned_too() {
+    use super::support::{MapLoader, options};
+    // A linked sheet, a sheet it imports, and a sheet an inline style imports each hold
+    // something Blitz panics on. Their bytes come from the loader, not from the document.
+    let loader = MapLoader::new([
+        (
+            "/a.css",
+            b"@import ''; @import 'b.css'; p{padding:1e38px;zoom:1e38;color:red}".to_vec(),
+        ),
+        ("/b.css", b"@import url( ); p{margin:-1e38px}".to_vec()),
+        (
+            "/c.css",
+            b"@import url('http://['); a{width:1e400px}".to_vec(),
+        ),
+    ]);
+    let mut doc = EngineDocument::from_html(
+        "<link rel=stylesheet href=a.css><style>@import 'c.css';</style><p>text text</p>",
+        options(&loader, Limits::default()),
+    )
+    .expect("loads");
+    doc.resolve(0.0).expect("resolves");
+    assert!(!doc.is_poisoned());
+    let errors = doc.take_resource_errors();
+    // The empty target of a.css and of b.css is one error: a repeat is kept once.
+    assert_eq!(unresolvable(&errors), 2, "{errors:?}");
+}
+
+#[test]
+fn hardening_contain_markup_inside_a_foreign_style_element_is_still_scanned() {
+    // Inside `svg` the HTML parser does not treat `<style>` as raw text, so the `<link>` is a
+    // real element. The proptests found this document: the scan had skipped it as CSS text.
+    let errors = survives("<svg><g><style><link rel=stylesheet href='http://['></style></g></svg>");
+    assert_eq!(unresolvable(&errors), 1, "{errors:?}");
+    // The CSS in it is still measured.
+    let errors = survives("<svg><style>@import '';</style></svg>");
+    assert_eq!(unresolvable(&errors), 1, "{errors:?}");
+}
+
+#[test]
+fn hardening_contain_a_bogus_comment_hides_the_tags_inside_it_from_the_scan_too() {
+    // `</<img ...>` is a comment to the HTML parser. Reading `<img` as a tag took the scan out
+    // of step with the parser, which then saw the iframe's neighbour as a real element.
+    let html = "<svg><g></<img src='http://['><iframe srcdoc='&lt;b&gt;x'><img src='http://['>";
+    let errors = survives(html);
+    assert!(unresolvable(&errors) >= 1, "{errors:?}");
+}

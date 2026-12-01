@@ -12,6 +12,7 @@ use std::sync::{Mutex, PoisonError};
 use blitz_traits::net::Url;
 
 use super::css_scan::scan_css;
+use super::edit::apply;
 use super::html_scan::scan_html;
 use super::limits::{LimitKind, Limits, widen};
 use super::loader::{LoadError, shorten};
@@ -65,8 +66,9 @@ impl Admission {
             .map_err(|e| LoadError::exceeded(url.as_str(), e))
     }
 
-    /// The check on the bytes a loader returned.
-    pub(super) fn admit_bytes(&self, url: &Url, bytes: &[u8]) -> Result<(), LoadError> {
+    /// The check on the bytes a loader returned. The bytes that come back are the ones to hand
+    /// to Blitz: for a stylesheet or a page, anything Blitz would panic on is cut out first.
+    pub(super) fn admit_bytes(&self, url: &Url, bytes: Vec<u8>) -> Result<Admitted, LoadError> {
         let fail = |e| LoadError::exceeded(url.as_str(), e);
         {
             let mut budget = self.budget();
@@ -75,8 +77,10 @@ impl Admission {
                 .check(LimitKind::TotalResourceBytes, budget.bytes)
                 .map_err(fail)?;
         }
-        match classify(bytes) {
-            Kind::Image(dims) => self.admit_image(url, dims),
+        match classify(&bytes) {
+            Kind::Image(dims) => self
+                .admit_image(url, dims)
+                .map(|()| Admitted::unchanged(bytes)),
             Kind::Font { declared } => {
                 self.limits
                     .check(LimitKind::FontBytes, widen(bytes.len()))
@@ -85,8 +89,8 @@ impl Admission {
                             .map_or(Ok(()), |size| self.limits.check(LimitKind::FontBytes, size))
                     })
                     .map_err(fail)?;
-                if font_header_is_sound(bytes) {
-                    Ok(())
+                if font_header_is_sound(&bytes) {
+                    Ok(Admitted::unchanged(bytes))
                 } else {
                     Err(LoadError::Undecodable {
                         url: shorten(url.as_str()),
@@ -94,10 +98,18 @@ impl Admission {
                     })
                 }
             }
-            Kind::Html => scan_html(&String::from_utf8_lossy(bytes), &self.limits, url)
-                .map(|_| ())
-                .map_err(fail),
-            Kind::Svg => Ok(()),
+            Kind::Html => {
+                let text = String::from_utf8_lossy(&bytes);
+                let report = scan_html(&text, &self.limits, url).map_err(fail)?;
+                let refused = report.refused;
+                if report.edits.is_empty() {
+                    Ok(Admitted { bytes, refused })
+                } else {
+                    let bytes = apply(&text, &report.edits).into_bytes();
+                    Ok(Admitted { bytes, refused })
+                }
+            }
+            Kind::Svg => Ok(Admitted::unchanged(bytes)),
             Kind::Other => self.admit_text(url, bytes),
         }
     }
@@ -118,20 +130,21 @@ impl Admission {
             .map_err(fail)
     }
 
-    /// Text that is not an image, font, or markup is read as a stylesheet when it is UTF-8.
-    fn admit_text(&self, url: &Url, bytes: &[u8]) -> Result<(), LoadError> {
-        let Ok(css) = std::str::from_utf8(bytes) else {
-            return Ok(());
+    /// Text that is not an image, font, or markup is read as a stylesheet when it is UTF-8
+    /// (Blitz drops a stylesheet that is not).
+    fn admit_text(&self, url: &Url, bytes: Vec<u8>) -> Result<Admitted, LoadError> {
+        let Ok(css) = std::str::from_utf8(&bytes) else {
+            return Ok(Admitted::unchanged(bytes));
         };
         let report =
             scan_css(css, &self.limits, url).map_err(|e| LoadError::exceeded(url.as_str(), e))?;
         let mut budget = self.budget();
         let depth = budget.import_depth.get(url.as_str()).copied().unwrap_or(0) + 1;
-        for target in report.imports {
+        for target in &report.imports {
             if budget.import_depth.len() >= MAX_TRACKED_IMPORTS {
                 break;
             }
-            if let Ok(resolved) = url.join(&target) {
+            if let Ok(resolved) = url.join(target) {
                 let slot = budget
                     .import_depth
                     .entry(resolved.as_str().to_owned())
@@ -140,6 +153,35 @@ impl Admission {
             }
         }
         drop(budget);
-        Ok(())
+        let refused = report
+            .refused
+            .iter()
+            .map(|target| LoadError::Unresolvable {
+                url: shorten(target),
+            })
+            .collect();
+        if report.edits.is_empty() {
+            Ok(Admitted { bytes, refused })
+        } else {
+            let bytes = apply(css, &report.edits).into_bytes();
+            Ok(Admitted { bytes, refused })
+        }
+    }
+}
+
+/// Bytes cleared to go to Blitz, and what was cut out of them on the way.
+#[derive(Debug)]
+pub(super) struct Admitted {
+    pub(super) bytes: Vec<u8>,
+    /// One error for each value that was cut out.
+    pub(super) refused: Vec<LoadError>,
+}
+
+impl Admitted {
+    const fn unchanged(bytes: Vec<u8>) -> Self {
+        Self {
+            bytes,
+            refused: Vec::new(),
+        }
     }
 }

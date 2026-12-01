@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request, Url};
 
-use super::admission::Admission;
+use super::admission::{Admission, Admitted};
 use super::data_url::{self, DataUrlError};
 use super::limits::{DEFAULT_RECORDED_ERRORS, LimitKind, Limits, widen};
 use super::loader::{LoadError, ResourceLoader, ResourceUrl, check_size, shorten};
@@ -130,14 +130,13 @@ impl LoaderNetProvider {
             .push(error);
     }
 
-    fn load(&self, url: &Url) -> Result<Vec<u8>, LoadError> {
+    fn load(&self, url: &Url) -> Result<Admitted, LoadError> {
         let label = shorten(url.as_str());
         self.admission.admit_request(url)?;
         let bytes = self.fetch_bytes(url, &label)?;
         let limits = self.admission.limits();
         check_size(&label, widen(bytes.len()), Some(limits.max_resource_bytes))?;
-        self.admission.admit_bytes(url, &bytes)?;
-        Ok(bytes)
+        self.admission.admit_bytes(url, bytes)
     }
 
     fn fetch_bytes(&self, url: &Url, label: &str) -> Result<Vec<u8>, LoadError> {
@@ -174,7 +173,10 @@ impl NetProvider for LoaderNetProvider {
     fn fetch(&self, _doc_id: usize, request: Request, handler: Box<dyn NetHandler>) {
         let url = request.url.to_string();
         match self.load(&request.url) {
-            Ok(bytes) => {
+            Ok(Admitted { bytes, refused }) => {
+                for error in refused {
+                    self.record(error);
+                }
                 self.errors
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)

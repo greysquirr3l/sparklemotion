@@ -304,6 +304,16 @@ impl<'a> Tokenizer<'a> {
                 self.end_tag();
                 Ok(())
             }
+            // `</>` is dropped; `</` and anything but a letter after it is a bogus comment that
+            // runs to the next `>`, so a tag inside it is not a tag.
+            Some(b'/') if self.peek(2) == Some(b'>') => {
+                self.at += 3;
+                Ok(())
+            }
+            Some(b'/') if self.peek(2).is_some() => {
+                self.skip_past(b">");
+                self.count_node()
+            }
             Some(c) if c.is_ascii_alphabetic() => self.start_tag(),
             _ => {
                 // A lone `<` is text.
@@ -394,7 +404,17 @@ impl<'a> Tokenizer<'a> {
             }
         }
         if !closed_by_slash && is_any(name, RAW_TEXT) {
-            self.raw_text(name)?;
+            if self.foreign > 0 {
+                // Inside `svg` and `math` the HTML parser does not switch to raw text: tags in
+                // a `<style>` are tags. Skipping the content as text would hide a `<link>` or
+                // `<img>` from this scan, so it is tokenised as markup, and a `<style>` also
+                // has its content measured as CSS.
+                if name.eq_ignore_ascii_case(b"style") {
+                    self.measure_style_ahead(name)?;
+                }
+            } else {
+                self.raw_text(name)?;
+            }
         }
         Ok(())
     }
@@ -591,6 +611,14 @@ impl<'a> Tokenizer<'a> {
             text,
             value_at: (start, end),
         })
+    }
+
+    /// Measures the content after a `<style>` start tag as CSS without moving past it.
+    fn measure_style_ahead(&mut self, name: &[u8]) -> Result<(), Exceeded> {
+        let resume = self.at;
+        let result = self.raw_text(name);
+        self.at = resume;
+        result
     }
 
     /// Skips element content that is text, measuring it as CSS when it is a stylesheet.
