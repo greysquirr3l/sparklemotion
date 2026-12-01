@@ -115,15 +115,73 @@ a `<style>` is not raw text (its tags are tags), and `</` followed by anything b
 a bogus comment, so a tag written inside it is not a tag. Others may exist; containment is
 what catches them.
 
-The scan decodes the character references `&lt; &gt; &amp; &quot; &apos;` and numeric ones,
-not the named references (`&colon;`). A URL written with one of those looks relative to the
-scan and absolute to Blitz, so it gets through and the panic still happens; panic containment
-(below) turns it into `EngineError::EnginePanic`. Tested with `<img src='http&colon;//['>`.
+The scan decodes the character references `&lt; &gt; &amp; &quot; &apos; &Tab; &NewLine;` and
+every numeric one, with or without the closing `;` (`engine/attr_text.rs`), not the other named
+references (`&colon;`). A URL written with one of those looks relative to the scan and absolute
+to Blitz, so it gets through and the panic still happens; panic containment (below) turns it
+into `EngineError::EnginePanic`. Tested with `<img src='http&colon;//['>`.
 
 Tests: `hardening_traversal_*` (encodings of `..`, absolute paths, hosts, NUL, directories,
 symlinks to files and directories, dangling and looping links, a base reached through a link,
 a whole document pulling `../evil.css`, and a generated-path property test), provider tests
 in `engine/provider/tests.rs`.
+
+### What the rewriters change, and what they never touch
+
+Five passes edit the text Blitz is given. Each one is a list of byte ranges in the original
+text and what replaces them (`engine/edit.rs`); nothing is re-serialised, so every byte outside
+a range comes through as written. A valid document that holds nothing a pass looks for is
+passed through byte for byte, and that is tested on generated CSS, on the corruption cases the
+second evaluation found, and on real pages (below).
+
+CSS is read with the `cssparser` tokenizer that Stylo uses (`engine/css_tokens.rs`; the crate
+is a direct dependency of the `document` feature, pinned to the version already in
+`Cargo.lock`). ohmy and Stylo therefore agree on where a token starts and ends. The first
+version of the number clamp scanned bytes, took the digits of `#e2e8f0` for the number
+`2e8`, and rewrote it to `#e33554428f0`; `#3e2723`, `U+1E9E`, `.col-99999999` and a negative
+length (its sign was part of the edit and flipped) were damaged the same way. That bug is the
+reason these passes are token-aware.
+
+| Pass | Changes | Never touches |
+|---|---|---|
+| CSS number clamp (`css_lengths.rs`, `css_tokens.rs`): `style` attributes, `<style>` text, `add_stylesheet`, loaded sheets, `set_style_property`, `set_attribute("style")`, `set_text` under `<style>` | the digits of a `Number`, `Percentage` or `Dimension` token whose magnitude is over the bound for its unit: pixels and unitless numbers 2 097 152, `pt` and `mm` 524 288, `in` 21 845, and `%`, `cm`, `pc`, the font-relative, viewport and container units 52 428. The sign and the unit stay (`-99999999px` becomes `-2097152px`, `1e30EM` becomes `52428EM`) | hex colours (`#9e9e9e`, `#99999999`), identifiers (`.col-99999999`, `k1e99`, `Foo99999999999`), `unicode-range` (`U+1E9E`), strings, comments, `url()`, at-rule names, integers on `z-index` and `order` (Stylo reads them as an `i32` and saturates; tested), anything under the bound |
+| `@import` cut (`css_scan.rs`) | the `@import` keyword of a rule whose target is empty or does not resolve against the base URL, which becomes the unknown at-rule `@ohmy-x`. The target is read from the string or `url()` token, so escapes (`@\69mport`, `\2f`) are decoded as Stylo decodes them | `@import` in a comment, string, `url()` or custom property; an `@import` that resolves |
+| URL cut (`html_scan.rs`) | the attribute name of a `href`, `src`, `action`, `formaction`, `poster`, `data` or `background` whose value does not resolve, renamed to `data-ohmy-refused`. The value stays | the same attribute names inside comments, raw-text elements (`script`, `style`, `textarea`, `title`, `xmp`, `noembed`, ...) and other attribute values; `data-href` and similar names; a value that resolves |
+| Table span limit (`html_scan.rs`) | nothing: a row wider than `max_table_columns` is refused as a whole | `colspan` and `rowspan` text in comments, scripts, attribute values or other attributes (`data-colspan`) |
+| HTML length attributes (`html_lengths.rs`): in the source and through `set_attribute` | the digits of `width` and `height` on table parts, `hr`, `img`, `object`, `embed`, `iframe`, `video`, `marquee`, `input` (`%` allowed); `hspace` and `vspace` on `img`, `object`, `embed`, `marquee`, `input`; `border` on `img`, `object`, `input`; `marginwidth`, `marginheight`, `leftmargin` and `topmargin` on `body`; `width` and `height` on `svg`; and, as a whole value, `rows` and `cols` on `textarea` and `width` and `height` on `img`, `canvas`, `video`, `embed`, `iframe` and `svg` when Rust reads them as an `f32` that is not finite or is over the bound. Same bounds as the CSS clamp, sign and unit kept | attributes Blitz does not read (`cellpadding`, `cellspacing`, `<font size>`, `<input size>`, `<table border>`), `colspan` and `rowspan`, anything in range, `1e30` on an attribute that Blitz reads as `1px` |
+
+An attribute value with character references is decoded first (`width="&#52;0000000"` is a
+width of 40 000 000) and, only when a number in it is over the bound, put back whole and
+encoded. The same goes for a `style` attribute. A `<table width=40000000>` is the document that
+made Parley assert in `layout_max_advance` when the first version only clamped CSS.
+
+The bound is not the 2^25 that Blink and Firefox use for layout. Measured here, a table or a
+cell with `width:33554428px` and any text panics Parley (16 000 000 px passes), and a
+relative unit multiplies: `33554428em` is 5e8 px at the default font and panics in every
+property tried, while `4000000em` does not. So the bounds above are 2^21 px, with the other
+units scaled to the pixel size they have at a 16 px font and a 4 000 px viewport. A real
+stylesheet does not come near them (the six pattern_lab pages hold no number of six digits or more).
+
+**The clamp does not make layout safe.** It bounds one number at a time. A length built from
+two numbers can still overflow, and Parley then asserts, which `guard::contain` turns into
+`EnginePanic`: `font-size` times an `em` length, `zoom` times a length (`zoom:2097152` with
+`margin:-2097152px` panics), a `calc()` that multiplies, and a chain of nested auto-width boxes
+each with a negative margin. A hostile document can still reach the assertion; it cannot do
+more than lose its own document.
+
+Tests: `css_tokens/tests.rs` (the corruption table, the signs, the units, strings, comments and
+`url()`, imports through escapes, and two generated-CSS tests: safe tokens come back byte for
+byte, and a big number among safe tokens is the only thing that changes),
+`html_lengths::tests`, `attr_text::tests`, and `hardening_rewrite_*` and `hardening_length_*`
+in `engine/tests/hardening/`.
+
+**Real pages.** `hardening_rewrite_real_pages_come_through_byte_for_byte` reads every `.html`
+and `.css` under the directory named by `OHMY_FIXTURE_DIR` and checks that each `<style>` text,
+`style` attribute and stylesheet is byte for byte what the file holds after the load. It prints
+a skip message when the variable is not set (the pattern_lab pages are in a private
+repository). Run against the six pattern_lab pages: all six pass, with the widest sibling run
+and selector weight printed for each (`OHMY_FIXTURE_DIR=... cargo test -p ohmy --features
+document --lib -- hardening_rewrite_real_pages --nocapture`).
 
 ### SVG: unsupported
 
@@ -242,6 +300,7 @@ at the first crossing, so `observed` is `max + 1` for counts, not the real total
 | `max_css_nesting_depth` (`CssNestingDepth`) | 32 | Nested `{` blocks. | same three places as selectors; the shim will check its own parse too | same |
 | `max_css_rules` (`CssRules`) | 50 000 | Rule blocks per sheet. | same | same |
 | `max_css_rewrites` (`CssRewrites`) | 100 000 | Rewrites the shim may apply. | **not enforced yet**: the CSS shim (T17) reads it | - |
+| `max_selector_work` (`SelectorWork`) | 60 000 000 | An estimate of cascade cost, not a count: the summed weight of the document's `~` selectors times the square of the most element children any one parent has (see "Time"). It admits a single `.x ~ p` rule up to 3 162 siblings and a single `p:has(~ p ~ p)` up to 1 369, each about 1 to 2 s in a release build on the development machine. A page with 118 siblings and 14 `:has(~ ...)` rules has an estimate of about 3e6. | on parse (source, linked and imported sheets), `add_stylesheet`, `set_text` and `append_text` under `<style>`, `append_element`, a loaded sheet, and at every `resolve` | `EngineError::LimitExceeded` (or `LoadError::LimitExceeded` for a sheet a loader returns after the parse) |
 
 A selector token is an identifier run, one of `. # : * [...]`, a combinator (`> + ~ |`), or
 whitespace between two operands (the descendant combinator). A comma outside parentheses
@@ -299,7 +358,7 @@ Measured on the development machine (macOS, aarch64, debug build, `cargo test -p
 | 2 000 elements with 127 attributes each | accepted | +15 MiB |
 
 The memory test asserts bounds, not exact numbers, except for the refusals: a refusal before
-the parse must allocate under 1 KiB (the 20 bytes is the error value), and the three
+the parse must allocate under 1 KiB (the 20 bytes is the error value), and the four
 node, depth, attribute and stylesheet rows are asserted that way. It is one `#[test]` in its own binary because the
 counting allocator is process-wide, so it measures the whole process, and any other thread
 allocating during a case would add to the peak. The accepted-document rows are loose upper
@@ -342,13 +401,87 @@ What this shows:
   inline element, and Blitz walks the whole paragraph for each answer. `engine/snapshot.rs`
   now reads each paragraph once. `rect_of` on a single inline element is still proportional to
   its paragraph, so calling it in a loop over every span of a large paragraph is quadratic.
-- **The cascade is not bounded by the node limit.** Rules with sibling combinators
-  (`~`, `+`, `:nth-child`, `:nth-last-child`) cost about the square of the sibling count
-  times the number of such rules, so a document with 5 000 siblings and one kilobyte-sized
-  sheet takes minutes. Lowering the node default from 100 000 to 20 000 cut the worst case a
-  lot, but it did not make the cascade bounded: the 20 000-sibling row was stopped after 150 s.
+- **The cascade is not bounded by the node limit.** Some rules cost about the square of the
+  sibling count (next section), so a document with 9 500 siblings and a 25-byte sheet takes
+  most of a minute. Lowering the node default from 100 000 to 20 000 cut the worst case a lot,
+  but it did not make the cascade bounded: the 20 000-sibling row was stopped after 150 s.
 - Real pages are far from this. The six pattern_lab pages (90 to 880 elements, 13 to 92 KB)
   load, resolve and snapshot in 0.12 to 1.2 s each in release builds under the default limits.
+
+#### The `:has(~ ...)` attack and the selector-work estimate
+
+The second evaluation found `<div>` followed by 9 500 `<p>x</p>` (19 000 nodes, inside the node
+limit) with the one rule `p:has(~ p ~ p){color:blue}`: 47 s of `resolve` in a release build; three
+sibling rules together, 54 s. The cost is not in the node count but in how many siblings share
+one parent, so the scans now keep two numbers and refuse the document before the cascade runs
+(`engine/selector_work.rs`, `Limits::max_selector_work`):
+
+- every selector gets a weight from the `~` combinators it holds, read from tokens (so
+  `:\68 as(` is `:has(`): **6 for each `~` outside `:has(`, 16 for each `~` inside it**; `+`,
+  `>`, descendant combinators, `:nth-*`, and `:has(` with no `~` weigh nothing, because they
+  measured cheap (table below);
+- the document keeps the most element children any one parent has (counted in `dom_check` and
+  kept up to date by `append_element`);
+- the estimate is the summed weight times that count squared, and it is refused as
+  `EngineError::LimitExceeded { limit: SelectorWork, .. }` when it is over
+  `max_selector_work` (60 000 000). The weight is summed over `<style>` text, `srcdoc`,
+  `add_stylesheet`, text set or appended under `<style>`, and every sheet the loader returns;
+  the check runs after the parse, when a stylesheet or a sibling is added, and at every
+  `resolve`. A loader sheet that arrives after the parse and would cross the limit is turned
+  away alone (`LoadError::LimitExceeded`), and the document survives.
+
+Measured cost per shape, release build, macOS aarch64, `<div>` and S `<p class=a>x</p>`
+siblings, one rule, `resolve` in seconds:
+
+| Rule | S=1 000 | 2 000 | 4 000 | 8 000 |
+|---|---|---|---|---|
+| `.nm ~ p` (nothing matches the left side) | 0.09 | 0.49 | 4.1 | 31.8 |
+| `.nm ~ p ~ p` | 0.12 | 0.58 | 4.2 | - |
+| `p:has(~ p:not(.a))` (no `p` matches) | 0.16 | - | 9.8 | - |
+| `p:has(~ p ~ p)` | 0.08 | 0.67 | 3.9 | 34.6 |
+| `p:has(~ p ~ p ~ p)` | 0.14 | 1.2 | 10.0 | - |
+| `p:has(~ p + p)` | 0.11 | 0.70 | 4.7 | 39.1 |
+| `p ~ p`, `p ~ p ~ p ~ p`, `p + p + p`, `.nm + p` | 0.00 | 0.01 | 0.02 | 0.07 to 0.09 |
+| `p:nth-child(odd)`, `p ~ p ~ p ~ p:nth-last-child(odd)`, `p:nth-child(n+3):nth-last-child(n+3)` | 0.00 | 0.01 | 0.02 | 0.04 to 0.09 |
+| `p:has(~ span)`, `p:has(+ p)`, `div:has(p)`, `p:has(~ .nm ~ .nm2)` | 0.00 | 0.01 | 0.02 | 0.03 to 0.09 |
+
+Rules that cost time per rule, not per square: 400 rules `p.kN + p` over 4 000 siblings 1.4 s,
+400 rules `div p.a:not(.zN):nth-child(odd) ~ p` over 4 000 siblings 2.0 s, and the evaluator's
+`div p.a:not(.zN):nth-child(2n+N) ~ p` 0.5 s for 100 rules over 4 000 siblings and 2.4 s for 400
+over 1 000. Those hold a `~`, so they are charged 6 each against S squared, which is more than
+they cost. Many `+` or `:nth-*` rules are not charged at all (see "Rules times nodes").
+
+What the default admits, each measured by building the largest document the estimate lets
+through (`S` siblings; `resolve` in a release build):
+
+| Rule | Weight | Largest S admitted | `resolve` | S + 1 |
+|---|---|---|---|---|
+| `.nm ~ p` | 6 | 3 162 | 1.84 s | refused |
+| `.nm ~ p` and `.n2 ~ p` | 12 | 2 236 | 1.33 s | refused |
+| `.nm ~ p ~ p` | 12 | 2 236 | 0.67 s | refused |
+| `p:has(~ p:not(.a))` | 16 | 1 936 | 0.86 s | refused |
+| `p:has(~ p + p)` | 16 | 1 936 | 0.44 s | refused |
+| `p:has(~ p ~ p)` and `:is(p, div):has(~ p ~ p)` | 32 | 1 369 | 0.16 s, 0.15 s | refused |
+| `p:has(~ p ~ p ~ p)` | 48 | 1 118 | 0.18 s | refused |
+| the evaluator's three sibling rules | 50 | 1 095 | 0.08 s | refused |
+
+The slowest document the model admits is therefore about 1.8 s on this machine. The 25-byte
+attack at 9 500 siblings has an estimate of 2.9e9 and is refused in about 45 ms, and the
+three-rule document at 9 500 and at 5 000 siblings is refused the same way
+(`hardening_work_the_evaluators_25_byte_attack_is_refused`). The six pattern_lab pages have
+estimates between 0 and 3 174 (`2026_pattern_lab.html`: weight 6, widest run 23); the widest
+run among them is 122 siblings (`periodic_table.html`, weight 0). The legitimate heavy pages in
+the tests (2 000 list items with `li + li`, `:nth-child`, `:has(> a)`, `h1 ~ p`, `dt ~ dd`; 300
+siblings with 40 `~` rules; 118 cells with 14 `:has(~ ...)` rules) are admitted.
+
+**This is an estimate and not a proof.** It was fitted to the shapes above on one machine and
+bounds those. It does not model rules that match every element (see "Rules times nodes"), it
+reads the document's own siblings and not a sub-document's, and the same document can cost more
+on a slower machine, and a debug build is much slower than the release build measured here. A selector
+shape nobody has measured may be missing from the weights. A page with thousands of siblings
+and a few legitimate `~` rules can be refused (3 000 siblings with two `~` rules is: 1.08e8);
+raise `Limits::max_selector_work` for content you trust. **Hosts must still run untrusted
+documents on a worker thread, and for fully hostile input in a process they can kill.**
 
 The host must treat a hostile document as able to take minutes of one core, and must not
 parse or lay it out on its UI thread. Build the `EngineDocument` on a worker thread (it is
@@ -396,25 +529,45 @@ limit (`append_element` x 5 000 followed by `resolve` used to abort an 8 MiB sta
 - **Fan-out cost.** The request budget stops loader calls at 512, but Blitz still calls the
   provider once per `@import` rule it parses (one 1 MiB sheet can hold about 100 000), and each
   call is cheap but not free.
-- **Numbers past float layout.** A CSS number whose magnitude is over 33 554 428 (about 2^25,
-  where Blink and Firefox clamp layout values) is replaced by 33 554 428 in `style`
-  attributes, `<style>` text, added and loaded stylesheets, and values set through the
-  mutation API (`css_lengths.rs`). Without it `padding:1e38px` makes Parley assert while it
-  breaks a line. The pass skips comments, strings and `url(...)`, but it cannot tell a length
-  from a `z-index` or an `opacity`, and it does not see a number built by `calc()` from
-  smaller ones (`calc(3e7px * 3e7)`), so containment remains the backstop.
+- **Numbers past float layout.** See "What the rewriters change". The clamp bounds one number
+  at a time. Products of bounded numbers (`em` times a large `font-size`, `zoom` times a length,
+  a `calc()` that multiplies, nested negative margins) can still reach Parley's assertion, and
+  containment remains the backstop.
+- **Rules times nodes.** The selector-work estimate covers the `~` shapes, which are
+  quadratic in the siblings. Rules that match every element cost linear time per rule: 2 000
+  rules `div p.a:not(.zN):nth-child(2n+N)` over 9 500 `<p class=a>` took 1.6 s (0.08 us per
+  rule and node), so a sheet near the 1 MiB limit with 20 000 such rules over 19 000 nodes
+  would take on the order of 30 s. `max_css_rules` (50 000) and `max_node_count` bound this
+  loosely, and nothing else does. A stylesheet that cheap selectors fill (`p{...}` x 30 000)
+  cost 0.25 s.
+- **Sub-documents.** `<iframe srcdoc>` and `<iframe src>` documents get their own cascade. Their
+  `<style>` weight is counted for `srcdoc` and not for a page a loader returns for `src`, and
+  their sibling runs are counted for neither, so the estimate does not bound the cost of the
+  cascade inside one.
 - **Loaded stylesheets and pages are rewritten, not only checked.** The bytes a loader returns
   go through the same scans, and what Blitz receives is the cleaned text (`Admitted` in
   `admission.rs`). A stylesheet or page that is not valid UTF-8 is left alone; Blitz drops
   such a stylesheet and decodes such a page with replacement characters.
 - **Host mutation.** `append_element`, `append_text`, `set_text` and `remove` keep a node
   count and are held to `max_node_count` and `max_dom_depth`; `set_attribute` holds `style`
-  to `max_inline_style_bytes` and rejects a URL attribute that does not resolve (and
-  `set_style_property` holds its value to the same size); the text set or appended under a
-  `<style>` element is scanned as CSS like `add_stylesheet`, so it cannot get past the
-  stylesheet, selector, nesting and rule limits that way. The node count starts from the
-  parsed tree and is not recounted: Blitz creating nodes of its own during a mutation is not
-  seen.
+  to `max_inline_style_bytes`, rejects a URL attribute that does not resolve, and clamps a
+  length attribute Blitz reads (`width`, `rows`, ...) like the source scan (and
+  `set_style_property` holds its value to the same size and clamps its numbers); the text set
+  or appended under a `<style>` element is scanned as CSS like `add_stylesheet`, so it cannot
+  get past the stylesheet, selector, nesting, rule and selector-work limits that way, and
+  `append_element` is refused when one more sibling would put the estimate over
+  `max_selector_work`. Replacing the text of a `<style>` element swaps its weight; removing a
+  node or a `<style>` element does not lower the tally, so the estimate stays an upper bound on
+  a document that changes. The node count starts from the parsed tree and is not recounted:
+  Blitz creating nodes of its own during a mutation is not seen.
+- **Geometry after a change.** `rect_of`, `layout_snapshot` and `node_at_point` read layout,
+  and Blitz panics when asked for the box of a node it dropped (`remove(span)`, then
+  `rect_of(sibling)` poisoned the document). `remove`, `append_element`, `append_text` and
+  `set_text` now mark layout stale, and those three queries return
+  `EngineError::NeedsResolve { operation }` until the next `resolve` or `flush_styles`. The
+  document is not poisoned. A change that keeps the tree (a class, an attribute, an inline style)
+  does not need a resolve to be queried, and a freshly parsed document answers with empty boxes
+  as before.
 - **The `cargo test` filter.** The tests are selected by name (`hardening`). The memory test is
   its own test binary because it swaps the global allocator.
 
@@ -429,5 +582,18 @@ limit (`append_element` x 5 000 followed by `resolve` used to abort an 8 MiB sta
 - T17 must not introduce a network or file path: rewritten `url()` values go back through the
   provider like any other.
 - T27 should re-run the corpus, check this page against the code (the defaults are asserted in
-  `hardening_limits_defaults_are_the_documented_values`), decide on a CPU-time answer for
-  layout, and close the `Planned` section of `SECURITY.md`.
+  `hardening_limits_defaults_are_the_documented_values`), and close the `Planned` section of
+  `SECURITY.md`. What it has to decide or check:
+  - **A CPU-time policy.** `max_selector_work` is an estimate for the shapes that were measured.
+    Whether a work budget, a watchdog or "worker thread and killable process" is the answer
+    for the rest (rules times nodes, sub-documents, anything unmeasured) is T27's.
+  - **Stack and `panic = "abort"` guidance for hosts.** A stack overflow aborts, and a host with
+    `panic = "abort"` gets no containment. The host guidance should say which profile settings
+    and which stack size it requires.
+  - **Soundness of the containment.** The flag that marks a panic as contained is thread-local
+    (`CONTAINED` in `guard.rs`), so a panic on a rayon worker Stylo spawns, or on any other
+    thread, is not attributed to the engine call. Fontique keeps font state that is global to
+    the process, and a panic that unwinds through it may leave that state half-updated for the
+    next document. Neither has been tested.
+  - **The corpus.** Re-run the six pattern_lab pages, the matrix, the memory test and the
+    property tests (three runs, they must not flake) against the final dependency versions.

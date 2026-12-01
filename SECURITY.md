@@ -41,8 +41,9 @@ planned ones apart.
   1 MiB release-build stack), node count (20 000), attributes per element, stylesheet bytes, inline style bytes, selector
   complexity, `@import` depth, table columns per row, decoded image pixels (per image
   and per document), font bytes, resource bytes (per resource and per document),
-  requests per document, `data:` URL bytes, and CSS nesting and rule count. A crossing
-  returns a typed error naming the limit. Document limits are checked before the parse
+  requests per document, `data:` URL bytes, CSS nesting and rule count, and an estimate of
+  cascade cost (`max_selector_work`, for `~` and `:has(~ ...)` selectors over many siblings).
+  A crossing returns a typed error naming the limit. Document limits are checked before the parse
   and again on the finished tree. These bound sizes and counts, not CPU time, and image
   formats other than PNG, GIF, JPEG, WebP and BMP are only held to the byte limits. SVG
   is not decoded at all (blitz-dom is built without its `svg` feature): usvg reads any local
@@ -52,8 +53,12 @@ planned ones apart.
   empty box or a fallback font, a CSS parse error drops the rule, and each failure is
   kept once in a typed, capped error list (`EngineDocument::take_resource_errors`).
   Corrupt images and fonts whose header is broken are reported. URLs Blitz cannot
-  resolve, `@import` rules with no target and numbers too large for float layout are cut
-  out or clamped before Blitz sees them. A panic inside Blitz, Stylo, Taffy or Parley that
+  resolve and `@import` rules with no target are cut out, and numbers too large for float
+  layout (in CSS and in the HTML length attributes Blitz reads) are clamped, each on the span
+  of one real token and nothing else (CSS is tokenised with the parser Stylo uses), before
+  Blitz sees them. `docs/security.md` lists what each rewrite changes and never touches. A
+  geometry query after a change to the tree and before `resolve` returns
+  `EngineError::NeedsResolve` instead of reaching Blitz. A panic inside Blitz, Stylo, Taffy or Parley that
   gets past those is caught and reported as `EngineError::EnginePanic`, and the document is
   marked poisoned. This does not cover a stack overflow (which aborts), a host built with
   `panic = "abort"`, or the stderr message of the default panic hook.
@@ -73,16 +78,30 @@ What T07 did not finish. T27 closes this section.
 
 - Two CSS shim limits, `max_css_input_bytes` and `max_css_rewrites`, are defined in
   `Limits` but nothing reads them until the CSS shim (T17) lands.
-- CPU time. A document under every limit can still cost seconds, and a few selector
-  shapes cost minutes on the calling thread: sibling combinators over 5 000 siblings
-  took 13 s and over 10 000 took 117 s in a release build, and the cascade cannot be
-  interrupted. Hosts must load untrusted documents on a worker thread with at least a
-  1 MiB stack (8 MiB for debug builds) and, for fully hostile input, in a separate process
-  they can kill. There is no timeout or work budget; T27 owns that decision.
-- Containment gaps. The pre-scan decodes only the basic character references, so a URL
-  written with a named one (`&colon;`) still panics Blitz and is caught as `EnginePanic`;
-  the stack overflow and `panic = "abort"` cases above have no defence beyond the depth
-  limit and the stack size.
+- CPU-time policy. `max_selector_work` refuses the `~` and `:has(~ ...)` shapes that were
+  measured to cost minutes (a 25-byte rule over 9 500 siblings cost 47 s), and the largest
+  document it admits resolved in about 1.8 s on the development machine. It is an estimate
+  fitted to measured shapes, not a proof. It does not model rules that match every element
+  (2 000 complex rules over 9 500 nodes took 1.6 s and the cost is linear in both), nor the
+  cascade inside an `<iframe>` document. There is no timeout and no work budget, because
+  Blitz's cascade cannot be interrupted. Hosts must load untrusted documents on a worker
+  thread with at least a 1 MiB stack (8 MiB for debug builds) and, for fully hostile input,
+  in a separate process they can kill. T27 decides whether that is enough.
+- Containment soundness. Panics in Blitz, Stylo, Taffy and Parley are caught with
+  `catch_unwind` and reported as `EnginePanic`, and the document is then poisoned. Not
+  settled: a stack overflow aborts the process and has no defence beyond the depth limit and
+  the stack size; a host built with `panic = "abort"` gets no containment at all (T27 should
+  say so in the host guidance and decide on a `panic` policy for hosts); the containment flag
+  is thread-local, so a panic on a thread Blitz does not run on (a rayon worker used by Stylo,
+  a font-loading thread) is not attributed to the call and could print or abort; and Fontique
+  keeps process-global font state that a contained panic may leave half-updated. The pre-scan
+  also decodes only some character references, so a URL written with a named one
+  (`&colon;`) still panics Blitz and is caught as `EnginePanic`.
+- Numbers past float layout are clamped one at a time. A product of bounded numbers (`em`
+  times a large `font-size`, `zoom` times a length, a multiplying `calc()`, nested negative
+  margins) can still reach Parley's assertion; the result is `EnginePanic`, not a crash.
+- Re-run the corpus (the six pattern_lab pages, the matrix and the proptests) against the
+  final dependency versions.
 - `HtmlDocument` (T11) must expose the load-error list the engine document keeps.
 - Parsing once at the adapter boundary into typed values: resource URLs are typed
   (`ResourceUrl`) and limits are typed, but HTML and CSS values are still parsed by
