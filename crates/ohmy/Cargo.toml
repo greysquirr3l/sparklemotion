@@ -13,10 +13,14 @@ authors.workspace = true
 
 [features]
 default = []
-document = []
+document = ["dep:blitz-dom", "dep:blitz-html"]
 raster-effects = []
 hot-reload = []
 serde = []
+
+[[example]]
+name = "spike_coexist"
+required-features = ["document"]
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
@@ -29,3 +33,5 @@ workspace = true
 [dependencies]
 gpui.workspace = true
 ohmy_macros = { version = "0.1.0", path = "../ohmy_macros" }
+blitz-dom = { version = "=0.3.0-beta.4", optional = true, features = ["floats"] }
+blitz-html = { version = "=0.3.0-beta.4", optional = true }
