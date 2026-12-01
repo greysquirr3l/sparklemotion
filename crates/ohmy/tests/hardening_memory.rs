@@ -245,11 +245,11 @@ fn worst_accepted_documents() -> TestResult {
     drop(doc);
 
     // The deepest allowed page, parsed and laid out. A stack overflow aborts the whole test
-    // binary, so reaching the assertions is the check. The default depth limit (256) is sized
-    // for release builds, which need about 2 KiB of stack per level. A debug build needs about
+    // binary, so reaching the assertions is the check. The default depth limit (128) is sized
+    // for release builds on a 1 MiB stack (up to about 6 KiB per level for the worst shapes). A debug build needs about
     // 16 KiB per level, so this runs on a thread with 8 MiB, the size of a Linux or macOS main
     // thread, instead of the 2 MiB a test thread gets.
-    let deepest = "<div>".repeat(254);
+    let deepest = "<div>".repeat(126);
     let (boxes, peak) = measure(|| {
         std::thread::Builder::new().stack_size(8 * MIB).spawn(
             move || -> Result<usize, EngineError> {
@@ -263,9 +263,9 @@ fn worst_accepted_documents() -> TestResult {
     let boxes = boxes?
         .join()
         .map_err(|_| "the deep page's thread panicked")??;
-    assert!(boxes >= 254, "{boxes} boxes");
+    assert!(boxes >= 126, "{boxes} boxes");
     eprintln!(
-        "254 nested divs, parsed and laid out: peak +{} KiB",
+        "126 nested divs, parsed and laid out: peak +{} KiB",
         peak / 1024
     );
     assert!(peak < 64 * MIB, "peak {} MiB", peak / MIB);

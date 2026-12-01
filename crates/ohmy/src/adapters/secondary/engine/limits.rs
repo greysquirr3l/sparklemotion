@@ -155,10 +155,12 @@ pub(super) fn widen(n: usize) -> u64 {
 pub struct Limits {
     /// Largest HTML source text, in bytes. Default 4 MiB.
     pub max_text_bytes: usize,
-    /// Deepest element nesting. Default 256, half of what browsers allow, because Stylo and
-    /// Taffy recurse once per level.
+    /// Deepest element nesting. Default 128. Stylo and Taffy recurse once per level, and 1 MiB
+    /// of stack survived 160 levels of the worst shapes measured in a release build (see
+    /// `docs/security.md`); 512 KiB did not survive even 100.
     pub max_dom_depth: usize,
-    /// Most nodes in one parsed tree. Default 100 000.
+    /// Most nodes in one parsed tree. Default 20 000. Cascade and layout time grow faster than
+    /// the node count, so this is a cost bound as much as a memory bound.
     pub max_node_count: usize,
     /// Most attributes on one element. Default 128.
     pub max_attributes_per_element: usize,
@@ -211,8 +213,8 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             max_text_bytes: 4 * MIB,
-            max_dom_depth: 256,
-            max_node_count: 100_000,
+            max_dom_depth: 128,
+            max_node_count: 20_000,
             max_attributes_per_element: 128,
             max_table_columns: 1000,
             max_stylesheet_bytes: MIB,

@@ -41,10 +41,10 @@ fn hardening_hostile_deep_nesting() {
 
 #[test]
 fn hardening_hostile_deep_nesting_at_the_default_limit() {
-    // The default allows 256 levels counting html and body. 254 divs is the deepest page.
-    assert_eq!(tripped(&"<div>".repeat(254), Limits::default()), None);
+    // The default allows 128 levels counting html and body. 126 divs is the deepest page.
+    assert_eq!(tripped(&"<div>".repeat(126), Limits::default()), None);
     assert_eq!(
-        tripped(&"<div>".repeat(255), Limits::default()),
+        tripped(&"<div>".repeat(127), Limits::default()),
         Some(LimitKind::DomDepth)
     );
 }

@@ -294,6 +294,12 @@ impl ResourceLoader for FileLoader {
             .to_file_path()
             .map_err(|()| LoadError::InvalidPath { url: text.clone() })?;
         let path = std::fs::canonicalize(&requested).map_err(|e| match e.kind() {
+            // A path that does not exist cannot be canonicalised. Without this check, "not
+            // found" for a path outside the directory and "outside" for one that exists would
+            // tell a document which files exist elsewhere.
+            std::io::ErrorKind::NotFound if !lexically_inside(&self.root, &requested) => {
+                LoadError::OutsideRoot { url: text.clone() }
+            }
             std::io::ErrorKind::NotFound => LoadError::NotFound { url: text.clone() },
             kind => LoadError::Io {
                 url: text.clone(),
@@ -329,6 +335,22 @@ impl ResourceLoader for FileLoader {
         check_size(&text, bytes.len() as u64, max_bytes)?;
         Ok(bytes)
     }
+}
+
+/// True when `path`, with `.` and `..` resolved by text alone, is under `root`.
+fn lexically_inside(root: &Path, path: &Path) -> bool {
+    use std::path::Component;
+    let mut resolved = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::ParentDir => {
+                resolved.pop();
+            }
+            Component::CurDir => {}
+            other => resolved.push(other.as_os_str()),
+        }
+    }
+    resolved.starts_with(root)
 }
 
 /// Opens a file for reading without ever blocking on it and without following a symlink in the

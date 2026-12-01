@@ -206,11 +206,22 @@ fn scan_document(
         nodes,
         depth: 2,
         columns: 0,
+        spanned: Vec::new(),
         foreign: 0,
         nesting,
         report: HtmlReport::default(),
     }
     .run()
+}
+
+/// What a start tag's attributes say that the scan acts on.
+struct TagAttributes {
+    /// The tag ended in `/>`.
+    slash: bool,
+    /// The decoded `srcdoc` of an iframe, with the span of the attribute name.
+    srcdoc: Option<(String, (usize, usize))>,
+    colspan: usize,
+    rowspan: usize,
 }
 
 /// True when `value` is a URL Blitz can resolve against `base`.
@@ -234,6 +245,8 @@ struct Tokenizer<'a> {
     depth: usize,
     /// Columns the current table row spans, summed over the `colspan` of its cells.
     columns: usize,
+    /// For each open `table`, the `colspan` summed over its cells that have a `rowspan`.
+    spanned: Vec<usize>,
     /// Open `svg` and `math` elements, where a trailing `/` does close an element.
     foreign: usize,
     /// How many `srcdoc` levels deep this tokenizer is.
@@ -335,6 +348,9 @@ impl<'a> Tokenizer<'a> {
         if is_any(name, &[b"svg", b"math"]) {
             self.foreign = self.foreign.saturating_sub(1);
         }
+        if name.eq_ignore_ascii_case(b"table") {
+            self.spanned.pop();
+        }
         if !is_any(name, DEPTH_NEUTRAL) {
             self.depth = self.depth.saturating_sub(1).max(2);
         }
@@ -345,16 +361,13 @@ impl<'a> Tokenizer<'a> {
         self.at += 1;
         let name = self.name();
         self.count_node()?;
-        let (slash, srcdoc, colspan) = self.attributes(is_any(name, &[b"iframe"]))?;
-        // A row of cells wider than the column limit overflows the counter Blitz lays a
-        // table out with, so the row is refused before it is built.
-        if is_any(name, &[b"td", b"th"]) {
-            self.columns = self.columns.saturating_add(colspan);
-            self.limits
-                .check(LimitKind::TableColumns, widen(self.columns))?;
-        } else if is_any(name, &[b"tr"]) {
-            self.columns = 0;
-        }
+        let TagAttributes {
+            slash,
+            srcdoc,
+            colspan,
+            rowspan,
+        } = self.attributes(is_any(name, &[b"iframe"]))?;
+        self.count_table_columns(name, colspan, rowspan)?;
         let is_root_of_foreign = is_any(name, &[b"svg", b"math"]);
         if is_any(name, BREAKOUT) {
             self.foreign = 0;
@@ -386,6 +399,36 @@ impl<'a> Tokenizer<'a> {
         Ok(())
     }
 
+    /// Holds a table to the column limit. Blitz lays a table out with `u16` column and row
+    /// counters, and a cell with a `rowspan` keeps its columns occupied in every later row, so
+    /// the columns of all such cells add up across rows. A row wider than the limit, and a
+    /// table whose rowspan cells together are wider than it, are refused before they are built.
+    /// The sum is taken over every cell with `rowspan` above 1, wherever it sits, which
+    /// over-counts a table with many short row spans and never under-counts.
+    fn count_table_columns(
+        &mut self,
+        name: &[u8],
+        colspan: usize,
+        rowspan: usize,
+    ) -> Result<(), Exceeded> {
+        if name.eq_ignore_ascii_case(b"table") {
+            self.spanned.push(0);
+        } else if is_any(name, &[b"td", b"th"]) {
+            self.columns = self.columns.saturating_add(colspan);
+            if rowspan > 1
+                && let Some(top) = self.spanned.last_mut()
+            {
+                *top = top.saturating_add(colspan);
+            }
+            let held = self.spanned.last().copied().unwrap_or(0);
+            self.limits
+                .check(LimitKind::TableColumns, widen(self.columns.max(held)))?;
+        } else if name.eq_ignore_ascii_case(b"tr") {
+            self.columns = 0;
+        }
+        Ok(())
+    }
+
     /// Cuts an attribute out by renaming it, and keeps the error for the report.
     fn refuse_attribute(&mut self, name_at: (usize, usize), error: Option<LoadError>) {
         self.report.edits.push(Edit {
@@ -401,23 +444,22 @@ impl<'a> Tokenizer<'a> {
     /// Reads attributes up to the `>` that closes the tag. Returns whether the tag ended in
     /// `/>`, the decoded `srcdoc` value of an iframe with the span of its name, and the
     /// `colspan` of a table cell.
-    #[expect(
-        clippy::type_complexity,
-        reason = "a one-off triple returned to the one caller"
-    )]
-    fn attributes(
-        &mut self,
-        is_iframe: bool,
-    ) -> Result<(bool, Option<(String, (usize, usize))>, usize), Exceeded> {
+    fn attributes(&mut self, is_iframe: bool) -> Result<TagAttributes, Exceeded> {
         let mut count = 0_usize;
         let mut srcdoc = None;
         let mut slash = false;
         let mut colspan = 1_usize;
+        let mut rowspan = 1_usize;
         while let Some(c) = self.peek(0) {
             match c {
                 b'>' => {
                     self.at += 1;
-                    return Ok((slash, srcdoc, colspan));
+                    return Ok(TagAttributes {
+                        slash,
+                        srcdoc,
+                        colspan,
+                        rowspan,
+                    });
                 }
                 b'/' => {
                     slash = self.peek(1) == Some(b'>');
@@ -453,6 +495,17 @@ impl<'a> Tokenizer<'a> {
                             .filter(|n| *n > 0)
                             .unwrap_or(1);
                     }
+                    if attr_name.eq_ignore_ascii_case(b"rowspan")
+                        && let Some(raw) = value.as_ref()
+                    {
+                        rowspan = raw
+                            .text
+                            .trim()
+                            .parse::<usize>()
+                            .ok()
+                            .filter(|n| *n > 0)
+                            .unwrap_or(1);
+                    }
                     if is_iframe && attr_name.eq_ignore_ascii_case(b"srcdoc") {
                         srcdoc = value.map(|v| (decode_entities(v.text), v.value_at));
                     } else if is_any(attr_name, URL_ATTRIBUTES)
@@ -469,7 +522,12 @@ impl<'a> Tokenizer<'a> {
                 }
             }
         }
-        Ok((slash, srcdoc, colspan))
+        Ok(TagAttributes {
+            slash,
+            srcdoc,
+            colspan,
+            rowspan,
+        })
     }
 
     /// Clamps the lengths in a `style` attribute value. A length too large for float layout

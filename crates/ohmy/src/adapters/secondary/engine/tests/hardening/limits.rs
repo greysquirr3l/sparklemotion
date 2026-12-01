@@ -17,8 +17,8 @@ fn hardening_limits_defaults_are_the_documented_values() {
     let d = Limits::default();
     let expected = [
         (LimitKind::HtmlBytes, 4 * 1024 * 1024),
-        (LimitKind::DomDepth, 256),
-        (LimitKind::NodeCount, 100_000),
+        (LimitKind::DomDepth, 128),
+        (LimitKind::NodeCount, 20_000),
         (LimitKind::AttributeCount, 128),
         (LimitKind::StylesheetBytes, 1024 * 1024),
         (LimitKind::InlineStyleBytes, 64 * 1024),

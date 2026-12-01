@@ -273,9 +273,12 @@ impl EngineDocument {
                 value: value.to_owned(),
             });
         }
+        // The same clamp the source scan applies: a length past what float layout can carry
+        // makes Parley panic during the next resolve.
+        let value = clamp_css_text(value);
         self.guard_mut("set_style_property", |doc| {
             doc.mutate()
-                .set_style_property(blitz_id(node), property, value);
+                .set_style_property(blitz_id(node), property, &value);
         })
     }
 

@@ -1,6 +1,7 @@
 //! Box rectangles for the layout modes the engine supports.
 
 use super::support::{by_id, page, rect, styled, xywh};
+use crate::adapters::secondary::engine::{EngineDocument, EngineOptions};
 use crate::domain::viewport::MediaFeatures;
 
 const RESET: &str = "html,body{margin:0;padding:0}";
@@ -154,4 +155,56 @@ fn node_at_point_finds_the_topmost_element_in_css_pixels() {
     assert_eq!(at(10.0, 40.0), Ok(Some(by_id(&doc, "b"))));
     assert_eq!(at(-1.0, 10.0), Ok(None));
     assert_eq!(at(10.0, 700.0), Ok(None));
+}
+
+#[test]
+fn the_one_pass_snapshot_matches_rect_of_for_every_element() {
+    let mut doc = EngineDocument::from_html(
+        "<body style='margin:8px'><p style='width:200px'>plain <b>bold <i>both</i> bold</b> \
+         <a href=x>link</a> text that wraps over a few lines <span style='padding:3px'>padded</span> \
+         <span></span><img width=10 height=10 style='vertical-align:top'> tail</p>\
+         <div style='display:flex'><span>one</span><span>two</span></div></body>",
+        EngineOptions::default(),
+    )
+    .expect("parses");
+    doc.resolve(0.0).expect("resolves");
+    let snapshot = doc.layout_snapshot().expect("snapshot");
+    assert!(snapshot.boxes().len() > 8);
+    for entry in snapshot.boxes() {
+        let direct = doc.rect_of(entry.node).expect("rect");
+        let close = |a: f32, b: f32| (a - b).abs() <= 1.0 / 32.0;
+        assert!(
+            close(entry.rect.origin.x.0, direct.origin.x.0)
+                && close(entry.rect.origin.y.0, direct.origin.y.0)
+                && close(entry.rect.size.width.0, direct.size.width.0)
+                && close(entry.rect.size.height.0, direct.size.height.0),
+            "{:?}: snapshot {:?}, rect_of {:?}",
+            entry.node,
+            entry.rect,
+            direct
+        );
+    }
+}
+
+#[test]
+fn the_snapshot_of_a_paragraph_of_many_spans_is_fast() {
+    // Asking Blitz for the box of each span walks the whole paragraph each time: 20 000 spans
+    // took 7 seconds in a release build. One pass over the paragraph keeps this near the cost of
+    // the layout itself, so even a debug build finishes in far under the limit below.
+    let html = format!(
+        "<div style='width:300px'>{}</div>",
+        "<span>word</span> ".repeat(8_000)
+    );
+    let limits = crate::adapters::secondary::engine::Limits::unlimited();
+    let mut doc = EngineDocument::from_html(&html, EngineOptions::default().with_limits(limits))
+        .expect("parses");
+    doc.resolve(0.0).expect("resolves");
+    let started = std::time::Instant::now();
+    let snapshot = doc.layout_snapshot().expect("snapshot");
+    assert!(snapshot.boxes().len() > 8_000);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
 }

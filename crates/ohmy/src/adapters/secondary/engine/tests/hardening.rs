@@ -3,6 +3,7 @@
 //! The memory-use checks live in `tests/hardening_memory.rs`, which has its own counting
 //! allocator and so its own test binary.
 
+mod contain;
 mod failures;
 mod hostile;
 mod lengths;
@@ -11,4 +12,5 @@ mod props;
 mod scan;
 mod scripts;
 mod support;
+mod svg;
 mod traversal;

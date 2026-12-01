@@ -1,0 +1,291 @@
+//! Documents that used to panic inside Blitz, Stylo, or Parley with the default limits, and the
+//! containment that catches whatever the source-level fixes miss.
+//!
+//! Each document here crashed a probe with no loader, the default base URL and the default
+//! limits. They must now load, resolve and lay out, with the cut-out part reported as a typed
+//! error. A test that asserts `Ok` fails if only the panic containment is in place, because
+//! containment turns the same document into `Err(EnginePanic)`.
+
+use std::time::{Duration, Instant};
+
+use crate::adapters::secondary::engine::{
+    EngineDocument, EngineError, EngineOptions, LimitKind, Limits, LoadError,
+};
+use crate::domain::geometry::{Point, Px};
+
+/// Parses, resolves, snapshots and hit-tests, and returns what the resource log held.
+fn survives(html: &str) -> Vec<LoadError> {
+    let mut doc = EngineDocument::from_html(html, EngineOptions::default())
+        .unwrap_or_else(|e| panic!("{html:?} did not load: {e}"));
+    doc.resolve(0.0)
+        .unwrap_or_else(|e| panic!("{html:?} did not resolve: {e}"));
+    doc.layout_snapshot().expect("snapshot");
+    doc.node_at_point(Point::new(Px(5.0), Px(5.0)))
+        .expect("hit");
+    assert!(!doc.is_poisoned());
+    doc.take_resource_errors()
+}
+
+fn unresolvable(errors: &[LoadError]) -> usize {
+    errors
+        .iter()
+        .filter(|e| matches!(e, LoadError::Unresolvable { .. }))
+        .count()
+}
+
+#[test]
+fn hardening_contain_urls_blitz_cannot_resolve_are_dropped_and_reported() {
+    for html in [
+        "<img src='http://['>",
+        "<img src=http://[::1>",
+        "<link rel=stylesheet href='http://a:99999/x'>",
+        "<link rel=stylesheet href='https://exa mple.com/x'>",
+        r"<link rel=stylesheet href='\\host\share\a.css'>",
+        "<img src='http://[' srcset='http://[ 1x, http://[ 2x'>",
+        "<img srcset='http://[ 1x' src='http://a:99999/'>",
+        "<video poster='http://['></video>",
+        "<form action='http://['><button formaction='http://['>b</button></form>",
+        "<body background='http://['>x</body>",
+        "<object data='http://['></object>",
+        "<a href='http://['>x</a>",
+        // Written with character references the scan decodes.
+        "<img src='http&#58;//&#91;'>",
+        "<img src='&#104;ttp://['>",
+    ] {
+        let errors = survives(html);
+        assert!(unresolvable(&errors) >= 1, "{html:?}: {errors:?}");
+    }
+}
+
+#[test]
+fn hardening_contain_the_error_names_the_url_once() {
+    let errors = survives("<img src='http://['><img src='http://['><img src='http://['>");
+    assert_eq!(
+        errors,
+        [LoadError::Unresolvable {
+            url: "http://[".to_owned()
+        }]
+    );
+}
+
+#[test]
+fn hardening_contain_an_import_with_no_usable_target_is_cut_out() {
+    for html in [
+        "<style>@import '';</style><p>x",
+        "<style>@import url( );</style><p>x",
+        "<style>@import url();</style><p>x",
+        "<style>@import \"\" screen;</style><p>x",
+        "<style>@import url('http://[');</style><p>x",
+        "<style>@import/**/'';</style><p>x",
+        "<style>p{color:red}@import '';</style><p>x",
+        // The CSS parser decodes the escapes before Blitz resolves the target.
+        r"<style>@import 'h\74tp://[';</style><p>x",
+    ] {
+        let errors = survives(html);
+        assert!(unresolvable(&errors) >= 1, "{html:?}: {errors:?}");
+    }
+}
+
+#[test]
+fn hardening_contain_a_good_import_next_to_a_bad_one_is_kept() {
+    let errors = survives("<style>@import '';@import 'good.css';</style><p>x");
+    assert_eq!(unresolvable(&errors), 1, "{errors:?}");
+    // The good one reached the provider and failed there for want of a loader.
+    assert!(
+        errors
+            .iter()
+            .any(|e| matches!(e, LoadError::NoLoader { .. })),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn hardening_contain_stylesheets_added_later_get_the_same_treatment() {
+    let mut doc = EngineDocument::from_html("<p>x", EngineOptions::default()).expect("parses");
+    doc.add_stylesheet("@import ''; p{color:red}")
+        .expect("added with the import cut out");
+    doc.resolve(0.0).expect("resolves");
+    assert_eq!(unresolvable(&doc.take_resource_errors()), 1);
+}
+
+#[test]
+fn hardening_contain_over_large_lengths_do_not_reach_parley() {
+    for html in [
+        r#"<div style="padding:1e38px;zoom:1e38">text</div>"#,
+        "<div style='padding:1e38px'>text</div>",
+        "<div style='font-size:1e38px'>text</div>",
+        "<div style='line-height:1e38'>text</div>",
+        "<div style='zoom:1e400'>text</div>",
+        "<div style='width:1e38px;border-width:1e30px'>text text text</div>",
+        "<style>div{padding:1e38px;margin:-1e38px}</style><div>text</div>",
+    ] {
+        survives(html);
+    }
+}
+
+#[test]
+fn hardening_contain_table_spans_that_overflowed_blitz_are_refused_and_ordinary_ones_are_not() {
+    // Each cell keeps 1000 columns occupied in every later row, so the columns add up past
+    // what Blitz's u16 counters hold (a slice panic in release, an add overflow in debug).
+    let rows = "<tr><td rowspan=65534 colspan=1000>x</td></tr>".repeat(200);
+    let html = format!("<table>{rows}</table>");
+    let error = EngineDocument::from_html(&html, EngineOptions::default()).expect_err("refused");
+    assert!(
+        matches!(
+            error,
+            EngineError::LimitExceeded {
+                limit: LimitKind::TableColumns,
+                ..
+            }
+        ),
+        "{error}"
+    );
+    survives("<table><tr><td rowspan=2>a</td><td>b</td></tr><tr><td>c</td></tr></table>");
+    survives(&format!(
+        "<table>{}</table>",
+        "<tr><td rowspan=2 colspan=3>a</td></tr>".repeat(50)
+    ));
+}
+
+#[test]
+fn hardening_contain_self_closing_divs_are_refused_quickly() {
+    // 90 000 of them is 540 KB and 90 000 nodes of depth. The scan used to count each one as
+    // closed, so Blitz built the whole tree and the exact check refused it after 46 seconds.
+    let started = Instant::now();
+    let html = "<div/>".repeat(90_000);
+    let error = EngineDocument::from_html(&html, EngineOptions::default()).expect_err("too deep");
+    assert!(
+        matches!(
+            error,
+            EngineError::LimitExceeded {
+                limit: LimitKind::DomDepth,
+                ..
+            }
+        ),
+        "{error}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn hardening_contain_a_panic_that_gets_past_the_scans_is_returned_as_an_error() {
+    // `&colon;` is a character reference the scan does not decode, so it sees a relative
+    // URL while Blitz sees `http://[` and panics. Containment is what is under test.
+    let html = "<img src='http&colon;//['>";
+    let error = EngineDocument::from_html(html, EngineOptions::default()).expect_err("panics");
+    assert!(
+        matches!(error, EngineError::EnginePanic { stage: "parse", .. }),
+        "{error}"
+    );
+}
+
+#[test]
+fn hardening_contain_a_panic_poisons_the_document_and_later_calls_do_not_reach_it() {
+    let mut doc = EngineDocument::from_html("<p id=a>x</p>", EngineOptions::default()).expect("ok");
+    let a = doc.element_by_id("a").expect("a");
+    let error = doc
+        .guard_mut("test_stage", |_| {
+            std::panic::panic_any("simulated engine panic");
+        })
+        .expect_err("panics");
+    assert!(
+        matches!(&error, EngineError::EnginePanic { stage: "test_stage", message } if message.contains("simulated")),
+        "{error}"
+    );
+    assert!(doc.is_poisoned());
+
+    let poisoned = |e: EngineError| {
+        assert_eq!(
+            e,
+            EngineError::Poisoned {
+                stage: "test_stage"
+            }
+        );
+    };
+    poisoned(doc.resolve(0.0).expect_err("resolve"));
+    poisoned(doc.flush_styles(0.0).expect_err("flush"));
+    poisoned(doc.set_media(doc.media()).expect_err("media"));
+    poisoned(
+        doc.set_attribute(a, "class", "x")
+            .expect_err("set_attribute"),
+    );
+    poisoned(doc.set_text(a, "y").expect_err("set_text"));
+    poisoned(doc.append_element(a, "b").expect_err("append"));
+    poisoned(doc.add_stylesheet("p{}").expect_err("add_stylesheet"));
+    poisoned(doc.rect_of(a).expect_err("rect_of"));
+    poisoned(doc.layout_snapshot().expect_err("layout_snapshot"));
+    poisoned(
+        doc.node_at_point(Point::new(Px(1.0), Px(1.0)))
+            .expect_err("hit test"),
+    );
+    poisoned(doc.query_selector("p").expect_err("query"));
+    poisoned(doc.computed_style(a, "width").expect_err("computed_style"));
+    // The lookups that cannot fail answer as if the document were empty.
+    assert_eq!(doc.element_by_id("a"), None);
+    assert_eq!(doc.root(), None);
+    assert!(!doc.supports("(display:grid)"));
+}
+
+#[test]
+fn hardening_contain_a_panic_in_one_document_does_not_touch_the_next() {
+    let html = "<img src='http&colon;//['>";
+    assert!(EngineDocument::from_html(html, EngineOptions::default()).is_err());
+    let mut doc = EngineDocument::from_html("<p>fine</p>", EngineOptions::default()).expect("ok");
+    doc.resolve(0.0).expect("resolves");
+}
+
+#[test]
+fn hardening_contain_the_mutation_api_refuses_urls_blitz_cannot_resolve() {
+    let mut doc = EngineDocument::from_html("<img id=i><a id=a>x</a>", EngineOptions::default())
+        .expect("parses");
+    let img = doc.element_by_id("i").expect("img");
+    let error = doc
+        .set_attribute(img, "src", "http://[")
+        .expect_err("refused");
+    assert!(
+        matches!(error, EngineError::UnresolvableUrl { .. }),
+        "{error}"
+    );
+    let error = doc
+        .set_attribute(img, "SRC", "http://a:99999/")
+        .expect_err("refused");
+    assert!(
+        matches!(error, EngineError::UnresolvableUrl { .. }),
+        "{error}"
+    );
+    // A fine value still goes through, and the document keeps working.
+    doc.set_attribute(img, "src", "a.png").expect("ok");
+    doc.resolve(0.0).expect("resolves");
+    assert!(!doc.is_poisoned());
+}
+
+#[test]
+fn hardening_contain_a_base_url_that_cannot_be_a_base_is_refused() {
+    for base in [
+        "data:text/html,hi",
+        "javascript:alert(1)",
+        "about:blank",
+        "mailto:a@b",
+    ] {
+        let error = EngineDocument::from_html(
+            "<img src=x.png>",
+            EngineOptions::default().with_base_url(base),
+        )
+        .expect_err(base);
+        assert!(
+            matches!(error, EngineError::InvalidBaseUrl { .. }),
+            "{base}: {error}"
+        );
+    }
+}
+
+#[test]
+fn hardening_contain_unlimited_limits_still_contain_panics() {
+    let options = EngineOptions::default().with_limits(Limits::unlimited());
+    let mut doc = EngineDocument::from_html("<img src='http://['>", options).expect("loads");
+    doc.resolve(0.0).expect("resolves");
+}
