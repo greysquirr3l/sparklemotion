@@ -1,0 +1,3 @@
+//! Driven adapters: the CSS engine, the CPU rasterizer, and resource loaders.
+//!
+//! Engine crates are imported only under the `engine` module once it exists.

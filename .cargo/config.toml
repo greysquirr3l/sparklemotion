@@ -1,0 +1,2 @@
+[alias]
+l = "clippy --workspace --all-targets --all-features"

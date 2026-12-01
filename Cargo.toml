@@ -1,0 +1,53 @@
+[workspace]
+resolver = "3"
+members = ["crates/ohmy", "crates/ohmy_macros", "crates/ohmy_conformance"]
+exclude = ["vendor"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/greysquirr3l/gpui_ohmy"
+authors = ["Nick Campbell"]
+
+# gpui-pre is a crates.io snapshot of Zed's GPUI. Library names stay `gpui` and
+# `gpui_platform`. The pin is exact because the gpui-pre crates pin each other.
+[workspace.dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.15" }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15" }
+
+[workspace.lints.rust]
+warnings = "deny"
+missing_docs = "deny"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+uninhabited_static = "deny"
+ambiguous_glob_imported_traits = "deny"
+dead_code_pub_in_binary = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+multiple_crate_versions = "allow"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+cast_ptr_alignment = "deny"
+suspicious = { level = "deny", priority = -1 }
+
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+debug = "line-tables-only"

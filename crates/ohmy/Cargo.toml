@@ -1,0 +1,26 @@
+[package]
+name = "ohmy"
+description = "Render desktop UI with GPUI from an html! macro or from standards-based HTML and CSS documents."
+readme = "README.md"
+keywords = ["gpui", "html", "css", "ui", "desktop"]
+categories = ["gui", "rendering"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[features]
+default = []
+document = []
+raster-effects = []
+hot-reload = []
+serde = []
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+gpui_platform.workspace = true
+
+[lints]
+workspace = true

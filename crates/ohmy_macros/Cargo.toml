@@ -1,0 +1,18 @@
+[package]
+name = "ohmy_macros"
+description = "Procedural macros for ohmy: the html! macro."
+readme = "README.md"
+keywords = ["gpui", "html", "macro", "ui"]
+categories = ["gui", "development-tools::procedural-macro-helpers"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lib]
+proc-macro = true
+
+[lints]
+workspace = true
