@@ -36,10 +36,12 @@ Children are added with `ParentElement::extend(&mut el, once(child.into_any_elem
 The root keeps its concrete type (`Div`, `Stateful<Div>`, `Svg`, `Img`,
 `NamespaceElement<_>`); erasure happens only at the child boundary.
 
-The root block imports `InteractiveElement`, `ParentElement`,
-`StatefulInteractiveElement` and `Styled` anonymously (`as _`), so attribute
-methods resolve without the caller importing them. Traits such as
-`FluentBuilder` still need the caller's own import.
+The root block opens with `use ::ohmy::__gpui::prelude::*;`, so attribute
+methods resolve without the caller importing the GPUI traits. The glob also
+brings in the prelude's other items, such as `FluentBuilder`. Inside that block
+the macro wraps the root element in a second, nested block that holds the
+`let mut element = ..;` binding and the `extend` calls. The proposal's
+illustrative expansion has a single block; the snapshots show the real shape.
 
 ## Diagnostics
 
@@ -129,6 +131,18 @@ the generated tokens differ from it, and why.
 - Paths go through `::ohmy::__gpui` instead of `::gpui`, so a renamed `gpui`
   dependency still works. The block opens with `use ::ohmy::__gpui::prelude::*;`
   as in the proposal.
+- The proposal says the macro resolves the facade's actual Cargo dependency
+  name, which would support a renamed facade dependency. This implementation
+  does not: `lower.rs` hardcodes `::ohmy::...` paths and `ohmy_macros` has no
+  dependency-name resolution (no `proc-macro-crate`). A crate that renames its
+  `ohmy` dependency fails to compile the macro output, so renaming `ohmy` is
+  unsupported. Renaming `gpui` works, because every GPUI path goes through
+  `::ohmy::__gpui`.
+- The output wraps the root in a nested block inside the prelude block. The
+  proposal's expansion model shows one block. The
+  `proposal_expansion_model_input` snapshot records the output for the
+  proposal's `<div flex>` conditional example, and the hand-written model in
+  `html_proposal_examples.rs` is kept only as a semantic reference.
 - The element binding is named `element` with a hygienic (mixed-site) span, so
   it cannot capture or shadow a user variable of the same name.
 - `keyed(key, element)` and `scoped(element)` take any `IntoElement` and wrap

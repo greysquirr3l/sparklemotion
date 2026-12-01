@@ -116,6 +116,16 @@ snapshot!(
     </div>"
 );
 snapshot!(
+    proposal_expansion_model_input,
+    r#"<div flex>
+        {if show_details {
+            <text>{details}</text>
+        } else {
+            "No details"
+        }}
+    </div>"#
+);
+snapshot!(
     proposal_dynamic_component,
     r#"<@{Button::new("save")} label={"Save"} disabled={is_disabled} />"#
 );

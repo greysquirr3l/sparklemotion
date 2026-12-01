@@ -210,6 +210,10 @@ fn html_proposal_existing_components(cx: &mut TestAppContext) {
     });
 }
 
+/// The proposal's hand-written "Expansion model" block, compiled as written.
+/// It shows the intended semantics only. The macro's real output differs in
+/// paths, hygiene and an extra nested block; the
+/// `proposal_expansion_model_input` snapshot in `ohmy_macros` pins that output.
 #[gpui::test]
 fn html_proposal_expansion_model(cx: &mut TestAppContext) {
     for show_details in [true, false] {
