@@ -157,3 +157,31 @@ fn invalid_values_are_rejected_on_deserialize() {
     let opacity: Result<Opacity, _> = serde_json::from_str("7.5");
     assert_eq!(opacity.map(Opacity::get).ok(), Some(1.0));
 }
+
+#[test]
+fn empty_font_is_rejected_on_deserialize() -> TestResult {
+    let font = FontData::new(Arc::from(vec![1_u8, 2]), 3)?;
+    let json = serde_json::to_string(&font)?;
+    assert_eq!(serde_json::from_str::<FontData>(&json)?, font);
+    let empty = r#"{"face_index":0,"bytes":[]}"#;
+    assert!(serde_json::from_str::<FontData>(empty).is_err());
+    Ok(())
+}
+
+#[test]
+fn inconsistent_resource_counter_is_rejected_on_deserialize() -> TestResult {
+    let mut table = ResourceTable::new();
+    table.insert(Resource::Font(FontData::new(Arc::from(vec![1_u8]), 0)?));
+    table.insert(Resource::Font(FontData::new(Arc::from(vec![2_u8]), 0)?));
+    let mut value = serde_json::to_value(&table)?;
+    assert_eq!(
+        serde_json::from_value::<ResourceTable>(value.clone())?,
+        table
+    );
+    // A counter at or below the highest id would let the next insert overwrite a resource.
+    for next in [0_u64, 1] {
+        value["next"] = next.into();
+        assert!(serde_json::from_value::<ResourceTable>(value.clone()).is_err());
+    }
+    Ok(())
+}

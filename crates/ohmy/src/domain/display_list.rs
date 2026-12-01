@@ -1,7 +1,8 @@
 //! A display list whose clips and stacking contexts are known to be balanced.
 
-use super::ids::NodeId;
+use super::ids::{NodeId, ResourceId};
 use super::item::DisplayItem;
+use super::resources::ResourceTable;
 
 /// Why a list of items is not a valid display list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -17,6 +18,12 @@ pub enum DisplayListError {
     UnclosedScope {
         /// How many scopes were left open.
         open: usize,
+    },
+    /// An item refers to a font or image the resource table does not hold.
+    #[error("an item refers to resource {} that is not in the table", id.0)]
+    MissingResource {
+        /// The absent id.
+        id: ResourceId,
     },
 }
 
@@ -76,6 +83,44 @@ impl DisplayList {
         }
     }
 
+    /// The resource ids that items refer to but `resources` does not hold, in first-use order
+    /// and without repeats. Empty means every font and image the list needs is present.
+    #[must_use]
+    pub fn missing_resources(&self, resources: &ResourceTable) -> Vec<ResourceId> {
+        let mut missing: Vec<ResourceId> = Vec::new();
+        for item in &self.0 {
+            let id = match item {
+                DisplayItem::GlyphRun(run) => run.font,
+                DisplayItem::Image(image) => image.resource,
+                DisplayItem::Fill(_)
+                | DisplayItem::Border(_)
+                | DisplayItem::BoxShadow(_)
+                | DisplayItem::Path(_)
+                | DisplayItem::PushClip(_)
+                | DisplayItem::PopClip(_)
+                | DisplayItem::PushStackingContext(_)
+                | DisplayItem::PopStackingContext(_) => continue,
+            };
+            if !resources.contains(id) && !missing.contains(&id) {
+                missing.push(id);
+            }
+        }
+        missing
+    }
+
+    /// Checks that every font and image the items refer to is in `resources`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first missing id as [`DisplayListError::MissingResource`].
+    pub fn validate_resources(&self, resources: &ResourceTable) -> Result<(), DisplayListError> {
+        self.missing_resources(resources)
+            .first()
+            .map_or(Ok(()), |id| {
+                Err(DisplayListError::MissingResource { id: *id })
+            })
+    }
+
     /// The items in paint order.
     #[must_use]
     pub fn items(&self) -> &[DisplayItem] {
@@ -100,8 +145,12 @@ impl From<DisplayList> for Vec<DisplayItem> {
 mod tests {
     use super::*;
     use crate::domain::clip::{ClipShape, PopClipItem, PushClipItem};
-    use crate::domain::geometry::Rect;
+    use crate::domain::color::Rgba;
+    use crate::domain::geometry::{CornerRadii, Point, Px, Rect};
+    use crate::domain::image::{ImageFit, ImageItem};
+    use crate::domain::resources::{FontData, Resource};
     use crate::domain::stacking::{PopStackingContextItem, PushStackingContextItem};
+    use crate::domain::text::GlyphRunItem;
 
     fn push_clip(n: u64) -> DisplayItem {
         DisplayItem::PushClip(PushClipItem {
@@ -138,6 +187,68 @@ mod tests {
     fn rejects_pop_with_wrong_node() {
         let list = DisplayList::new(vec![push_clip(1), pop_clip(2)]);
         assert_eq!(list, Err(DisplayListError::MismatchedPop { index: 1 }));
+    }
+
+    fn glyphs(font: u64) -> DisplayItem {
+        DisplayItem::GlyphRun(GlyphRunItem {
+            node: NodeId(1),
+            font: ResourceId(font),
+            size: Px(12.0),
+            origin: Point::default(),
+            glyphs: Vec::new(),
+            color: Rgba::BLACK,
+            decorations: Vec::new(),
+            shadows: Vec::new(),
+        })
+    }
+
+    fn picture(resource: u64) -> DisplayItem {
+        DisplayItem::Image(ImageItem {
+            node: NodeId(2),
+            resource: ResourceId(resource),
+            rect: Rect::default(),
+            fit: ImageFit::Fill,
+            radii: CornerRadii::ZERO,
+        })
+    }
+
+    #[test]
+    fn reports_missing_resources_once_in_first_use_order() {
+        let mut table = ResourceTable::new();
+        let font = FontData::new(vec![1_u8].into(), 0).map(Resource::Font);
+        let Ok(font) = font else {
+            panic!("valid font");
+        };
+        let present = table.insert(font);
+        let list = DisplayList::new(vec![
+            glyphs(present.0),
+            picture(7),
+            glyphs(5),
+            picture(7),
+            glyphs(5),
+        ]);
+        let Ok(list) = list else {
+            panic!("balanced");
+        };
+        assert_eq!(
+            list.missing_resources(&table),
+            vec![ResourceId(7), ResourceId(5)]
+        );
+        assert_eq!(
+            list.validate_resources(&table),
+            Err(DisplayListError::MissingResource { id: ResourceId(7) })
+        );
+    }
+
+    #[test]
+    fn a_list_without_resource_users_misses_nothing() {
+        let table = ResourceTable::new();
+        let list = DisplayList::new(vec![push_clip(1), pop_clip(1)]);
+        let Ok(list) = list else {
+            panic!("balanced");
+        };
+        assert_eq!(list.missing_resources(&table), Vec::new());
+        assert_eq!(list.validate_resources(&table), Ok(()));
     }
 
     #[test]

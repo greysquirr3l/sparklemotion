@@ -17,11 +17,16 @@ pub enum ResourceError {
     /// The pixel buffer length is not `width * height * 4`.
     #[error("pixel buffer length does not match the image dimensions")]
     PixelLengthMismatch,
+    /// The table's next-id counter does not match its entries, so a later insert could
+    /// overwrite an existing resource.
+    #[error("resource table counter is not past the highest resource id")]
+    InconsistentCounter,
 }
 
 /// A font file (TrueType, OpenType, or a collection).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(try_from = "RawFont", into = "RawFont"))]
 pub struct FontData {
     /// Index of the face inside a collection, zero for a single font.
     pub face_index: u32,
@@ -46,6 +51,32 @@ impl FontData {
     #[must_use]
     pub const fn bytes(&self) -> &Arc<[u8]> {
         &self.bytes
+    }
+}
+
+/// Serde shape for [`FontData`]; deserializing re-runs the validation.
+#[cfg(feature = "serde")]
+#[derive(serde::Serialize, serde::Deserialize)]
+struct RawFont {
+    face_index: u32,
+    bytes: Arc<[u8]>,
+}
+
+#[cfg(feature = "serde")]
+impl TryFrom<RawFont> for FontData {
+    type Error = ResourceError;
+    fn try_from(raw: RawFont) -> Result<Self, Self::Error> {
+        Self::new(raw.bytes, raw.face_index)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl From<FontData> for RawFont {
+    fn from(font: FontData) -> Self {
+        Self {
+            face_index: font.face_index,
+            bytes: font.bytes,
+        }
     }
 }
 
@@ -187,6 +218,7 @@ pub enum Resource {
 /// inserts in the same order yields the same ids.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(try_from = "RawTable", into = "RawTable"))]
 pub struct ResourceTable {
     entries: BTreeMap<ResourceId, Resource>,
     next: u64,
@@ -234,6 +266,12 @@ impl ResourceTable {
         }
     }
 
+    /// True when the table holds a resource with this id.
+    #[must_use]
+    pub fn contains(&self, id: ResourceId) -> bool {
+        self.entries.contains_key(&id)
+    }
+
     /// The resources in id order.
     pub fn iter(&self) -> impl Iterator<Item = (ResourceId, &Resource)> {
         self.entries.iter().map(|(id, r)| (*id, r))
@@ -249,6 +287,46 @@ impl ResourceTable {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+}
+
+/// Serde shape for [`ResourceTable`]; deserializing re-checks the id counter.
+#[cfg(feature = "serde")]
+#[derive(serde::Serialize, serde::Deserialize)]
+struct RawTable {
+    entries: BTreeMap<ResourceId, Resource>,
+    next: u64,
+}
+
+#[cfg(feature = "serde")]
+impl TryFrom<RawTable> for ResourceTable {
+    type Error = ResourceError;
+    fn try_from(raw: RawTable) -> Result<Self, Self::Error> {
+        // `insert` hands out ids from the counter, so it must sit above every key. A smaller
+        // counter would let the next insert overwrite a live resource.
+        let past_highest = raw
+            .entries
+            .keys()
+            .next_back()
+            .map_or(0, |id| id.0.saturating_add(1));
+        if raw.next >= past_highest {
+            Ok(Self {
+                entries: raw.entries,
+                next: raw.next,
+            })
+        } else {
+            Err(ResourceError::InconsistentCounter)
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl From<ResourceTable> for RawTable {
+    fn from(table: ResourceTable) -> Self {
+        Self {
+            entries: table.entries,
+            next: table.next,
+        }
     }
 }
 

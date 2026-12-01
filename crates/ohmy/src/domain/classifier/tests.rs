@@ -718,3 +718,39 @@ fn a_native_context_leaves_its_children_to_their_own_rules() {
         vec![NATIVE, r(RasterReason::MultiStopGradient), NATIVE, NATIVE]
     );
 }
+
+/// Pins the current rules for two cases the T04 spike never ran against real GPUI output:
+/// dashed borders over circular radii, and a wide-gamut (Display P3) solid colour. The table
+/// above only covers dashed borders on square corners and sRGB colours. T09 verifies both
+/// against the GPUI backend; if GPUI paints either differently from CSS, these expectations
+/// change with the rule.
+#[test]
+fn unverified_by_the_spike_dashed_circular_border_and_display_p3_fill() {
+    let p3 = Rgba::display_p3(1.0, 0.0, 0.0, 1.0);
+    let dashed_round = border(
+        per_corner_circular(),
+        side(BorderStyle::Dashed, red()),
+        side(BorderStyle::Dashed, red()),
+    );
+    assert_eq!(classify_item(&dashed_round), NATIVE);
+    let dashed_round_p3 = border(
+        per_corner_circular(),
+        side(BorderStyle::Dashed, p3),
+        side(BorderStyle::Dashed, p3),
+    );
+    assert_eq!(classify_item(&dashed_round_p3), NATIVE);
+    let dashed_elliptical = border(
+        elliptical(),
+        side(BorderStyle::Dashed, red()),
+        side(BorderStyle::Dashed, red()),
+    );
+    assert_eq!(
+        classify_item(&dashed_elliptical),
+        r(RasterReason::EllipticalRadii)
+    );
+    assert_eq!(classify_fill(&Fill::Solid(p3)), NATIVE);
+    assert_eq!(
+        classify_item(&fill_item(per_corner_circular(), Fill::Solid(p3))),
+        NATIVE
+    );
+}
