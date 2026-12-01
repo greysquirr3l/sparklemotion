@@ -1,0 +1,5 @@
+error: a dynamic tag is written `<@{expr}>`
+ --> tests/ui/dynamic_tag_without_braces.rs:5:11
+  |
+5 |         <@view />
+  |           ^^^^

@@ -1,0 +1,5 @@
+error: expected `{expr}` or a literal after `w=`
+ --> tests/ui/attribute_bare_ident_value.rs:5:16
+  |
+5 |         <div w=value />
+  |                ^^^^^

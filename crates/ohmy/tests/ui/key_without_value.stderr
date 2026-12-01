@@ -1,0 +1,5 @@
+error: `key` needs a value: write `key={..}`
+ --> tests/ui/key_without_value.rs:5:14
+  |
+5 |         <div key />
+  |              ^^^

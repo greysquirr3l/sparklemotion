@@ -1,0 +1,5 @@
+error: duplicate `source` attribute
+ --> tests/ui/img_duplicate_source.rs:5:31
+  |
+5 |         <img source={"a.png"} source={"b.png"} />
+  |                               ^^^^^^

@@ -1,0 +1,97 @@
+//! Expansion snapshots. Each case is one example from the proposal's
+//! feature list; the checked-in file under `snapshots/` is the pretty-printed
+//! expansion. Set `OHMY_BLESS=1` to rewrite the files after an intended change.
+
+use std::path::PathBuf;
+
+use proc_macro2::TokenStream;
+use quote::quote;
+
+use crate::expand;
+
+fn pretty(source: &str) -> Result<String, String> {
+    let input: TokenStream = source.parse().map_err(|e| format!("lex error: {e}"))?;
+    let expanded = expand(input);
+    let file = syn::parse2::<syn::File>(quote! {
+        fn snapshot() {
+            let _ = #expanded;
+        }
+    })
+    .map_err(|e| format!("expansion does not parse: {e}"))?;
+    Ok(prettyplease::unparse(&file))
+}
+
+fn check(name: &str, source: &str) -> Result<(), String> {
+    let actual = pretty(source)?;
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("snapshots")
+        .join(format!("{name}.rs.txt"));
+    if std::env::var_os("OHMY_BLESS").is_some() {
+        std::fs::write(&path, &actual).map_err(|e| format!("write {}: {e}", path.display()))?;
+        return Ok(());
+    }
+    let expected = std::fs::read_to_string(&path)
+        .map_err(|e| format!("read {} (run with OHMY_BLESS=1): {e}", path.display()))?;
+    if expected == actual {
+        Ok(())
+    } else {
+        Err(format!(
+            "snapshot {name} differs\n--- expected\n{expected}\n--- actual\n{actual}"
+        ))
+    }
+}
+
+macro_rules! snapshot {
+    ($name:ident, $source:literal) => {
+        #[test]
+        fn $name() -> Result<(), String> {
+            check(stringify!($name), $source)
+        }
+    };
+}
+
+snapshot!(intrinsic_div, "<div />");
+snapshot!(intrinsic_svg, r#"<svg path="icons/check.svg" flex />"#);
+snapshot!(intrinsic_img, r#"<img source={"logo.png"} size_full />"#);
+snapshot!(intrinsic_text, r#"<text>"hello"</text>"#);
+snapshot!(
+    intrinsic_text_braced,
+    r#"<text id={"greeting"}>{name}</text>"#
+);
+
+snapshot!(attr_flag, "<div flex />");
+snapshot!(attr_braced_value, "<div gap={px(4.)} />");
+snapshot!(attr_call_form, "<div when(enabled, |this| this.flex()) />");
+snapshot!(attr_literal_value, r"<div opacity=0.5 />");
+snapshot!(
+    attr_order_is_source_order,
+    r#"<div flex id={"row"} on_click(|_, _, _| {}) />"#
+);
+
+snapshot!(children_literal, r#"<div>"hello"</div>"#);
+snapshot!(
+    children_nested,
+    r#"<div flex_col><div>"a"</div><div>"b"</div></div>"#
+);
+snapshot!(children_braced, "<div>{label}{count.to_string()}</div>");
+snapshot!(
+    children_if_else,
+    r#"<div>{if open { <div>"open"</div> } else { "closed" }}</div>"#
+);
+snapshot!(
+    children_if_let_else_if,
+    r#"<div>{if let Some(name) = user { {name} } else if guest { "guest" } else { "nobody" }}</div>"#
+);
+snapshot!(
+    children_for,
+    r"<div>{for item in items { <div key={item.id}>{item.title}</div> }}</div>"
+);
+
+snapshot!(dynamic_self_closing, "<@{view} />");
+snapshot!(dynamic_with_attrs, "<@{view} flex>\"inside\"</@>");
+snapshot!(dynamic_keyed, "<@{view} key={id} />");
+snapshot!(key_on_intrinsic, r"<div key={7_u64} flex />");
+snapshot!(
+    dynamic_scopes_differ_by_location,
+    "<div><@{first} /><@{second} /></div>"
+);

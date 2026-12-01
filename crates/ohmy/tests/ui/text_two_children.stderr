@@ -1,0 +1,5 @@
+error: `<text>` takes exactly one string literal or braced expression
+ --> tests/ui/text_two_children.rs:5:15
+  |
+5 |         <text>"a" "b"</text>
+  |               ^^^

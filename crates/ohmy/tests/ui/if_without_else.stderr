@@ -1,0 +1,5 @@
+error: `if` in `html!` children needs an `else` branch; use `else {}` for no children
+ --> tests/ui/if_without_else.rs:5:15
+  |
+5 |         <div>{if true { "yes" }}</div>
+  |               ^^

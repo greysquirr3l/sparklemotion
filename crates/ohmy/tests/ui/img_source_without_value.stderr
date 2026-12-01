@@ -1,0 +1,5 @@
+error: `source` needs a value: write `source={..}`
+ --> tests/ui/img_source_without_value.rs:5:14
+  |
+5 |         <img source />
+  |              ^^^^^^

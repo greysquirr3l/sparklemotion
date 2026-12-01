@@ -1,0 +1,118 @@
+# html! native mode
+
+`html!` in native mode follows the gpui_html proposal (zed-industries/zed
+discussion 62629). It lowers HTML-like syntax to GPUI's fluent builder calls.
+There is no virtual DOM, no CSS runtime and no method registry: rustc decides
+whether each method call is valid.
+
+The macro lives in `crates/ohmy_macros` (parser and lowering, no GPUI
+dependency). Runtime support (`keyed`, `scoped`, `NamespaceElement`) lives in
+`crates/ohmy/src/adapters/primary/html`. Generated code reaches GPUI through
+`::ohmy::__gpui`, so a crate that renames its `gpui` dependency still works.
+
+## Lowering
+
+| Input | Output |
+|---|---|
+| `<div>` | `gpui::div()` |
+| `<svg path="..">` | `gpui::svg()` (leaf) |
+| `<img source={v}>` | `gpui::img(v)` (leaf, `source` required) |
+| `<text>"s"</text>`, `<text>{e}</text>` | `gpui::text!(..)`; an `id` attribute becomes `text!(id = .., ..)` |
+| `<@{e}>..</@>`, `<@{e} />` | `e` with attributes and children applied, wrapped in `scoped(..)` |
+| `flex` | `.flex()` |
+| `w={v}`, `w="lit"` | `.w(v)` |
+| `w(a, b)` | `.w(a, b)` |
+| `key={v}` | `keyed(v, element)` |
+| `"literal"` child | `gpui::text!("literal")`, id derived from the source location |
+| `{expr}` child | `IntoElement::into_any_element(expr)` |
+| `{if c { .. } else { .. }}` | `if c { extend.. } else { extend.. }` |
+| `{for p in it { .. }}` | `for p in it { extend.. }` |
+
+Attributes keep source order. Methods that only exist on the concrete element
+come before `id`; `StatefulInteractiveElement` methods such as `on_click` come
+after it. The macro does not reorder them.
+
+Children are added with `ParentElement::extend(&mut el, once(child.into_any_element()))`.
+The root keeps its concrete type (`Div`, `Stateful<Div>`, `Svg`, `Img`,
+`NamespaceElement<_>`); erasure happens only at the child boundary.
+
+The root block imports `InteractiveElement`, `ParentElement`,
+`StatefulInteractiveElement` and `Styled` anonymously (`as _`), so attribute
+methods resolve without the caller importing them. Traits such as
+`FluentBuilder` still need the caller's own import.
+
+## Diagnostics
+
+Each points at the offending span. All are pinned in `crates/ohmy/tests/ui`.
+
+- empty input, multiple roots, fragments (`<>`)
+- unknown intrinsic tag (suggests `<@{expr}>`)
+- mismatched, missing or stray closing tags; a tag never ended with `>`
+- children on `svg` and `img`
+- missing, duplicate or valueless `img` `source`
+- `text` without exactly one literal or braced child
+- duplicate `id` or `key`
+- `class` and `style` in any form (CSS belongs to document mode)
+- malformed attributes (missing value, bare identifier value, hyphenated name,
+  more than one expression)
+- `if` and `if let` without `else`
+- malformed dynamic tags
+
+Type errors, including `on_click` before `id` and unknown methods, are left to
+rustc.
+
+## Notes on the proposal text
+
+The proposal summary specified the grammar above but gave no code listing for
+some forms. Where it was silent, the macro accepts a superset and never
+changes the meaning of a proposal form:
+
+- `name="literal"` (and numeric literals) are accepted as sugar for
+  `name={"literal"}`.
+- `key` is accepted on every tag, not only dynamic ones.
+- `if` chains with `else if` are accepted.
+- `{for pat in iter { .. }}` accepts any pattern.
+- A braced child whose first token is `if` or `for` is control flow. A plain
+  Rust `if` expression that yields an element must be wrapped in a block or
+  call, for example `{(if a { x } else { y })}`.
+
+## Open questions and chosen answers
+
+The proposal lists six open questions without answers. The answers below are
+the proposal's initial design, as taken by this implementation.
+
+1. **Macro name: `html!`, `ui!` or `view!`?** Chosen: `html!`. Document mode
+   (T16) builds on the same name. If upstream picks another name, add a
+   re-export in `ohmy` (`pub use ohmy_macros::html as ui;`); the parser and
+   lowering do not change.
+2. **Should `if` without `else` produce zero children?** Chosen: no. `else` is
+   required, and the error says to write `else {}`. If upstream allows a
+   missing `else`, the parser drops the check in `parse/children.rs` and the
+   lowering emits an `if` without `else`; no runtime change.
+3. **Automatic source scope for dynamic tags, or explicit `key`/`scoped`?**
+   Chosen: automatic. An unkeyed `<@{expr}>` lowers to `scoped(expr)` using the
+   caller location. If upstream requires explicit scopes, an unkeyed dynamic
+   tag becomes an error and `scoped` stays available as a function.
+4. **Accessibility ids for bare string expressions?** Chosen: only string
+   literals and `<text>` get a `text!` id. `{expr}` children go through
+   `IntoElement` unchanged (Strings stay inaccessible). If upstream extends
+   this, the `{expr}` lowering wraps string-typed expressions; that needs type
+   information, so it would move to a runtime helper.
+5. **Generalise `id` reordering through metadata, or keep it special-cased?**
+   Chosen: no reordering at all. Attribute order is source order and rustc
+   reports a misplaced `on_click`. If upstream adds reordering, `lower.rs` can
+   sort attributes by a small table (concrete-only, `id`, stateful-only).
+6. **Version `gpui_html` with GPUI, or independently?** Chosen: independent
+   versions; `ohmy` and `ohmy_macros` are `0.1.0` and pin GPUI exactly through
+   the `gpui-pre` family. If upstream aligns versions, only the manifests
+   change.
+
+## Tests
+
+- `crates/ohmy_macros/src/tests.rs` and `snapshots/`: expansion snapshots for
+  each syntax form (`OHMY_BLESS=1` rewrites them).
+- `crates/ohmy/tests/html_compile_fail.rs` and `tests/ui/`: trybuild
+  diagnostics. Regenerate `.stderr` files with `TRYBUILD=overwrite` on the
+  pinned toolchain (1.100.1).
+- `crates/ohmy/tests/html_conformance.rs`: each form compiled and rendered in
+  GPUI's headless test window.

@@ -1,0 +1,5 @@
+error: `class` is not available in native `html!`: GPUI has no CSS. Style the element with GPUI methods such as `p_2`, `bg={..}` or `text_color={..}`; CSS belongs to document mode
+ --> tests/ui/class_braced_attribute.rs:5:14
+  |
+5 |         <div class={"card"} />
+  |              ^^^^^

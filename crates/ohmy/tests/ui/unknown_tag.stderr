@@ -1,0 +1,5 @@
+error: unknown tag `<span>`; the intrinsic tags are `div`, `svg`, `img` and `text`. To use an existing GPUI value, write `<@{expr}>`
+ --> tests/ui/unknown_tag.rs:5:10
+  |
+5 |         <span />
+  |          ^^^^

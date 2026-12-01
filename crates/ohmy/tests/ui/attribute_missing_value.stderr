@@ -1,0 +1,5 @@
+error: expected `{expr}` or a literal after `w=`
+ --> tests/ui/attribute_missing_value.rs:5:17
+  |
+5 |         <div w= />
+  |                 ^

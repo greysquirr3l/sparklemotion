@@ -21,6 +21,11 @@ serde = []
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform.workspace = true
+trybuild = "1.0.125"
 
 [lints]
 workspace = true
+
+[dependencies]
+gpui.workspace = true
+ohmy_macros = { version = "0.1.0", path = "../ohmy_macros" }

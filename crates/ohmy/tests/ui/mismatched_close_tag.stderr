@@ -1,0 +1,5 @@
+error: mismatched closing tag: expected `</div>`, found `</span>`
+ --> tests/ui/mismatched_close_tag.rs:5:16
+  |
+5 |         <div></span>
+  |                ^^^^

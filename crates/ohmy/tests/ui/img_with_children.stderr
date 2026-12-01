@@ -1,0 +1,5 @@
+error: `<img>` is a leaf element and cannot have children
+ --> tests/ui/img_with_children.rs:5:32
+  |
+5 |         <img source={"a.png"}><div /></img>
+  |                                ^^^

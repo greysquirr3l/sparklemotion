@@ -1,0 +1,5 @@
+error: `<text>` takes exactly one string literal or braced expression
+ --> tests/ui/text_without_content.rs:5:10
+  |
+5 |         <text></text>
+  |          ^^^^

@@ -1,0 +1,5 @@
+error: expected an attribute name; names are plain Rust identifiers such as `flex` or `on_click`
+ --> tests/ui/attribute_hyphenated_name.rs:5:18
+  |
+5 |         <div aria-label="x" />
+  |                  ^

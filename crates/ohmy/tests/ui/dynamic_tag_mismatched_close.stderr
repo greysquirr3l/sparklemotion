@@ -1,0 +1,5 @@
+error: mismatched closing tag: expected `</@>`, found `</div>`
+ --> tests/ui/dynamic_tag_mismatched_close.rs:5:27
+  |
+5 |         <@{gpui::div()}></div>
+  |                           ^^^

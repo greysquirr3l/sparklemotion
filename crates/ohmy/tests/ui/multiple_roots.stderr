@@ -1,0 +1,5 @@
+error: `html!` takes exactly one root element; wrap sibling elements in a single `<div>`
+ --> tests/ui/multiple_roots.rs:6:9
+  |
+6 |         <div />
+  |         ^

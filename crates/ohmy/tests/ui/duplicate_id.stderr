@@ -1,0 +1,5 @@
+error: duplicate `id` attribute
+ --> tests/ui/duplicate_id.rs:5:23
+  |
+5 |         <div id={"a"} id={"b"} />
+  |                       ^^

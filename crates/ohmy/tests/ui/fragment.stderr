@@ -1,0 +1,5 @@
+error: fragments (`<>..</>`) are not supported; wrap the children in a `<div>`
+ --> tests/ui/fragment.rs:5:9
+  |
+5 |         <>
+  |         ^

@@ -1,0 +1,5 @@
+error: unclosed tag; expected `</div>`
+ --> tests/ui/missing_close_tag.rs:5:10
+  |
+5 |         <div><div></div>
+  |          ^^^

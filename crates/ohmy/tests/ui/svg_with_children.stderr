@@ -1,0 +1,5 @@
+error: `<svg>` is a leaf element and cannot have children
+ --> tests/ui/svg_with_children.rs:5:27
+  |
+5 |         <svg path="a.svg">"child"</svg>
+  |                           ^^^^^^^

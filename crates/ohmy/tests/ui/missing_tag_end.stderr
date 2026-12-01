@@ -1,0 +1,5 @@
+error: this tag is never closed with `>` or `/>`
+ --> tests/ui/missing_tag_end.rs:5:10
+  |
+5 |         <div flex
+  |          ^^^

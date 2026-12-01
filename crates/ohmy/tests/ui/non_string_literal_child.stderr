@@ -1,0 +1,5 @@
+error: only string literals can be bare children; wrap other values in `{..}`
+ --> tests/ui/non_string_literal_child.rs:5:14
+  |
+5 |         <div>42</div>
+  |              ^^

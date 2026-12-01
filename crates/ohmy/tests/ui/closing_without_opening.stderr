@@ -1,0 +1,5 @@
+error: closing tag without a matching opening tag
+ --> tests/ui/closing_without_opening.rs:5:9
+  |
+5 |         </div>
+  |         ^

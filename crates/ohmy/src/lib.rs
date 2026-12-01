@@ -10,3 +10,8 @@
 pub mod adapters;
 pub mod application;
 pub mod domain;
+
+#[doc(hidden)]
+pub use adapters::primary::html::__gpui;
+
+pub use adapters::primary::html::html;

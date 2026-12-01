@@ -1,0 +1,5 @@
+error: duplicate `key` attribute
+ --> tests/ui/duplicate_key.rs:5:26
+  |
+5 |         <div key={1_u64} key={2_u64} />
+  |                          ^^^

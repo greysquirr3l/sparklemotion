@@ -1,0 +1,5 @@
+error: an attribute value takes a single expression
+ --> tests/ui/attribute_two_expressions.rs:5:19
+  |
+5 |         <div w={1 2} />
+  |                   ^
