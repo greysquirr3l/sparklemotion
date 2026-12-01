@@ -1,0 +1,25 @@
+# Dependabot opens pull requests only. Nothing here enables auto-merge, and no
+# workflow merges them: a gpui-pre bump needs a human to follow the policy in
+# docs/dependency-pins.md (match gpui-kit's pin, rerun the conformance suite).
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      gpui-pre:
+        patterns:
+          - "gpui-pre"
+          - "gpui-pre-*"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5

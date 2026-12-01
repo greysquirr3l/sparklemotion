@@ -1,0 +1,59 @@
+# cargo-deny policy. Run with `cargo deny check`; CI does the same on macOS.
+
+[graph]
+all-features = true
+# gpui-pre is a dev-dependency until the library imports it, so keep dev and
+# build edges in the graph or the license and advisory checks would see nothing.
+exclude-dev = false
+
+[advisories]
+version = 2
+yanked = "deny"
+# These five are "unmaintained" notices (no vulnerability) on transitive
+# dependencies of the pinned gpui-pre 0.3.15. ohmy cannot replace them without
+# patching GPUI. Re-check on every gpui-pre bump and drop an entry once the
+# advisory leaves the graph. Confirm with network access: the local advisory
+# DB can be stale and report advisory-not-detected for a live advisory.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "2026-11-30: chrono unmaintained; used by gpui-pre and gpui-pre-scheduler" },
+    { id = "RUSTSEC-2026-0192", reason = "2026-11-30: ttf-parser unmaintained; used by gpui-pre and fontdb via cosmic-text" },
+    { id = "RUSTSEC-2026-0371", reason = "2026-11-30: zbus_names merged into zbus 6; zbus 5 comes from oo7 and ashpd under gpui-pre-linux" },
+    { id = "RUSTSEC-2026-0370", reason = "2026-11-30: zvariant merged into zbus 6; zbus 5 comes from oo7 and ashpd under gpui-pre-linux" },
+    { id = "RUSTSEC-2026-0372", reason = "2026-11-30: zvariant_derive merged into zbus 6; zbus 5 comes from oo7 and ashpd under gpui-pre-linux" },
+]
+
+# Derived from `cargo deny list` over the real lockfile. Copyleft licenses that
+# appear only as one arm of an OR expression (r-efi, self_cell) stay off the list.
+[licenses]
+version = 2
+confidence-threshold = 0.9
+include-dev = true
+include-build = true
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+
+# GPUI and Blitz carry duplicate versions. Warn so the provenance prints on
+# every run instead of a permanently red clippy::multiple_crate_versions.
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

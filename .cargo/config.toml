@@ -1,2 +1,9 @@
 [alias]
 l = "clippy --workspace --all-targets --all-features"
+
+# Dependency cooldown: a fresh resolve skips releases younger than seven days.
+# The task's `[resolver] minimum-publish-age` spelling is not a cargo 1.100.1
+# key (cargo warns "unused config key"). The stable key is
+# registry.global-min-publish-age.
+[registry]
+global-min-publish-age = "7 days"

@@ -125,3 +125,11 @@ upstream history. Treat it as third-party code:
    changes.
 5. Confirm `Cargo.lock` still contains one GPUI family (`gpui-pre`) and no
    git sources, then run the full build, clippy, and test suite.
+
+## Dependabot
+
+`.github/dependabot.yml` groups `gpui-pre` and every `gpui-pre-*` crate into one
+pull request, because the family pins itself exactly and has to move together.
+Dependabot never merges it. Treat that pull request as the start of the bump
+policy above: confirm the version matches the current `gpui-kit` pin and rerun
+the conformance suite before merging.
