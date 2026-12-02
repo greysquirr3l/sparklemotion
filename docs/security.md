@@ -322,7 +322,7 @@ at the first crossing, so `observed` is `max + 1` for counts, not the real total
 | `max_css_nesting_depth` (`CssNestingDepth`) | 32 | Nested `{` blocks. | same three places as selectors; the shim will check its own parse too | same |
 | `max_css_rules` (`CssRules`) | 50 000 | Rule blocks per sheet. | same | same |
 | `max_css_rewrites` (`CssRewrites`) | 100 000 | Rewrites the shim may apply. | **not enforced yet**: the CSS shim (T17) reads it | - |
-| `max_selector_work` (`SelectorWork`) | 2 400 000 000 | An estimate of cascade cost in nanoseconds on the development machine, not a count (see "Time"): sibling-combinator weight times the square of the widest sibling run, plus per-element charges for `+`/`~` selectors, for `:nth-*` selectors, and for every selector token. About 2.4 s. It admits 63 rules of `p.a:not(.zN) + p` over 9 500 siblings, 1 402 of `p.a:not(.zN):nth-child(2n+N)`, 504 rules holding a 100-item `:is(...)`, a single `.x ~ p` up to 3 162 siblings, and a 6 000-rule framework sheet over 2 000 elements. | on parse (source, linked and imported sheets), `add_stylesheet`, `set_text` and `append_text` under `<style>`, `append_element`, a loaded sheet, and at every `resolve` | `EngineError::LimitExceeded` (or `LoadError::LimitExceeded` for a sheet a loader returns after the parse) |
+| `max_selector_work` (`SelectorWork`) | 2 400 000 000 | An estimate of cascade cost in nanoseconds on the development machine, not a count (see "Time"): sibling-combinator weight times the square of the widest sibling run, plus per-element charges for `+`/`~` selectors, for `:nth-*` selectors, and for every selector token. About 2.4 s. It admits 63 rules of `p.a:not(.zN) + p` over 9 500 siblings, 1 402 of `p.a:not(.zN):nth-child(2n+N)`, 504 rules holding a 100-item `:is(...)`, a single `.x ~ p` up to 3 162 siblings, and a 6 000-rule framework sheet over 2 000 elements. It does not cover `:first-child`, `:last-child`, `:only-child`, `:has()` or `:not()` around them (see "Known gap, deferred to T27"). | on parse (source, linked and imported sheets), `add_stylesheet`, `set_text` and `append_text` under `<style>`, `append_element`, a loaded sheet, and at every `resolve` | `EngineError::LimitExceeded` (or `LoadError::LimitExceeded` for a sheet a loader returns after the parse) |
 
 A selector token is an identifier run, one of `. # : * [...]`, a combinator (`> + ~ |`), or
 whitespace between two operands (the descendant combinator). A comma outside parentheses
@@ -458,8 +458,9 @@ date by `append_element` and `add_stylesheet`; they never go down). The estimate
 `max_selector_work` (2 400 000 000). It is summed over `<style>` text, `srcdoc`,
 `add_stylesheet`, text set or appended under `<style>`, and every sheet the loader returns; the
 check runs after the parse, when a stylesheet, a sibling or an element is added, and at every
-`resolve`. Refusing is the scan's cost, not the cascade's (the 100 KB attack is refused at the
-parse, before Blitz sees the document). A loader sheet that arrives after the parse and would
+`resolve`. The check runs after Blitz has parsed the document, and `check_tree` counts the
+siblings, but it runs before the cascade. Refusing is the scan's cost, not the cascade's: the
+cascade is never reached and the 100 KB attack is refused in about 0.06 s. A loader sheet that arrives after the parse and would
 cross the limit is turned away alone (`LoadError::LimitExceeded`).
 
 Measured cost per shape, release build, macOS aarch64, S `<p class=a>x</p>` siblings under one
@@ -493,8 +494,8 @@ Per rule, the model is never below the measurement, and for the cheap shapes (pl
 framework sheets) it is several times above it, on purpose: a hostile sheet is made of the
 expensive shape, and a real one is made of the cheap ones. The `:nth-last-*` and `:nth-of-type`
 forms, `:nth-child(n of S)` and `:first-of-type`, `:last-of-type`, `:only-of-type`,
-`:first-child`, `:last-child` cost what a plain rule costs, except that an `nth` selector is
-charged as one anyway. The earlier table of `~` costs (4.1 s at 4 000 siblings for `.nm ~ p`,
+`:first-child`, `:last-child` are not measured to be cheap, and `:first-child`, `:last-child`,
+`:only-child` are not charged at all: see "Known gap, deferred to T27" below. The earlier table of `~` costs (4.1 s at 4 000 siblings for `.nm ~ p`,
 and so on) still holds and is what the 240 and 640 come from.
 
 What the default admits, each built and measured at the largest size the estimate lets through
@@ -508,14 +509,48 @@ What the default admits, each built and measured at the largest size the estimat
 | `p.a:not(.zN)` | 14 428 | 0.5 s | 0.16 s |
 | `.zN ~ p` at S = 2 000 | 2 | 1.4 s | 1.2 s |
 
-So the slowest admitted document measured about 2.6 s of wall time here. The evaluator's
-attacks are refused: the 25-byte `p:has(~ p ~ p)` at 9 500 siblings, 500 rules of the nth-child
-shape (and 100, and 20 000) over 9 500 siblings, and 8 000 `nth-child` rules (each asserted by
-the estimate, not by a clock, in `hardening_work_*`). The six pattern_lab pages have an estimate
+These are the shapes the estimate covers: `~`, `+`, `:nth-*` and `:is` (through the token
+count). The slowest of them admitted measured about 2.6 s of wall time here. **That is not the
+slowest admitted document.** The estimate does not cover the structural pseudo-classes
+(`:first-child`, `:last-child`, `:only-child`), `:has()` with any relative selector, or
+`:not()` around them; the next subsection gives documents that cost minutes. The
+estimate refuses the attacks it models: the 25-byte `p:has(~ p ~ p)` at 9 500 siblings, 500
+rules of the nth-child shape (and 100, and 20 000) over 9 500 siblings, and 8 000 `nth-child`
+rules (each asserted by the estimate, not by a clock, in `hardening_work_*`). The six pattern_lab pages have an estimate
 of 0 to a few million; the legitimate heavy pages in the tests are admitted: 2 000 list items with
 `li + li`, `:nth-child`, `:has(> a)`, `h1 ~ p`; 300 siblings with 40 `~` rules; 118 cells with 14
 `:has(~ ...)` rules; a 6 000-rule framework sheet over 2 000 elements (estimate about 0.6e9);
 and a 5 000-paragraph article with 300 rules, ten of them `+` (about 0.2e9).
+
+##### Known gap, deferred to T27
+
+A hostile stylesheet of about 100 KB can occupy the calling thread for minutes even with the
+default limits. The estimate charges nothing for these shapes, so `Limits::max_selector_work`
+admits them. Measured in a release build with the default `Limits`, over a `<div>` holding
+9 500 `<p class=a>` siblings unless noted:
+
+| Rule shape | Admitted rules | Measured |
+| --- | --- | --- |
+| `p.a:last-child:not(.zN)` (also `:first-child`, `:only-child`, `:not(:first-child)`) | 10 930 | about 14 ms per rule: 800 rules 11.1 s, 1 500 rules 22 s, about 150 s for the admitted count |
+| the same at 4 000 siblings | about 29 s of admitted rules | 800 rules 2.1 s |
+| the same, 20 parents of 950 children | 5 465 | 19.8 s |
+| the same, 100 parents of 190 children | 5 465 | 6.3 s |
+| `p:has(> p.zN)` | 14 242 | over 400 s of CPU; superlinear in the rule count (400 rules 0.34 s, 3 000 rules 3.4 s) |
+| `p:has(p p.zN)` | 12 368 | 4 000 rules 5.5 s, over 40 s for the admitted count |
+| `p:not(:has(.zN))` | 14 242 | over 40 s |
+
+The structural pseudo-class cost is about quadratic in the number of siblings. How the sheet
+arrives does not matter: `@media`, `@layer`, nested CSS, a `<link>` through a loader,
+`set_text`, `append_text` and `add_stylesheet` all took 20 to 23 s for 1 500 rules. The model
+does refuse the earlier 43 s attack (`p.a:not(.zN):nth-child(2n+N) + p`) in about 0.06 s and
+admits the legitimate pages tested (a 6 000-rule framework sheet over 2 000 elements, `li + li`
+over 5 000 items), so the gap is in what the model leaves out, not in the constants it has.
+
+Until T27 decides, the only defence is the one below: a worker thread, and a process the host
+can kill for hostile input. T27 weighs two answers. An allow-list (default-deny) charge, where
+every selector is charged as costly unless it is one of a short list of known-cheap forms. Or
+process isolation, with a documented contract and a small helper that loads an untrusted
+document in a separate process or worker under a timeout.
 
 **This is an estimate and not a proof.** It was fitted to the shapes above on one machine and
 bounds those. A selector shape nobody has measured may be missing, the same document costs more
@@ -595,7 +630,8 @@ limit (`append_element` x 5 000 followed by `resolve` used to abort an 8 MiB sta
 - **Rules times elements is modelled, not proved.** The estimate charges every selector token,
   every `:nth-*` selector and every sibling combinator against the element count (see "The
   selector-work estimate"), so 8 000 `nth-child` rules over 9 500 siblings (9 to 11 s) and
-  thousands of `+` rules are refused. What it cannot see is a shape that was not measured, a
+  thousands of `+` rules are refused. What it cannot see is the structural pseudo-classes and
+  `:has()` (the known gap above), a shape that was not measured, a
   rule count the plain term under-charges for a machine slower than this one, and the cost of
   features other than selectors (custom property chains, large `calc()` trees, many animations,
   `@container` and `@layer` fan-out). T27 should sweep those.
@@ -629,8 +665,9 @@ limit (`append_element` x 5 000 followed by `resolve` used to abort an 8 MiB sta
   as before.
 - **The `cargo test` filter.** The tests are selected by name (`hardening`). The memory test is
   its own test binary because it swaps the global allocator. No assertion in the suite is on
-  elapsed time, except hang guards of 60 s or more (`hostile.rs`, `svg.rs`, `layout.rs`) and the
-  ratio test in `incremental.rs`, which compares the best of several runs of each side.
+  elapsed time, except hang guards of 60 s or more (`hostile.rs`, `svg.rs`, `layout.rs`, and the
+  two FIFO guards in `loader/tests.rs`) and the ratio test in `incremental.rs`, which requires
+  the median of 7 incremental resolves to be 10 times below the median of 7 full builds.
 - **Dev tools.** `crates/ohmy/examples/probe_hostile.rs` (one-line documents that used to crash
   the process) and `probe_sweep.rs` (CSS and table values that reached an abort) are probes for
   a person to run, not tests: `cargo run -p ohmy --example probe_hostile --features document`.
@@ -651,7 +688,9 @@ limit (`append_element` x 5 000 followed by `resolve` used to abort an 8 MiB sta
   `SECURITY.md`. What it has to decide or check:
   - **A CPU-time policy.** `max_selector_work` is an estimate for the shapes that were measured.
     Whether a work budget, a watchdog or "worker thread and killable process" is the answer
-    for the rest (unmeasured selector shapes, `calc()` and custom-property trees) is T27's.
+    for the rest is T27's. Start with the known gap: allow-list (default-deny) charging or
+    process isolation (see "Known gap, deferred to T27"). Also unmeasured selector shapes, `calc()`
+    and custom-property trees.
   - **Stack and `panic = "abort"` guidance for hosts.** A stack overflow aborts, and a host with
     `panic = "abort"` gets no containment. When Blitz panics inside a destructor while an earlier
     panic unwinds, the second panic aborts the process even without `panic = "abort"`

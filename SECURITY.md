@@ -75,21 +75,31 @@ planned ones apart.
 
 ### Planned (T07, not yet implemented)
 
-What T07 did not finish. T27 closes this section.
+What T07 did not finish, and the gaps it leaves open. T27 closes this section.
 
 - Two CSS shim limits, `max_css_input_bytes` and `max_css_rewrites`, are defined in
   `Limits` but nothing reads them until the CSS shim (T17) lands.
-- CPU-time policy. `max_selector_work` refuses the shapes that were measured to cost
-  minutes (a 25-byte `p:has(~ p ~ p)` over 9 500 siblings cost 47 s; 2 000 rules of
-  `p.a:not(.zN):nth-child(2n+N) + p` cost 43 s), and the largest documents it admits resolved
-  in about 2.6 s of wall time on the development machine. It is an estimate fitted to measured
-  shapes, not a proof, and it does not model custom property chains, `calc()` trees or
-  animation counts. There is no timeout and no work budget, because Blitz's cascade cannot be
-  interrupted. Hosts must load untrusted documents on a worker thread with at least a 1 MiB
-  stack (8 MiB for debug builds) and, for fully hostile input, in a separate process they can
-  kill. T27 decides whether that is enough. `<iframe srcdoc>` sub-documents are never populated
-  in blitz-dom 0.3.0-beta.4, so their cascade costs nothing; T27 re-checks this on a Blitz
-  upgrade.
+- CPU-time policy, and a known gap deferred to T27. `max_selector_work` is an estimate that
+  covers `~`, `+`, `:nth-*` and `:is` (through the token count). It refuses the shapes that
+  were measured to cost minutes (a 25-byte `p:has(~ p ~ p)` over 9 500 siblings cost 47 s; 2 000
+  rules of `p.a:not(.zN):nth-child(2n+N) + p` cost 43 s). It does not cover the structural
+  pseudo-classes (`:first-child`, `:last-child`, `:only-child`), `:has()` with any relative
+  selector, or `:not()` around them. A stylesheet of about 100 KB of those rules can keep the
+  calling thread busy for minutes with the default limits: `p.a:last-child:not(.zN)` costs
+  about 14 ms per rule over 9 500 siblings, and the 10 930 rules the estimate admits take about
+  150 s; `p:has(> p.zN)` with the 14 242 admitted rules takes over 400 s; `p:has(p p.zN)` over
+  40 s; `p:not(:has(.zN))` over 40 s. There is no timeout and no work budget, because Blitz's
+  cascade cannot be interrupted. Hosts must run untrusted documents on a worker thread with a
+  large stack (at least 1 MiB in a release build, 8 MiB in a debug build) and, ideally, in a
+  separate process they can kill. T27 decides between default-deny selector charging and
+  process isolation. The estimate also does not model custom property chains, `calc()` trees or
+  animation counts. `<iframe srcdoc>` sub-documents are never populated in blitz-dom
+  0.3.0-beta.4, so their cascade costs nothing; T27 re-checks this on a Blitz upgrade.
+- Two scan/parser disagreements found by the property tests are not fixed. A foreign
+  element's end tag can close an HTML element opened before the foreign root, which the scan
+  does not track; and a `<select><option><!-- <!--><div><?<div><svg><style></div><![CDATA[<textarea>`
+  shape followed by a `<link>` confuses it too. Each causes only a contained `EnginePanic`, not
+  an abort. The exact inputs are in `docs/security.md`.
 - Containment soundness. Panics in Blitz, Stylo, Taffy and Parley are caught with
   `catch_unwind` and reported as `EnginePanic`, and the document is then poisoned. Not
   settled: a stack overflow aborts the process and has no defence beyond the depth limit and
