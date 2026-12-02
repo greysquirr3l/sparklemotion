@@ -45,6 +45,7 @@ mod color;
 mod diagnostics;
 mod effects;
 mod element;
+mod font_meta;
 mod geometry;
 mod gradient;
 mod replaced;

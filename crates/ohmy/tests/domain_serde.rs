@@ -96,6 +96,8 @@ fn sample_list() -> Result<DisplayList, Box<dyn std::error::Error>> {
         DisplayItem::GlyphRun(GlyphRunItem {
             node: NodeId(4),
             font: ResourceId(0),
+            synthesis: ohmy::domain::font::FontSynthesis::NONE,
+            variations: std::sync::Arc::from([]),
             size: Px(16.0),
             origin: Point::default(),
             glyphs: vec![PositionedGlyph {
@@ -184,5 +186,48 @@ fn inconsistent_resource_counter_is_rejected_on_deserialize() -> TestResult {
         value["next"] = next.into();
         assert!(serde_json::from_value::<ResourceTable>(value.clone()).is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn font_metadata_and_run_synthesis_round_trip() -> TestResult {
+    use ohmy::domain::font::{FontMetadata, FontStyle, FontSynthesis, FontTag, FontVariation};
+    let font = FontData::with_metadata(
+        Arc::from(vec![1_u8, 2, 3]),
+        1,
+        FontMetadata {
+            family_name: Some("Test Sans".to_owned()),
+            weight: 650,
+            style: FontStyle::Oblique { degrees: 12.5 },
+            is_color: true,
+            variations: vec![FontVariation {
+                tag: FontTag::WEIGHT,
+                value: 400.0,
+            }],
+        },
+    )?;
+    let json = serde_json::to_string(&font)?;
+    assert_eq!(serde_json::from_str::<FontData>(&json)?, font);
+    assert_eq!(font.family_name.as_deref(), Some("Test Sans"));
+    let run = GlyphRunItem {
+        node: NodeId(1),
+        font: ResourceId(0),
+        synthesis: FontSynthesis {
+            embolden: true,
+            skew_degrees: Some(14.0),
+        },
+        variations: Arc::from([FontVariation {
+            tag: FontTag::OPTICAL_SIZE,
+            value: 18.0,
+        }]),
+        size: Px(12.0),
+        origin: Point::default(),
+        glyphs: Vec::new(),
+        color: Rgba::BLACK,
+        decorations: Vec::new(),
+        shadows: Arc::from([]),
+    };
+    let json = serde_json::to_string(&run)?;
+    assert_eq!(serde_json::from_str::<GlyphRunItem>(&json)?, run);
     Ok(())
 }

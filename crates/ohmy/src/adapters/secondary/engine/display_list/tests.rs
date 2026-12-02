@@ -4,6 +4,7 @@
     reason = "inline CSS such as `a{height:1px}` looks like a format argument"
 )]
 
+mod fonts;
 #[cfg(feature = "serde")]
 mod golden;
 mod images;
@@ -14,3 +15,4 @@ mod png;
 mod props;
 mod smoke;
 mod support;
+mod test_font;

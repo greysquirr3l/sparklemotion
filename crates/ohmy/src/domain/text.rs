@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use super::color::Rgba;
+use super::font::{FontSynthesis, FontVariation};
 use super::geometry::{Point, Px};
 use super::ids::{GlyphId, NodeId, ResourceId};
 use super::shadow::TextShadow;
@@ -75,6 +76,12 @@ pub struct GlyphRunItem {
     pub node: NodeId,
     /// The font, held in the resource table.
     pub font: ResourceId,
+    /// Synthetic bold or skew the backend should apply on top of the face.
+    pub synthesis: FontSynthesis,
+    /// The variable-font axis values this run was shaped with, in the axis's user units. Empty
+    /// for a static font or a run at the default instance. A backend that cannot set axes can use
+    /// the `wght` entry as the weight to ask for.
+    pub variations: Arc<[FontVariation]>,
     /// Font size.
     pub size: Px,
     /// Baseline origin of the run.

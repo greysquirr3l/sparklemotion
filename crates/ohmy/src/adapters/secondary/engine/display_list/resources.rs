@@ -17,6 +17,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+use super::font_meta::{self, FontFacts};
 use crate::domain::ids::ResourceId;
 use crate::domain::resources::{FontData, ImageData, Resource, ResourceTable};
 
@@ -41,6 +42,8 @@ pub(super) enum Refused {
 struct Cached {
     hash: u64,
     bytes: Arc<[u8]>,
+    /// What the file says about itself; read for fonts only.
+    facts: Option<Arc<FontFacts>>,
 }
 
 /// Copies of the engine's font and image blobs, kept between builds of one document.
@@ -63,6 +66,7 @@ impl BlobCache {
             .or_insert_with(|| Cached {
                 hash: content_hash(key.0, dims.0, dims.1, bytes),
                 bytes: Arc::from(bytes),
+                facts: (key.0 == Kind::Font).then(|| Arc::new(font_meta::read(bytes, key.2))),
             })
             .clone()
     }
@@ -77,6 +81,8 @@ pub(super) struct Resources<'c> {
     by_hash: HashMap<u64, Vec<ResourceId>>,
     /// Blob identity to the id its content got.
     by_blob: HashMap<(Kind, u64, u32), ResourceId>,
+    /// The facts of each font in the table, for turning a run's coordinates into axis values.
+    facts: HashMap<ResourceId, Arc<FontFacts>>,
     image_bytes: usize,
     image_budget: usize,
 }
@@ -90,6 +96,7 @@ impl<'c> Resources<'c> {
             cache,
             by_hash: HashMap::new(),
             by_blob: HashMap::new(),
+            facts: HashMap::new(),
             image_bytes: 0,
             image_budget,
         }
@@ -120,12 +127,21 @@ impl<'c> Resources<'c> {
         let id = if let Some(id) = self.find(cached.hash, same) {
             id
         } else {
-            let font = FontData::new(Arc::clone(&cached.bytes), face_index)
+            let metadata = cached.facts.as_ref().map_or_default(|f| f.metadata.clone());
+            let font = FontData::with_metadata(Arc::clone(&cached.bytes), face_index, metadata)
                 .map_err(|_| Refused::Invalid)?;
             self.add(cached.hash, Resource::Font(font))
         };
+        if let Some(facts) = cached.facts {
+            self.facts.entry(id).or_insert(facts);
+        }
         self.by_blob.insert(key, id);
         Ok(id)
+    }
+
+    /// What the font file says about itself, for a font this table holds.
+    pub(super) fn font_facts(&self, id: ResourceId) -> Option<&Arc<FontFacts>> {
+        self.facts.get(&id)
     }
 
     /// A decoded RGBA8 image.

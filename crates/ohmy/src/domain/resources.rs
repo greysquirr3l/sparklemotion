@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use super::font::{FontMetadata, FontStyle, FontVariation};
 use super::ids::ResourceId;
 
 /// Failure to build a resource from untrusted bytes.
@@ -24,12 +25,22 @@ pub enum ResourceError {
 }
 
 /// A font file (TrueType, OpenType, or a collection).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(try_from = "RawFont", into = "RawFont"))]
 pub struct FontData {
     /// Index of the face inside a collection, zero for a single font.
     pub face_index: u32,
+    /// The family name the file declares, the name a backend registers the face under.
+    pub family_name: Option<String>,
+    /// The face's own weight, 1 to 1000 (see [`FontMetadata::weight`]).
+    pub weight: u16,
+    /// The face's own style.
+    pub style: FontStyle,
+    /// True when the face has colour glyphs, which must not be tinted with the text colour.
+    pub is_color: bool,
+    /// The default instance of a variable font, one entry per axis; empty for a static font.
+    pub variations: Vec<FontVariation>,
     bytes: Arc<[u8]>,
 }
 
@@ -40,10 +51,31 @@ impl FontData {
     ///
     /// Returns [`ResourceError::Empty`] for an empty buffer.
     pub fn new(bytes: Arc<[u8]>, face_index: u32) -> Result<Self, ResourceError> {
+        Self::with_metadata(bytes, face_index, FontMetadata::default())
+    }
+
+    /// Wraps font file bytes together with what is known about the face.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ResourceError::Empty`] for an empty buffer.
+    pub fn with_metadata(
+        bytes: Arc<[u8]>,
+        face_index: u32,
+        metadata: FontMetadata,
+    ) -> Result<Self, ResourceError> {
         if bytes.is_empty() {
             Err(ResourceError::Empty)
         } else {
-            Ok(Self { face_index, bytes })
+            Ok(Self {
+                face_index,
+                family_name: metadata.family_name,
+                weight: metadata.weight,
+                style: metadata.style,
+                is_color: metadata.is_color,
+                variations: metadata.variations,
+                bytes,
+            })
         }
     }
 
@@ -59,6 +91,8 @@ impl FontData {
 #[derive(serde::Serialize, serde::Deserialize)]
 struct RawFont {
     face_index: u32,
+    #[serde(flatten)]
+    metadata: FontMetadata,
     bytes: Arc<[u8]>,
 }
 
@@ -66,7 +100,7 @@ struct RawFont {
 impl TryFrom<RawFont> for FontData {
     type Error = ResourceError;
     fn try_from(raw: RawFont) -> Result<Self, Self::Error> {
-        Self::new(raw.bytes, raw.face_index)
+        Self::with_metadata(raw.bytes, raw.face_index, raw.metadata)
     }
 }
 
@@ -75,6 +109,13 @@ impl From<FontData> for RawFont {
     fn from(font: FontData) -> Self {
         Self {
             face_index: font.face_index,
+            metadata: FontMetadata {
+                family_name: font.family_name,
+                weight: font.weight,
+                style: font.style,
+                is_color: font.is_color,
+                variations: font.variations,
+            },
             bytes: font.bytes,
         }
     }
@@ -205,7 +246,7 @@ impl From<ImageData> for RawImage {
 }
 
 /// A resource a display item refers to by id.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Resource {
     /// A font file.
@@ -216,7 +257,7 @@ pub enum Resource {
 
 /// All resources of a display list. Ids are assigned in insertion order, so a build that
 /// inserts in the same order yields the same ids.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(try_from = "RawTable", into = "RawTable"))]
 pub struct ResourceTable {

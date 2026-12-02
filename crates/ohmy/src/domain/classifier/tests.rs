@@ -145,6 +145,8 @@ fn glyphs(shadows: Vec<TextShadow>) -> DisplayItem {
     DisplayItem::GlyphRun(GlyphRunItem {
         node: N,
         font: ResourceId(0),
+        synthesis: crate::domain::font::FontSynthesis::NONE,
+        variations: std::sync::Arc::from([]),
         size: Px(16.0),
         origin: Point::default(),
         glyphs: vec![PositionedGlyph {

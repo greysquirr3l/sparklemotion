@@ -194,6 +194,8 @@ mod tests {
         DisplayItem::GlyphRun(GlyphRunItem {
             node: NodeId(1),
             font: ResourceId(font),
+            synthesis: crate::domain::font::FontSynthesis::NONE,
+            variations: std::sync::Arc::from([]),
             size: Px(12.0),
             origin: Point::default(),
             glyphs: Vec::new(),

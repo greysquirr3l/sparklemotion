@@ -22,8 +22,9 @@ use style::values::generics::text::GenericTextDecorationLength;
 
 use crate::adapters::secondary::engine::query::domain_id;
 use crate::domain::fill::{Fill, FillItem};
+use crate::domain::font::{FontSynthesis, FontVariation};
 use crate::domain::geometry::{Point, Px, Rect, RoundedRect, Size};
-use crate::domain::ids::{GlyphId, NodeId as DomainNode};
+use crate::domain::ids::{GlyphId, NodeId as DomainNode, ResourceId};
 use crate::domain::item::DisplayItem;
 use crate::domain::shadow::TextShadow;
 use crate::domain::text::{
@@ -36,6 +37,46 @@ use super::diagnostics::{DiagnosticKind, Diagnostics};
 use super::geometry::finite;
 use super::{Ctx, color};
 use crate::domain::color::Rgba;
+
+fn empty_variations() -> Arc<[FontVariation]> {
+    Arc::from([])
+}
+
+/// The axis values of runs, shared between runs of one font at the same coordinates.
+#[derive(Default)]
+struct VariationCache(HashMap<(ResourceId, Vec<i16>), Arc<[FontVariation]>>);
+
+impl VariationCache {
+    fn list(
+        &mut self,
+        ctx: &mut Ctx<'_>,
+        resource: ResourceId,
+        node: DomainNode,
+        coords: Vec<i16>,
+    ) -> Arc<[FontVariation]> {
+        if coords.iter().all(|c| *c == 0) {
+            return empty_variations();
+        }
+        let key = (resource, coords);
+        if let Some(shared) = self.0.get(&key) {
+            return Arc::clone(shared);
+        }
+        let listed = ctx
+            .resources
+            .font_facts(resource)
+            .and_then(|f| f.variations(&key.1));
+        let list: Arc<[FontVariation]> = if let Some(v) = listed {
+            v.into()
+        } else {
+            // The font has axes the file does not describe, so the values cannot be named. The
+            // run keeps its glyphs and loses the axes.
+            ctx.diag.note(DiagnosticKind::FontSynthesisDropped, node);
+            empty_variations()
+        };
+        self.0.insert(key, Arc::clone(&list));
+        list
+    }
+}
 
 /// What a run's element contributes: colour, shadows, and the decorations covering it.
 struct RunStyle {
@@ -161,6 +202,7 @@ pub(super) fn emit_layout(
     }
     let doc = ctx.doc;
     let mut styles: HashMap<NodeId, Option<RunStyle>> = HashMap::new();
+    let mut shapes = VariationCache::default();
     for line in layout.lines() {
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(run_box) = item else {
@@ -215,24 +257,17 @@ pub(super) fn emit_layout(
                 ctx.diag.note(DiagnosticKind::ResourceBudget, node);
                 continue;
             };
-            if !run.normalized_coords().is_empty() || run.synthesis().skew().is_some() {
-                ctx.diag.note(DiagnosticKind::FontSynthesisDropped, node);
-            }
-            let size = finite(run.font_size() / scale);
-            // Stop collecting one glyph past the room left, so a run cannot allocate more than
-            // the payload cap before the build is refused.
-            let glyphs: Vec<PositionedGlyph> = run_box
-                .positioned_glyphs()
-                .take(ctx.room().saturating_add(1))
-                .map(|g| PositionedGlyph {
-                    id: GlyphId(g.id),
-                    x: to_px(g.x - offset),
-                    y: to_px(g.y - baseline),
-                })
+            let synthesis = run.synthesis();
+            let coords: Vec<i16> = run
+                .normalized_coords()
+                .iter()
+                .map(|c| c.to_bits())
                 .collect();
-            if !ctx.charge(glyphs.len()) {
+            let variations = shapes.list(ctx, resource, node, coords);
+            let size = finite(run.font_size() / scale);
+            let Some(glyphs) = collect_glyphs(ctx, &run_box, scale) else {
                 return;
-            }
+            };
             let length = finite(advance / scale);
             let decorations = decorations_for(
                 style,
@@ -249,6 +284,11 @@ pub(super) fn emit_layout(
             ctx.emit(DisplayItem::GlyphRun(GlyphRunItem {
                 node,
                 font: resource,
+                synthesis: FontSynthesis {
+                    embolden: synthesis.embolden(),
+                    skew_degrees: synthesis.skew().map(finite),
+                },
+                variations,
                 size: Px(size),
                 origin: origin_here,
                 glyphs,
@@ -258,6 +298,28 @@ pub(super) fn emit_layout(
             }));
         }
     }
+}
+
+/// The glyphs of a run, charged to the payload before they are kept. `None` when the build is
+/// refused.
+fn collect_glyphs(
+    ctx: &mut Ctx<'_>,
+    run_box: &parley::layout::GlyphRun<'_, TextBrush>,
+    scale: f32,
+) -> Option<Vec<PositionedGlyph>> {
+    let (offset, baseline) = (run_box.offset(), run_box.baseline());
+    // Stop collecting one glyph past the room left, so a run cannot allocate more than the
+    // payload cap before the build is refused.
+    let glyphs: Vec<PositionedGlyph> = run_box
+        .positioned_glyphs()
+        .take(ctx.room().saturating_add(1))
+        .map(|g| PositionedGlyph {
+            id: GlyphId(g.id),
+            x: Px(finite((g.x - offset) / scale)),
+            y: Px(finite((g.y - baseline) / scale)),
+        })
+        .collect();
+    ctx.charge(glyphs.len()).then_some(glyphs)
 }
 
 /// The font metrics decorations are placed with, in device pixels.
