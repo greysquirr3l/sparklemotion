@@ -39,8 +39,10 @@ pub enum DiagnosticKind {
     /// layers beyond the first 64 (the lowest layers are dropped), or a gradient with more than
     /// 256 stops (the gradient layer is not painted).
     ListTruncated,
-    /// `background-clip: text`, which needs the glyph outlines as a clip. The layer is not painted
-    /// at all, so the text stays visible instead of sitting under a solid block.
+    /// `background-clip: text`, which needs the glyph outlines as a clip and which the style
+    /// engine drops at parse time. The element's background (colour and layers) is not painted at
+    /// all, so the text stays visible instead of sitting under a solid block. Found in the
+    /// document's `<style>` text and `style` attributes only, not in linked stylesheets.
     BackgroundClipTextUnsupported,
     /// `mask-image` or `mask` with more than one layer: only the first layer is applied.
     MaskLayersDropped,

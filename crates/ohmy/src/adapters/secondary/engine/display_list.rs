@@ -41,6 +41,7 @@
 mod background;
 mod border;
 mod clip_path;
+mod clip_text;
 mod color;
 mod diagnostics;
 mod effects;
@@ -55,6 +56,8 @@ mod walk;
 
 #[cfg(test)]
 mod tests;
+
+use std::collections::HashSet;
 
 use blitz_dom::BaseDocument;
 
@@ -100,6 +103,8 @@ pub(super) struct Ctx<'a> {
     scale: f32,
     /// The element whose background colour went to the canvas instead of its own box.
     canvas_source: Option<blitz_dom::NodeId>,
+    /// Elements whose CSS says `background-clip: text`, which the style engine drops.
+    clip_text: HashSet<blitz_dom::NodeId>,
 }
 
 impl Ctx<'_> {
@@ -194,6 +199,7 @@ impl EngineDocument {
                 diag: Diagnostics::default(),
                 scale: doc.viewport().scale(),
                 canvas_source: None,
+                clip_text: clip_text::elements(doc),
             };
             walk::run(&mut ctx);
             (ctx.items, ctx.refusal, ctx.resources.into_table(), ctx.diag)

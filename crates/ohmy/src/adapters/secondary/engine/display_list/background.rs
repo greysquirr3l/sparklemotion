@@ -235,6 +235,13 @@ pub(super) fn paint(
     geom: &BoxGeom,
     id: NodeId,
 ) {
+    if ctx.clip_text.contains(&node.id) {
+        // The style engine dropped `background-clip: text`, so the layers would paint as a
+        // block over the text they are meant to be cut to. Nothing is painted instead.
+        ctx.diag
+            .note(DiagnosticKind::BackgroundClipTextUnsupported, id);
+        return;
+    }
     let bg = style.get_background();
     let listed = bg.background_image.0.len();
     if listed > MAX_LIST {

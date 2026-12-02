@@ -63,6 +63,17 @@ const fn blend_of(b: StyloBlend) -> BlendMode {
     }
 }
 
+/// How many `mask-image` layers the element lists that are not `none`.
+fn mask_layers(style: &ComputedValues) -> usize {
+    style
+        .get_svg()
+        .mask_image
+        .0
+        .iter()
+        .filter(|i| !matches!(i, GenericImage::None))
+        .count()
+}
+
 /// True when the element has a `mask-image` layer.
 fn has_mask(style: &ComputedValues) -> bool {
     style
@@ -186,6 +197,9 @@ pub(super) fn stacking_context(
         .filter_map(filter_of)
         .collect();
     let reach = filter_reach(&filters).max(filter_reach(&backdrop));
+    if mask_layers(style) > 1 {
+        ctx.diag.note(DiagnosticKind::MaskLayersDropped, id);
+    }
     let isolate = style.get_box().isolation == StyloIsolation::Isolate;
     Some(PushStackingContextItem {
         node: id,
