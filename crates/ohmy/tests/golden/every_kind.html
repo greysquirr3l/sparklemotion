@@ -1,0 +1,38 @@
+<!doctype html>
+<html><head><style>
+html,body{margin:0;background:#fafafa}
+div{margin:4px}
+#solid{width:60px;height:40px;background:#336699}
+#linear{width:80px;height:40px;background:linear-gradient(135deg,red,lime 40%,blue)}
+#radial{width:80px;height:40px;background:radial-gradient(circle at 30% 50%,#fff,#000)}
+#conic{width:60px;height:60px;background:conic-gradient(from 45deg,red,yellow,lime,red)}
+#repeat{width:80px;height:20px;background:repeating-linear-gradient(90deg,#222 0 5px,#ddd 5px 10px)}
+#tiled{width:50px;height:20px;background:url(blue.png) 0 0/10px 10px repeat-x,#eee}
+#border{width:50px;height:30px;border:3px dashed oklch(0.7 0.15 150);border-color:red green blue black;border-radius:8px}
+#shadow{width:40px;height:30px;background:#fff;box-shadow:2px 2px 6px rgba(0,0,0,.4),inset 0 0 4px red}
+#clip{overflow:hidden;width:30px;height:30px;border-radius:6px}
+#clip div{width:60px;height:60px;background:orange;margin:0}
+#scroll{overflow:auto;width:40px;height:40px}
+#scroll div{width:40px;height:120px;background:linear-gradient(red,blue);margin:0}
+#fx{width:30px;height:30px;background:#c33;opacity:.5;transform:rotate(10deg);filter:blur(1px);mix-blend-mode:multiply}
+#path{width:40px;height:40px;background:#3c3;clip-path:circle(40%)}
+#text{font-size:18px;color:#222;text-shadow:1px 1px 2px #888;text-decoration:underline}
+#z1{position:absolute;left:300px;top:10px;width:30px;height:30px;background:#f80;z-index:2}
+#z0{position:absolute;left:310px;top:20px;width:30px;height:30px;background:#08f;z-index:1}
+</style></head><body>
+<div id="solid"></div>
+<div id="linear"></div>
+<div id="radial"></div>
+<div id="conic"></div>
+<div id="repeat"></div>
+<div id="tiled"></div>
+<div id="border"></div>
+<div id="shadow"></div>
+<div id="clip"><div></div></div>
+<div id="scroll"><div></div></div>
+<div id="fx"></div>
+<div id="path"></div>
+<p id="text">Hello display list</p>
+<img id="img" src="red.png" width="40" height="20" style="object-fit:cover;border-radius:4px">
+<div id="z1"></div><div id="z0"></div>
+</body></html>

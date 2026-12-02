@@ -1,0 +1,13 @@
+<!doctype html>
+<html><head><style>
+html,body{margin:0}
+.field{position:relative;background:#e2e2e9;border-radius:4px 4px 0 0;box-shadow:inset 0 -1px 0 #44474e;width:280px}
+.field input{width:100%;box-sizing:border-box;border:none;outline:none;background:transparent;padding:24px 16px 8px;font-size:16px}
+.field label{position:absolute;left:16px;top:18px;color:#44474e;font-size:16px;pointer-events:none;transition:translate .2s,font-size .2s,color .2s}
+.field:focus-within label,.field:has(input:not(:placeholder-shown)) label{translate:0 -10px;font-size:12px}
+.field:focus-within label{color:#415f91}
+.field::after{content:"";position:absolute;inset:auto 0 0;height:2px;background:#415f91;scale:0 1;transform-origin:center;transition:scale .25s}
+.field:focus-within::after{scale:1}
+</style></head><body>
+<div class="field"><label for="username">Username</label><input id="username" type="text" placeholder=" "></div>
+</body></html>

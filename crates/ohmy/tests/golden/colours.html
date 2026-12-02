@@ -1,0 +1,19 @@
+<!doctype html>
+<html><head><style>
+html,body{margin:0}
+div{width:20px;height:10px}
+#oklch{background:oklch(0.628 0.2577 29.23)}
+#oklab{background:oklab(0.452 -0.032 -0.312)}
+#wide{background:oklch(0.7 0.4 150)}
+#p3{background:color(display-p3 1 0 0)}
+#mix{background:color-mix(in oklch, red 40%, blue)}
+#alpha{background:rgb(10 20 30 / 0.5)}
+#hsl{background:hsl(210 50% 40%)}
+#current{color:#8040c0;border:2px solid currentColor;box-sizing:border-box}
+#sys{background:Canvas;color:CanvasText}
+#grad{background:linear-gradient(in oklch, oklch(0.7 0.2 20), oklch(0.7 0.2 250))}
+</style></head><body>
+<div id="oklch"></div><div id="oklab"></div><div id="wide"></div><div id="p3"></div>
+<div id="mix"></div><div id="alpha"></div><div id="hsl"></div><div id="current"></div>
+<div id="sys"></div><div id="grad"></div>
+</body></html>

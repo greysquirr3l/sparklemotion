@@ -1,0 +1,17 @@
+<!doctype html>
+<html><head><style>
+html,body{margin:0;padding:8px}
+.split{display:inline-flex;gap:2px}
+.split button{border:none;background:#415f91;color:#fff;font-size:14px;font-weight:500;height:40px;padding:0 20px;cursor:pointer}
+.split button:first-child{border-radius:20px 4px 4px 20px}
+.split .chev{padding:0 14px;border-radius:4px 20px 20px 4px}
+.split button:hover{background:color-mix(in srgb,#415f91,white 8%)}
+.menu{margin:4px 0 0;border-radius:4px 4px 20px 20px;border:none;padding:6px;background:#f0f2f8;box-shadow:0 4px 12px rgb(0 0 0 / .14)}
+.btn{--btn-bg:#415f91;--btn-fg:#fff;display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 24px;border-radius:999px;border:none;font-size:14px;background:var(--btn-bg);color:var(--btn-fg)}
+.btn--tonal{--btn-bg:#d6e3ff;--btn-fg:#132c52}
+.btn--outlined{--btn-bg:transparent;--btn-fg:#415f91;box-shadow:inset 0 0 0 1px #74777f}
+</style></head><body>
+<div class="split"><button type="button">Save</button><button type="button" popovertarget="m" class="chev">v</button></div>
+<div id="m" popover class="menu"><button type="button">Save as draft</button></div>
+<p><button class="btn">Filled</button> <button class="btn btn--tonal">Tonal</button> <button class="btn btn--outlined">Outlined</button></p>
+</body></html>

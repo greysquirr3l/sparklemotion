@@ -1,0 +1,17 @@
+<!doctype html>
+<html><head><style>
+html,body{margin:0}
+.scroller{height:300px;overflow-y:auto;scroll-timeline-name:--page;background:#ffffff}
+.appbar{position:sticky;top:0;z-index:10;box-sizing:border-box;height:152px;display:grid;align-content:end;padding:16px;font-size:32px;background:#ffffff;animation:collapse linear both;animation-timeline:--page;animation-range:0 100px}
+.appbar h1{margin:0;font-size:inherit;font-weight:500;line-height:1.2}
+.content{padding:16px}
+@keyframes collapse{to{height:64px;font-size:22px;background:#e9eef6}}
+</style></head><body>
+<div class="scroller">
+  <header class="appbar"><h1>Messages</h1></header>
+  <main class="content">
+    <p>Scroll down to watch the app bar smoothly collapse. Scroll down to watch the app bar smoothly collapse.</p>
+    <p style="height:400px">Long scrollable content</p>
+  </main>
+</div>
+</body></html>
