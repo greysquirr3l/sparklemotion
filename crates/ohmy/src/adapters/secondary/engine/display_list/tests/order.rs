@@ -1,0 +1,194 @@
+//! Painting order and stacking contexts (CSS 2.1 Appendix E).
+
+use super::support::built;
+
+const RESET: &str = "html,body{margin:0}div{height:10px;width:10px}";
+
+fn css(extra: &str) -> String {
+    format!("{RESET}{extra}")
+}
+
+#[test]
+fn appendix_e_order_within_one_context() {
+    let page = built(
+        "<body><div id=root>\
+           <div id=pos1></div><div id=auto></div><div id=pos0></div>\
+           <div id=float></div><div id=flow></div><div id=neg></div></div></body>",
+        &css(
+            "#root{position:relative;z-index:0;background:#000;height:100px}\
+              div div{background:red}\
+              #neg{position:absolute;z-index:-1}\
+              #flow{}\
+              #float{float:left}\
+              #pos0{position:absolute;z-index:0}\
+              #auto{position:relative}\
+              #pos1{position:absolute;z-index:1}",
+        ),
+    );
+    let names = ["root", "neg", "flow", "float", "pos0", "auto", "pos1"];
+    let fills: Vec<String> = built_fills(&page, &names);
+    assert_eq!(
+        fills,
+        [
+            "root", "neg", "flow", "float", // root, negative, in-flow, float
+            "auto", "pos0", // positioned z-index auto and 0, in tree order
+            "pos1", // positive
+        ]
+    );
+}
+
+fn built_fills(page: &super::support::Built, names: &[&str]) -> Vec<String> {
+    page.tags(names)
+        .into_iter()
+        .filter_map(|t| t.strip_prefix("fill:").map(str::to_owned))
+        .collect()
+}
+
+#[test]
+fn z_index_sorts_siblings_inside_a_context() {
+    let page = built(
+        "<body><div id=a></div><div id=b></div><div id=c></div></body>",
+        &css("div{position:absolute;background:red}\
+              #a{z-index:3}#b{z-index:1}#c{z-index:2}"),
+    );
+    assert_eq!(built_fills(&page, &["a", "b", "c"]), ["b", "c", "a"]);
+}
+
+#[test]
+fn positioned_content_paints_over_in_flow_content_even_when_earlier() {
+    let page = built(
+        "<body><div id=p></div><div id=n></div></body>",
+        &css("div{background:red}#p{position:relative;margin-bottom:-10px}"),
+    );
+    assert_eq!(built_fills(&page, &["p", "n"]), ["n", "p"]);
+}
+
+#[test]
+fn opacity_wraps_the_subtree_in_a_context() {
+    let page = built(
+        "<body><div id=a><div id=b></div></div></body>",
+        &css("div{background:red}#a{opacity:.5;height:20px}"),
+    );
+    assert_eq!(
+        page.tags(&["a", "b"]),
+        ["push-sc:a", "fill:a", "fill:b", "pop-sc:a"]
+    );
+}
+
+#[test]
+fn nested_contexts_are_balanced_and_ordered() {
+    let page = built(
+        "<body><div id=a><div id=b><div id=c></div></div></div></body>",
+        &css("div{background:red;height:30px}\
+              #a{opacity:.9}#b{transform:translate(5px,5px)}#c{filter:blur(1px)}"),
+    );
+    assert_eq!(
+        page.tags(&["a", "b", "c"]),
+        [
+            "push-sc:a",
+            "fill:a",
+            "push-sc:b",
+            "fill:b",
+            "push-sc:c",
+            "fill:c",
+            "pop-sc:c",
+            "pop-sc:b",
+            "pop-sc:a"
+        ]
+    );
+}
+
+#[test]
+fn every_context_trigger_makes_one_and_plain_boxes_make_none() {
+    let triggers = [
+        "opacity:.5",
+        "transform:rotate(3deg)",
+        "filter:blur(2px)",
+        "backdrop-filter:blur(2px)",
+        "mix-blend-mode:multiply",
+        "isolation:isolate",
+        "clip-path:circle(40%)",
+        "will-change:transform",
+        "contain:paint",
+        "position:relative;z-index:1",
+        "position:fixed",
+        "position:sticky",
+    ];
+    for style in triggers {
+        let page = built(
+            "<body><div id=a></div></body>",
+            &css(&format!("#a{{background:red;{style}}}")),
+        );
+        let pushes = page
+            .tags(&["a"])
+            .iter()
+            .filter(|t| t.starts_with("push-sc"))
+            .count();
+        assert_eq!(pushes, 1, "{style}");
+    }
+    for style in [
+        "position:relative",
+        "position:absolute",
+        "z-index:5",
+        "overflow:hidden",
+        "opacity:1",
+    ] {
+        let page = built(
+            "<body><div id=a></div></body>",
+            &css(&format!("#a{{background:red;{style}}}")),
+        );
+        let pushes = page
+            .tags(&["a"])
+            .iter()
+            .filter(|t| t.starts_with("push-sc"))
+            .count();
+        assert_eq!(pushes, 0, "{style}");
+    }
+}
+
+#[test]
+fn a_positive_context_escapes_a_plain_ancestor_and_a_blitz_gap_with_contexts() {
+    let page = built(
+        "<body><div id=wrap><div id=hi></div></div><div id=after></div></body>",
+        &css("div{background:red}\
+              #hi{position:absolute;z-index:5}\
+              #wrap{height:20px}"),
+    );
+    // `hi` hoists to the root context: it paints after `after`, though it sits inside `wrap`.
+    assert_eq!(
+        built_fills(&page, &["wrap", "hi", "after"]),
+        ["wrap", "after", "hi"]
+    );
+    let page = built(
+        "<body><div id=wrap><div id=hi></div></div><div id=after></div></body>",
+        &css("div{background:red}\
+              #hi{position:absolute;z-index:5}\
+              #wrap{height:20px;opacity:.9}"),
+    );
+    // Known gap: CSS keeps `hi` inside `wrap`'s group, because `wrap` is a context. Blitz hoists
+    // an out-of-flow box to the nearest ancestor that contains it, here the root, so the group
+    // closes first. The test pins that behaviour; `docs/architecture.md` lists it.
+    assert_eq!(
+        page.tags(&["wrap", "hi", "after"]),
+        [
+            "push-sc:wrap",
+            "fill:wrap",
+            "pop-sc:wrap",
+            "fill:after",
+            "push-sc:hi",
+            "fill:hi",
+            "pop-sc:hi"
+        ]
+    );
+}
+
+#[test]
+fn display_none_and_visibility_hidden_paint_nothing_of_their_own() {
+    let page = built(
+        "<body><div id=gone></div><div id=ghost><div id=kid></div></div></body>",
+        &css(
+            "div{background:red}#gone{display:none}#ghost{visibility:hidden}#kid{visibility:visible}",
+        ),
+    );
+    assert_eq!(built_fills(&page, &["gone", "ghost", "kid"]), ["kid"]);
+}

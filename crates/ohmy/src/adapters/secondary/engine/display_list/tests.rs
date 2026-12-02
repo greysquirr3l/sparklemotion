@@ -4,5 +4,8 @@
     reason = "inline CSS such as `a{height:1px}` looks like a format argument"
 )]
 
-mod dump;
+mod images;
+mod items;
+mod order;
+mod png;
 mod support;

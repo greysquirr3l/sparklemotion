@@ -1,7 +1,7 @@
 //! Replaced and special content: `<img>`, list markers, text inputs, sub-documents.
 
-use blitz_dom::Node;
 use blitz_dom::node::{ListItemLayoutPosition, Marker};
+use blitz_dom::{Node, local_name};
 use style::properties::ComputedValues;
 use style::properties::generated::longhands::object_fit::computed_value::T as ObjectFit;
 use style::values::computed::Length;
@@ -65,6 +65,13 @@ pub(super) fn image(
         return;
     };
     let Some(raster) = element.raster_image_data() else {
+        // Blitz holds rendering until every image answered, so an `<img>` with a source and no
+        // pixels failed to load or decode (the engine reports which in `take_resource_errors`).
+        if node.data.is_element_with_tag_name(&local_name!("img"))
+            && node.attr(local_name!("src")).is_some_and(|s| !s.is_empty())
+        {
+            ctx.diag.note(DiagnosticKind::UndecodableImage, id);
+        }
         return;
     };
     let Ok(resource) = ctx.resources.image(

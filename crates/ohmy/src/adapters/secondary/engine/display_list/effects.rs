@@ -12,6 +12,7 @@ use style::values::generics::basic_shape::{
 };
 use style::values::generics::image::GenericImage;
 use style::values::generics::position::GenericPositionOrAuto;
+use style::values::specified::box_::WillChangeBits;
 
 use crate::domain::geometry::{Affine2, Point, Px, Rect};
 use crate::domain::ids::NodeId;
@@ -77,6 +78,12 @@ fn has_mask(style: &ComputedValues) -> bool {
         .any(|i| !matches!(i, GenericImage::None))
 }
 
+/// `will-change` values that create a stacking context before the property ever changes.
+const WILL_CHANGE_CONTEXT: WillChangeBits = WillChangeBits::STACKING_CONTEXT_UNCONDITIONAL
+    .union(WillChangeBits::TRANSFORM)
+    .union(WillChangeBits::OPACITY)
+    .union(WillChangeBits::PERSPECTIVE);
+
 /// True when the style makes a stacking context. This is the CSS Positioned Layout 3 list,
 /// extended with the properties Blitz leaves out (blend mode, `will-change`, `contain: paint`).
 fn forms_context(style: &ComputedValues, flex_item: bool, has_transform: bool) -> bool {
@@ -88,10 +95,11 @@ fn forms_context(style: &ComputedValues, flex_item: bool, has_transform: bool) -
         Position::Relative | Position::Absolute => z,
         Position::Static => z && flex_item,
     };
-    let will_change =
-        style.get_box().will_change.bits.intersects(
-            style::values::specified::box_::WillChangeBits::STACKING_CONTEXT_UNCONDITIONAL,
-        );
+    let will_change = style
+        .get_box()
+        .will_change
+        .bits
+        .intersects(WILL_CHANGE_CONTEXT);
     effects.opacity < 1.0
         || has_transform
         || !effects.filter.0.is_empty()
