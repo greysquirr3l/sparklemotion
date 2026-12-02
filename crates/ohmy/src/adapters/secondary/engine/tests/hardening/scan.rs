@@ -234,3 +234,36 @@ fn hardening_css_survives_cut_off_input() {
         assert_eq!(css_trip(css, Limits::default()), None, "{css:?}");
     }
 }
+
+#[test]
+fn hardening_scan_comments_end_where_the_html5_tokenizer_ends_them() {
+    use crate::adapters::secondary::engine::html_scan::comment_end;
+    // Each case is the text after `<!--`, and where the comment ends (the end of the text for
+    // a comment that does not end).
+    for (after_open, end) in [
+        (">x", 1),
+        ("->x", 2),
+        ("-->x", 3),
+        ("a-->x", 4),
+        ("a--!>x", 5),
+        ("a--->x", 5),
+        ("a -- b -->x", 10),
+        ("a --> b", 5),
+        ("a <!-->x", 7),
+        ("a <!--->x", 8),
+        ("a <!-- b -->x", 12),
+        ("a <!-x-->x", 9),
+        ("a-- >x-->y", 9),
+        ("--!>x", 4),
+        ("-!>x", 4),
+        ("a", 1),
+        ("a--", 3),
+        ("a--!", 4),
+        ("", 0),
+        ("-", 1),
+        ("--", 2),
+    ] {
+        let at = comment_end(after_open.as_bytes(), 0);
+        assert_eq!(at, end, "<!--{after_open}");
+    }
+}

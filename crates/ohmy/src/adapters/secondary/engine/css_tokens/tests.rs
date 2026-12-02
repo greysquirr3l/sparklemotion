@@ -260,7 +260,9 @@ fn a_style_value_is_not_searched_for_imports() {
 fn runner(cases: u32) -> TestRunner {
     TestRunner::new(Config {
         cases,
-        failure_persistence: None,
+        // A failing case is saved under `proptest-regressions/` and replayed first on the next
+        // run, so a flaky counterexample is not lost. Commit that file.
+        source_file: Some(file!()),
         ..Config::default()
     })
 }

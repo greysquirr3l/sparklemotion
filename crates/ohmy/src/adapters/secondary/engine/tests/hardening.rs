@@ -14,6 +14,7 @@ mod rewrites;
 mod scan;
 mod scripts;
 mod selector_work;
+mod srcdoc;
 mod support;
 mod svg;
 mod traversal;

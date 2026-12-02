@@ -16,10 +16,17 @@ use crate::adapters::secondary::engine::{
 };
 
 fn runner(cases: u32) -> TestRunner {
+    // `PROPTEST_CASES` wins, so a long one-off run needs no edit.
+    let cases = std::env::var("PROPTEST_CASES")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(cases);
     TestRunner::new(Config {
         cases,
-        // A failing seed is easier to chase when it is printed than when it is stored.
-        failure_persistence: None,
+        // A failing case is saved under `proptest-regressions/` and replayed first on the next
+        // run, so a counterexample that turns up once in a hundred runs is not lost. Commit
+        // that file. `PROPTEST_CASES` overrides the count for a long one-off run.
+        source_file: Some(file!()),
         ..Config::default()
     })
 }
@@ -64,6 +71,53 @@ fn html_piece() -> impl Strategy<Value = String> {
         Just("<select><option>".to_owned()),
         Just("<!--".to_owned()),
         Just("-->".to_owned()),
+        // How a comment can start and end: abrupt closes, `--!>`, dashes, a bang, a nested
+        // opener, and the declarations and bogus comments that share the `<!` prefix.
+        Just("<!-->".to_owned()),
+        Just("<!--->".to_owned()),
+        Just("<!---->".to_owned()),
+        Just("--!>".to_owned()),
+        Just("--".to_owned()),
+        Just("-".to_owned()),
+        Just("!".to_owned()),
+        Just("<!-- a -- b -->".to_owned()),
+        Just("<!-- <!-- ".to_owned()),
+        Just("<!-- <!-->".to_owned()),
+        Just("<!-".to_owned()),
+        Just("<![CDATA[".to_owned()),
+        Just("]]>".to_owned()),
+        Just("<!doctype".to_owned()),
+        Just("<!DOCTYPE html PUBLIC \"x>".to_owned()),
+        Just("<?php ?>".to_owned()),
+        Just("<?".to_owned()),
+        Just("</".to_owned()),
+        Just("</ x>".to_owned()),
+        Just("</3 >".to_owned()),
+        Just("</>".to_owned()),
+        Just("</div ".to_owned()),
+        // Contexts that change what a tag or a comment means: foreign content, raw text,
+        // and the elements whose content is text.
+        Just("<svg>".to_owned()),
+        Just("</svg>".to_owned()),
+        Just("<math>".to_owned()),
+        Just("</math>".to_owned()),
+        Just("<svg><style>".to_owned()),
+        Just("<svg><script>".to_owned()),
+        Just("<textarea>".to_owned()),
+        Just("</textarea>".to_owned()),
+        Just("<title>".to_owned()),
+        Just("</title>".to_owned()),
+        Just("<noscript>".to_owned()),
+        Just("</noscript>".to_owned()),
+        Just("<xmp>".to_owned()),
+        Just("<plaintext>".to_owned()),
+        Just("<iframe>".to_owned()),
+        Just("<noembed>".to_owned()),
+        Just("<noframes>".to_owned()),
+        Just("<template>".to_owned()),
+        Just("<script><!--<script>".to_owned()),
+        Just("</script ".to_owned()),
+        Just("<foreignObject>".to_owned()),
         Just("<!doctype html>".to_owned()),
         Just("&amp;&#x41;&bogus;".to_owned()),
         Just("<".to_owned()),
@@ -153,6 +207,58 @@ fn hardening_prop_random_html_never_panics() {
                     Err(EngineError::LimitExceeded { .. }) => {}
                     Err(other) => prop_assert!(false, "unexpected error {other}"),
                 }
+            }
+            Ok(())
+        })
+        .expect("no case panicked");
+}
+
+/// Comment openers and closers, and a payload Blitz panics on unless the scan cuts it out. The
+/// scan and the parser must agree on where every comment ends, or the parser builds the payload
+/// the scan skipped.
+fn comment_soup() -> impl Strategy<Value = String> {
+    let piece = prop_oneof![
+        Just("<!--"),
+        Just("<!-->"),
+        Just("<!--->"),
+        Just("-->"),
+        Just("--!>"),
+        Just("--"),
+        Just("-"),
+        Just("!"),
+        Just(">"),
+        Just("<"),
+        Just("<!"),
+        Just("<!-"),
+        Just("<![CDATA["),
+        Just("<?"),
+        Just("</"),
+        Just(" "),
+        Just("x"),
+        Just("<svg>"),
+        Just("<math>"),
+        Just("<script>"),
+        Just("<style>"),
+        Just("<textarea>"),
+        Just("<title>"),
+        Just("<img src='http://['>"),
+        Just("<style>@import '';</style>"),
+        Just("<link rel=stylesheet href='http://a:99999/x'>"),
+    ];
+    prop::collection::vec(piece, 0..14).prop_map(|parts| parts.concat())
+}
+
+#[test]
+fn hardening_prop_comments_end_where_the_parser_ends_them() {
+    runner(300)
+        .run(&comment_soup(), |html| {
+            match EngineDocument::from_html(&html, EngineOptions::default()) {
+                Ok(mut doc) => {
+                    doc.resolve(0.0).expect("resolve");
+                    let _ = doc.take_resource_errors();
+                }
+                Err(EngineError::LimitExceeded { .. }) => {}
+                Err(other) => prop_assert!(false, "unexpected error {other}"),
             }
             Ok(())
         })

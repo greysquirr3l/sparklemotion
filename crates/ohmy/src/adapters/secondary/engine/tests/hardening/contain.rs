@@ -6,8 +6,6 @@
 //! error. A test that asserts `Ok` fails if only the panic containment is in place, because
 //! containment turns the same document into `Err(EnginePanic)`.
 
-use std::time::{Duration, Instant};
-
 use crate::adapters::secondary::engine::{
     EngineDocument, EngineError, EngineOptions, LimitKind, Limits, LoadError,
 };
@@ -151,24 +149,19 @@ fn hardening_contain_table_spans_that_overflowed_blitz_are_refused_and_ordinary_
 fn hardening_contain_self_closing_divs_are_refused_quickly() {
     // 90 000 of them is 540 KB and 90 000 nodes of depth. The scan used to count each one as
     // closed, so Blitz built the whole tree and the exact check refused it after 46 seconds.
-    let started = Instant::now();
     let html = "<div/>".repeat(90_000);
     let error = EngineDocument::from_html(&html, EngineOptions::default()).expect_err("too deep");
-    assert!(
-        matches!(
-            error,
-            EngineError::LimitExceeded {
-                limit: LimitKind::DomDepth,
-                ..
-            }
-        ),
-        "{error}"
-    );
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "{:?}",
-        started.elapsed()
-    );
+    // The assertion is on the typed error and the depth the scan stopped at. The scan stops
+    // one level past the limit, so the refusal did not wait for a tree of 90 000 levels.
+    let EngineError::LimitExceeded {
+        limit: LimitKind::DomDepth,
+        observed,
+        max,
+    } = error
+    else {
+        panic!("{error}");
+    };
+    assert_eq!(observed, max + 1);
 }
 
 #[test]
@@ -336,4 +329,57 @@ fn hardening_contain_a_bogus_comment_hides_the_tags_inside_it_from_the_scan_too(
     let html = "<svg><g></<img src='http://['><iframe srcdoc='&lt;b&gt;x'><img src='http://['>";
     let errors = survives(html);
     assert!(unresolvable(&errors) >= 1, "{errors:?}");
+}
+
+#[test]
+fn hardening_contain_an_abrupt_empty_comment_does_not_hide_markup_from_the_scan() {
+    // `<!-->` and `<!--->` are whole comments: they end at the `>`. The scan once took them
+    // for the start of a comment that runs to `-->`, so it skipped the markup after them
+    // that the parser reads, and Blitz panicked on what the scan should have cut out.
+    for html in [
+        "<!--><img src='http://['>",
+        "<!---><img src='http://['>",
+        "<!--><img src=http://[::1>",
+        r"<!--><link rel=stylesheet href='\\host\share\a.css'>",
+        "<!--><link rel=stylesheet href='http://a:99999/x'>",
+        "<!---><link rel=stylesheet href='http://a:99999/x'>",
+        "<!--><style>@import '';</style><p>x",
+        "<!---><style>@import '';</style><p>x",
+        "<!--><style>@import url('http://[');</style><p>x",
+        "<p>a</p><!--><img src='http://['>",
+    ] {
+        let errors = survives(html);
+        assert!(unresolvable(&errors) >= 1, "{html:?}: {errors:?}");
+    }
+}
+
+#[test]
+fn hardening_contain_a_comment_with_no_end_runs_to_the_end_of_the_input() {
+    // The parser does the same, so the markup inside is never built and needs no cutting.
+    for html in [
+        "<!--<img src='http://['>",
+        "<!-- <img src='http://['> -- >",
+        "<!--x<style>@import '';</style>",
+        "<!-- a -- b -- c",
+    ] {
+        let errors = survives(html);
+        assert_eq!(unresolvable(&errors), 0, "{html:?}: {errors:?}");
+    }
+}
+
+#[test]
+fn hardening_contain_a_comment_closed_by_bang_is_a_comment_and_ends_there() {
+    // `--!>` closes a comment in the HTML5 tokenizer (a parse error, but a close).
+    for html in [
+        "<!-- a --!><img src='http://['>",
+        "<!-- a -- b --><img src='http://['>",
+        "<!----><img src='http://['>",
+        "<!----!><img src='http://['>",
+        // A `<!--` inside a comment starts the tokenizer's closing run, so `<!-->` ends it.
+        "<!-- a <!--><img src='http://['>",
+        "<!-- a <!---><img src='http://['>",
+    ] {
+        let errors = survives(html);
+        assert!(unresolvable(&errors) >= 1, "{html:?}: {errors:?}");
+    }
 }

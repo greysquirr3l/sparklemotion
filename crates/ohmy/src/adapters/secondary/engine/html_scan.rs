@@ -229,6 +229,83 @@ struct TagAttributes {
     rowspan: usize,
 }
 
+/// The comment states of the HTML5 tokenizer.
+#[derive(Clone, Copy)]
+enum CommentState {
+    Start,
+    StartDash,
+    Body,
+    LessThan,
+    LessThanBang,
+    LessThanBangDash,
+    EndDash,
+    End,
+    EndBang,
+}
+
+/// Where a comment whose `<!--` ends at `from` ends: the index after the closing `>`, or the
+/// end of the input. This follows the comment states of the HTML5 tokenizer, including the
+/// abrupt closes (`<!-->`, `<!--->`), `--!>`, and a `<!--` inside a comment, which the
+/// tokenizer reads as the start of a closing run.
+pub(super) fn comment_end(bytes: &[u8], from: usize) -> usize {
+    use CommentState as S;
+    let mut state = S::Start;
+    let mut at = from;
+    while let Some(&c) = bytes.get(at) {
+        // `consumed` false switches state and reads the same character again.
+        let (next, consumed) = match state {
+            S::Start => match c {
+                b'>' => return at + 1,
+                b'-' => (S::StartDash, true),
+                _ => (S::Body, false),
+            },
+            S::StartDash => match c {
+                b'>' => return at + 1,
+                b'-' => (S::End, true),
+                _ => (S::Body, false),
+            },
+            S::Body => match c {
+                b'<' => (S::LessThan, true),
+                b'-' => (S::EndDash, true),
+                _ => (S::Body, true),
+            },
+            S::LessThan => match c {
+                b'!' => (S::LessThanBang, true),
+                b'<' => (S::LessThan, true),
+                _ => (S::Body, false),
+            },
+            S::LessThanBang => match c {
+                b'-' => (S::LessThanBangDash, true),
+                _ => (S::Body, false),
+            },
+            S::LessThanBangDash => match c {
+                b'-' => (S::End, true),
+                _ => (S::EndDash, false),
+            },
+            S::EndDash => match c {
+                b'-' => (S::End, true),
+                _ => (S::Body, false),
+            },
+            S::End => match c {
+                b'>' => return at + 1,
+                b'!' => (S::EndBang, true),
+                b'-' => (S::End, true),
+                _ => (S::Body, false),
+            },
+            S::EndBang => match c {
+                b'>' => return at + 1,
+                b'-' => (S::EndDash, true),
+                _ => (S::Body, false),
+            },
+        };
+        state = next;
+        if consumed {
+            at += 1;
+        }
+    }
+    bytes.len()
+}
+
 /// True when `value` is a URL Blitz can resolve against `base`.
 pub(super) fn url_resolves(value: &str, base: &Url) -> bool {
     base.join(value).is_ok()
@@ -297,8 +374,11 @@ impl<'a> Tokenizer<'a> {
     fn markup(&mut self) -> Result<(), Exceeded> {
         match self.peek(1) {
             Some(b'!') if self.starts_with_at(2, b"--") => {
-                self.at += 4;
-                self.skip_past(b"-->");
+                // A comment ends where the HTML5 tokenizer ends it, which is not always at a
+                // `-->`: `<!-->` and `<!--->` are whole comments, and `--!>` closes one. One
+                // with no end runs to the end of the input, as it does for the parser. The
+                // scan must agree, or it skips markup the parser then builds.
+                self.at = comment_end(self.bytes, self.at + 4);
                 self.count_node()
             }
             Some(b'!' | b'?') => {
