@@ -452,3 +452,29 @@ fn hardening_contain_cdata_is_a_section_only_when_the_current_node_is_foreign() 
         assert_eq!(unresolvable(&errors), 0, "{html:?}: {errors:?}");
     }
 }
+
+#[test]
+fn hardening_contain_a_foreign_style_that_holds_markup_is_not_a_stylesheet() {
+    // An `svg` `<style>` takes the text of all its children as CSS, so the `@import` after the
+    // comment is read by Stylo although the scan sees only the text before the first
+    // `</style`. The element is renamed and what it holds is no longer CSS.
+    for html in [
+        "<svg><style><style>@import '';</style><?<style>@import '';</style>",
+        "<svg><style>a{}<!-- c -->@import '';</style>",
+        "<svg><style><b></b>@import '';</style>",
+    ] {
+        survives(html);
+    }
+}
+
+#[test]
+fn hardening_contain_a_foreign_style_wrapped_in_cdata_is_left_alone() {
+    use super::support::base;
+    use crate::adapters::secondary::engine::html_scan::scan_html;
+    let html = "<svg><style><![CDATA[ .a{color:red} ]]></style></svg>";
+    let report = scan_html(html, &Limits::default(), &base()).expect("scans");
+    assert!(report.edits.is_empty());
+    let html = "<svg><style>a{<!-- c -->}</style></svg>";
+    let report = scan_html(html, &Limits::default(), &base()).expect("scans");
+    assert_eq!(report.edits.len(), 1);
+}

@@ -110,7 +110,7 @@ refuses such a value with `EngineError::UnresolvableUrl` instead. `srcset` is no
 Blitz and is not checked.
 
 The scan is a tokenizer, not the HTML parser, and a disagreement with the parser is how a
-value gets past it. Three were found by the property tests and closed: inside `svg` and `math`
+value gets past it. Six were found by the property tests and closed (the last three by a 50 000-case release run of the HTML test, which the extended generators made productive): inside `svg` and `math`
 a `<style>` is not raw text (its tags are tags), `</` followed by anything but a letter is
 a bogus comment, so a tag written inside it is not a tag, and a comment does not always end at
 `-->`. The HTML5 tokenizer also ends one at `<!-->` and `<!--->` (abrupt close), at `--!>`, and
@@ -124,7 +124,17 @@ comment states. Each input above is a fixed regression test (`hardening_contain_
 tests keep a failing case under `proptest-regressions/` so it is replayed first next time
 (commit that directory). Their generators cover `<!-->`, `<!--->`, `<!---->`, `--!>`,
 `<![CDATA[`, doctype, `<?php ?>`, bogus comments, and the raw-text and RCDATA contexts
-(`script`, `style`, `textarea`, `title`, `xmp`, `noscript`, `iframe`, `svg`, `math`). Others
+(`script`, `style`, `textarea`, `title`, `xmp`, `noscript`, `iframe`, `svg`, `math`).
+
+The three found by that run: an end tag that matches no open `svg` or `math` element
+(`<svg></math><title>...`) does not leave foreign content, so the `title` is still an svg element
+holding markup; a `<script>` that contains `<!--` is escaped, a `<script` inside it opens a second
+level where `</script>` closes only that level, and `-->` leaves both (`script_end`), so the scan
+no longer ends the script at the first `</script`; and `<![CDATA[` is a section ending at `]]>`
+when the current node is foreign (an integration point with no HTML child open counts) and a bogus
+comment ending at the first `>` everywhere else. The scan tracks the open foreign elements
+(`foreignObject`, `desc` and `title` in `svg`, `mi`, `mo`, `mn`, `ms`, `mtext` in `math` are
+integration points whose children are HTML, so `style` there is raw text) to decide these. Others
 may exist; containment is what catches them.
 
 The scan decodes the character references `&lt; &gt; &amp; &quot; &apos; &Tab; &NewLine;` and

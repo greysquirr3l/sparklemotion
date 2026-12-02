@@ -56,6 +56,9 @@ pub(super) const URL_ATTRIBUTES: &[&[u8]] = &[
 /// What an attribute is renamed to when its URL cannot be resolved.
 const REFUSED_ATTRIBUTE: &str = "data-ohmy-refused";
 
+/// Replaces `style` in a foreign `<style>` that holds markup, so it is an unknown element.
+const RENAMED_STYLE: &str = "ohmy-x";
+
 /// Elements that leave `SVG` or `MathML` content when they start, so a `/` on them does not close
 /// anything.
 const BREAKOUT: &[&[u8]] = &[
@@ -525,6 +528,35 @@ impl<'a> Tokenizer<'a> {
         self.bytes.get(start..self.at).unwrap_or_default()
     }
 
+    /// True when the content of the `<style>` just opened, up to the first `</style`, holds
+    /// markup other than the `<![CDATA[` that SVG wraps around a stylesheet.
+    fn style_holds_markup(&self) -> bool {
+        let rest = self.bytes.get(self.at..).unwrap_or_default();
+        let mut end = rest.len();
+        for (i, window) in rest.windows(7).enumerate() {
+            if window[..2] == *b"</" && window[2..].eq_ignore_ascii_case(b"style") {
+                end = i;
+                break;
+            }
+        }
+        let content = rest.get(..end).unwrap_or_default();
+        let mut i = 0;
+        while let Some(&c) = content.get(i) {
+            if c == b'<' {
+                if content
+                    .get(i..)
+                    .is_some_and(|r| r.starts_with(b"<![CDATA["))
+                {
+                    i += 9;
+                    continue;
+                }
+                return true;
+            }
+            i += 1;
+        }
+        false
+    }
+
     /// True while the current open element is a foreign (`svg` or `math`) one that is not an
     /// HTML integration point, so tags are read with the foreign-content rules.
     fn in_foreign_content(&self) -> bool {
@@ -614,7 +646,9 @@ impl<'a> Tokenizer<'a> {
 
     fn start_tag(&mut self) -> Result<(), Exceeded> {
         self.at += 1;
-        let name = self.name();
+        let name_start = self.at;
+        let mut name = self.name();
+        let name_end = self.at;
         self.count_node()?;
         let TagAttributes {
             slash,
@@ -634,6 +668,21 @@ impl<'a> Tokenizer<'a> {
         // an open div. Only inside foreign content does it close the element.
         let closed_by_slash = slash && (in_foreign || is_root_of_foreign);
         let void = is_any(name, VOID);
+        // A `<style>` in foreign content takes the text of all its children as its stylesheet,
+        // so markup inside it splits the CSS where this scan cannot follow. Such an element is
+        // renamed, and what it holds stops being CSS.
+        let mut renamed = false;
+        if in_foreign
+            && !closed_by_slash
+            && name.eq_ignore_ascii_case(b"style")
+            && self.style_holds_markup()
+        {
+            self.report
+                .edits
+                .push(Edit::fixed(name_start, name_end, RENAMED_STYLE));
+            name = RENAMED_STYLE.as_bytes();
+            renamed = true;
+        }
         self.foreign_start(name, void || closed_by_slash);
         if !(void || closed_by_slash || is_any(name, DEPTH_NEUTRAL)) {
             self.depth = self.depth.saturating_add(1);
@@ -656,7 +705,7 @@ impl<'a> Tokenizer<'a> {
                 // a `<style>` are tags. Skipping the content as text would hide a `<link>` or
                 // `<img>` from this scan, so it is tokenised as markup, and a `<style>` also
                 // has its content measured as CSS.
-                if name.eq_ignore_ascii_case(b"style") {
+                if !renamed && name.eq_ignore_ascii_case(b"style") {
                     self.measure_style_ahead(name)?;
                 }
             } else {
