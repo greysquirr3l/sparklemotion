@@ -16,10 +16,10 @@ cargo metadata --format-version 1 --locked \
 
 The workspace manifest pins the GPUI family exactly:
 
-| Workspace key  | Package            | Requirement |
-|----------------|--------------------|-------------|
-| `gpui`         | `gpui-pre`         | `=0.3.15`   |
-| `gpui_platform`| `gpui-pre-platform`| `=0.3.15`   |
+| Workspace key   | Package             | Requirement |
+| --------------- | ------------------- | ----------- |
+| `gpui`          | `gpui-pre`          | `=0.3.15`   |
+| `gpui_platform` | `gpui-pre-platform` | `=0.3.15`   |
 
 > **Enable `font-kit` on `gpui_platform`.** Applications that use ohmy must depend on
 > `gpui-pre-platform` with `features = ["font-kit"]`. Without it, on macOS
@@ -47,50 +47,50 @@ together and share one GPUI.
 Every `gpui-pre-*` crate pins its siblings exactly, so the whole family moves
 together or not at all.
 
-| Crate                       | Pins (all `=0.3.15`) |
-| --------------------------- | -------------------- |
-| `gpui-pre`                  | `gpui-pre-bench-metrics`, `-collections`, `-http-client`, `-macros`, `-refineable`, `-scheduler`, `-shared-string`, `-sum-tree`, `-util` |
-| `gpui-pre-platform`         | `gpui-pre`, `-ios`, `-linux`, `-macos`, `-web`, `-wgpu`, `-windows` (target-gated) |
-| `gpui-pre-macos`            | `gpui-pre`, `-apple`, `-collections`, `-scheduler`, `-util` |
-| `gpui-pre-apple`            | `gpui-pre`, `-collections`, `-util` |
-| `gpui-pre-ios`              | `gpui-pre`, `-apple` |
-| `gpui-pre-linux`            | `gpui-pre`, `-collections`, `-http-client`, `-util`, `-wgpu` |
-| `gpui-pre-windows`          | `gpui-pre`, `-collections`, `-scheduler`, `-util` |
-| `gpui-pre-web`              | `gpui-pre`, `-http-client`, `-scheduler`, `-wgpu` |
-| `gpui-pre-wgpu`             | `gpui-pre`, `-collections`, `-util` |
-| `gpui-pre-collections`      | `gpui-pre-util` |
-| `gpui-pre-refineable`       | `gpui-pre-derive-refineable` |
-| `gpui-pre-sum-tree`         | `gpui-pre-ztracing` |
-| `gpui-pre-ztracing`         | `gpui-pre-zlog`, `gpui-pre-ztracing-macro` (all `=0.3.15`) |
+| Crate                  | Pins (all `=0.3.15`)                                                                                                                     |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `gpui-pre`             | `gpui-pre-bench-metrics`, `-collections`, `-http-client`, `-macros`, `-refineable`, `-scheduler`, `-shared-string`, `-sum-tree`, `-util` |
+| `gpui-pre-platform`    | `gpui-pre`, `-ios`, `-linux`, `-macos`, `-web`, `-wgpu`, `-windows` (target-gated)                                                       |
+| `gpui-pre-macos`       | `gpui-pre`, `-apple`, `-collections`, `-scheduler`, `-util`                                                                              |
+| `gpui-pre-apple`       | `gpui-pre`, `-collections`, `-util`                                                                                                      |
+| `gpui-pre-ios`         | `gpui-pre`, `-apple`                                                                                                                     |
+| `gpui-pre-linux`       | `gpui-pre`, `-collections`, `-http-client`, `-util`, `-wgpu`                                                                             |
+| `gpui-pre-windows`     | `gpui-pre`, `-collections`, `-scheduler`, `-util`                                                                                        |
+| `gpui-pre-web`         | `gpui-pre`, `-http-client`, `-scheduler`, `-wgpu`                                                                                        |
+| `gpui-pre-wgpu`        | `gpui-pre`, `-collections`, `-util`                                                                                                      |
+| `gpui-pre-collections` | `gpui-pre-util`                                                                                                                          |
+| `gpui-pre-refineable`  | `gpui-pre-derive-refineable`                                                                                                             |
+| `gpui-pre-sum-tree`    | `gpui-pre-ztracing`                                                                                                                      |
+| `gpui-pre-ztracing`    | `gpui-pre-zlog`, `gpui-pre-ztracing-macro` (all `=0.3.15`)                                                                               |
 
 ### Third-party exact pins (normal dependencies)
 
 Parent crate and version, then the pinned dependency. These are paired
 proc-macro or implementation crates pinned by their own authors.
 
-| Parent                           | Pinned dependency                |
-|----------------------------------|----------------------------------|
-| `clap` 4.6.10                    | `clap_builder =4.6.10`, `clap_derive =4.6.9` |
-| `crypto-common` 0.1.7            | `generic-array =0.14.7`          |
-| `deranged` 0.5.9                 | `deranged-macros =0.3.1`         |
-| `derive_more` 2.1.1              | `derive_more-impl =2.1.1`        |
-| `enumflags2` 0.7.12              | `enumflags2_derive =0.7.12`      |
-| `futures-util` 0.3.34            | `futures-macro =0.3.34`          |
-| `js-sys` 0.3.107                 | `wasm-bindgen =0.2.130`          |
-| `pin-project` 1.2.0              | `pin-project-internal =1.2.0`    |
-| `powerfmt` 0.2.1                 | `powerfmt-macros =0.1.1`         |
-| `ref-cast` 1.0.27                | `ref-cast-impl =1.0.27`          |
-| `schemars` 1.2.3                 | `schemars_derive =1.2.3`         |
-| `serde` 1.0.229                  | `serde_core =1.0.229`            |
-| `thiserror` 1.0.69               | `thiserror-impl =1.0.69`         |
-| `thiserror` 2.0.21               | `thiserror-impl =2.0.21`         |
-| `time` 0.3.55                    | `time-core =0.1.9`, `time-macros =0.2.32` |
-| `wasm-bindgen` 0.2.130           | `wasm-bindgen-macro`, `wasm-bindgen-shared` (`=0.2.130`) |
-| `wasm-bindgen-futures` 0.4.80    | `js-sys =0.3.107`, `wasm-bindgen =0.2.130` |
-| `wasm-bindgen-macro` 0.2.130     | `wasm-bindgen-macro-support =0.2.130` |
-| `wasm-bindgen-macro-support` 0.2.130 | `wasm-bindgen-shared =0.2.130` |
-| `web-sys` 0.3.107                | `js-sys =0.3.107`, `wasm-bindgen =0.2.130` |
-| `zerocopy` 0.8.66                | `zerocopy-derive =0.8.66`        |
+| Parent                               | Pinned dependency                                        |
+| ------------------------------------ | -------------------------------------------------------- |
+| `clap` 4.6.10                        | `clap_builder =4.6.10`, `clap_derive =4.6.9`             |
+| `crypto-common` 0.1.7                | `generic-array =0.14.7`                                  |
+| `deranged` 0.5.9                     | `deranged-macros =0.3.1`                                 |
+| `derive_more` 2.1.1                  | `derive_more-impl =2.1.1`                                |
+| `enumflags2` 0.7.12                  | `enumflags2_derive =0.7.12`                              |
+| `futures-util` 0.3.34                | `futures-macro =0.3.34`                                  |
+| `js-sys` 0.3.107                     | `wasm-bindgen =0.2.130`                                  |
+| `pin-project` 1.2.0                  | `pin-project-internal =1.2.0`                            |
+| `powerfmt` 0.2.1                     | `powerfmt-macros =0.1.1`                                 |
+| `ref-cast` 1.0.27                    | `ref-cast-impl =1.0.27`                                  |
+| `schemars` 1.2.3                     | `schemars_derive =1.2.3`                                 |
+| `serde` 1.0.229                      | `serde_core =1.0.229`                                    |
+| `thiserror` 1.0.69                   | `thiserror-impl =1.0.69`                                 |
+| `thiserror` 2.0.21                   | `thiserror-impl =2.0.21`                                 |
+| `time` 0.3.55                        | `time-core =0.1.9`, `time-macros =0.2.32`                |
+| `wasm-bindgen` 0.2.130               | `wasm-bindgen-macro`, `wasm-bindgen-shared` (`=0.2.130`) |
+| `wasm-bindgen-futures` 0.4.80        | `js-sys =0.3.107`, `wasm-bindgen =0.2.130`               |
+| `wasm-bindgen-macro` 0.2.130         | `wasm-bindgen-macro-support =0.2.130`                    |
+| `wasm-bindgen-macro-support` 0.2.130 | `wasm-bindgen-shared =0.2.130`                           |
+| `web-sys` 0.3.107                    | `js-sys =0.3.107`, `wasm-bindgen =0.2.130`               |
+| `zerocopy` 0.8.66                    | `zerocopy-derive =0.8.66`                                |
 
 `serde_core` also lists `serde_derive =1.0.229` behind `cfg(any())`, which is
 never active.
