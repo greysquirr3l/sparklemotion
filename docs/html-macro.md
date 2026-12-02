@@ -13,7 +13,7 @@ dependency). Runtime support (`keyed`, `scoped`, `NamespaceElement`) lives in
 ## Lowering
 
 | Input | Output |
-| --- | --- |
+|---|---|
 | `<div>` | `gpui::div()` |
 | `<svg path="..">` | `gpui::svg()` (leaf) |
 | `<img source={v}>` | `gpui::img(v)` (leaf, `source` required) |

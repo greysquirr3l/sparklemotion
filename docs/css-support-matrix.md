@@ -89,7 +89,7 @@ fonts, so no row depends on text metrics.
 Totals: 27 supported, 11 parsed-but-ignored, 15 unsupported, 3 unknown.
 
 | Feature | Status | `@supports` probe | `@supports` answer | Gap owner | Evidence |
-| --- | --- | --- | --- | --- | --- |
+|---|---|---|---|---|---|
 | `:has()` | supported | `selector(:has(a))` | true; honest | - | `div:has(> .x)` resizes only the div that has the block child, and again when the class is added later |
 | `:focus-within` | parsed-but-ignored | `selector(:focus-within)` | true; DEFECT: claims support | T12 (selectors) | focus set on a child; the parent never matches |
 | `:focus-visible` | parsed-but-ignored | `selector(:focus-visible)` | true; DEFECT: claims support | T12 (selectors) | focus and focus-visible set on a button; it never matches |

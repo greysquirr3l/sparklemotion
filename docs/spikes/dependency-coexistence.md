@@ -23,7 +23,7 @@ Answer: yes. See the Conclusion at the end.
 ## Versions chosen
 
 | Crate | Version | Notes |
-| --- | --- | --- |
+|---|---|---|
 | blitz-dom | 0.3.0-beta.4 | pinned with `=`; prerelease |
 | blitz-html | 0.3.0-beta.4 | pinned with `=` |
 | blitz-traits | 0.3.0-beta.4 | transitive |
@@ -42,7 +42,7 @@ The registry cooldown is `global-min-publish-age = "7 days"` and it stays on. Pu
 dates from crates.io, checked 2026-12-01 05:55 UTC:
 
 | blitz-dom | Published | Age |
-| --- | --- | --- |
+|---|---|---|
 | 0.3.0-beta.6 | 2026-11-27 02:58 | 4 days (too new) |
 | 0.3.0-beta.5 | 2026-11-24 13:22 | 6 days 16 hours (too new, eligible 2026-12-01 13:22 UTC) |
 | 0.3.0-beta.4 | 2026-10-16 12:59 | 46 days |
@@ -841,7 +841,7 @@ CARGO_TARGET_DIR=/tmp/t03-dev cargo build -p ohmy --features document --example 
 ```
 
 | Build | Wall time |
-| --- | --- |
+|---|---|
 | Clean dev build, `--features document`, example only (gpui and blitz) | 1 m 26 s (86 s) |
 | Clean release build of `hello` (gpui only) | 3 m 02 s |
 | Release `spike_coexist` on top of that target dir (adds blitz and relinks) | 2 m 50 s |
@@ -858,7 +858,7 @@ cargo build --release -p ohmy --features document --example spike_coexist       
 ```
 
 | Binary | Bytes | MiB |
-| --- | --- | --- |
+|---|---|---|
 | `hello` (gpui only) | 8,876,344 | 8.47 |
 | `spike_coexist` (gpui + blitz) | 22,831,936 | 21.77 |
 | Delta | +13,955,592 | +13.31 (+157%) |
@@ -872,7 +872,7 @@ system-fonts; T06 can trim them.
 ## `--no-default-features` links no blitz crates
 
 ```
-cargo tree -p ohmy --no-default-features -e normal -f '{lib}'
+$ cargo tree -p ohmy --no-default-features -e normal -f '{lib}'
 ```
 
 The output contains `gpui`, `ohmy_macros` and their dependencies. It contains no
@@ -918,7 +918,7 @@ Two blitz API traps found while writing the example, for T06:
 All run from the repo root after the final change:
 
 | Command | Exit |
-| --- | --- |
+|---|---|
 | `cargo fmt --all -- --check` | 0 |
 | `cargo build --workspace --all-targets --all-features` | 0 |
 | `cargo test --workspace --all-features` | 0 |
