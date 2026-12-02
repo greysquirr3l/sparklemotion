@@ -7,9 +7,13 @@
 //! OHMY_BLESS=1 cargo test -p ohmy --features document,serde display_list::tests::golden
 //! ```
 //!
-//! and review the diff. Text depends on the machine's fonts, so a glyph run is stored as its
-//! font size, colour, decorations, shadows and glyph count, not as glyph ids. Node ids are
-//! renumbered in order of first use.
+//! and review the diff. `OHMY_BLESS` rewrites only when it is exactly `1`.
+//!
+//! Every fixture sets its text in a font built in code (see `test_font`), so baselines, line
+//! heights and glyph advances are the same on every machine and the golden pins them. A glyph run
+//! is stored with its origin, size, colour, font resource, decorations, shadows, glyph count and
+//! the glyph positions rounded to 1/64 px; glyph ids are left out. Node ids are renumbered in
+//! order of first use.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -18,6 +22,7 @@ use std::sync::LazyLock;
 use serde_json::{Map, Value, json};
 
 use super::png::solid;
+use super::test_font;
 use crate::adapters::secondary::engine::{
     EmbeddedLoader, EngineDocument, EngineError, EngineOptions,
 };
@@ -27,6 +32,9 @@ use crate::domain::resources::Resource;
 
 static RED: LazyLock<Vec<u8>> = LazyLock::new(|| solid(4, 2, [255, 0, 0, 255]));
 static BLUE: LazyLock<Vec<u8>> = LazyLock::new(|| solid(2, 2, [0, 0, 255, 255]));
+/// The family name of the font every fixture uses.
+pub(super) const FONT_FAMILY: &str = "Ohmy Golden";
+static FONT: LazyLock<Vec<u8>> = LazyLock::new(|| test_font::ttf(FONT_FAMILY, 400, false));
 
 fn dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden")
@@ -40,6 +48,7 @@ pub(super) fn load(name: &str) -> (EngineDocument, DisplayListBuild) {
         .with_loader(EmbeddedLoader::new([
             ("/red.png", RED.as_slice()),
             ("/blue.png", BLUE.as_slice()),
+            ("/g.ttf", FONT.as_slice()),
         ]));
     let mut doc = EngineDocument::from_html(&html, options).expect("parses");
     doc.resolve(0.0).expect("resolves");
@@ -72,17 +81,37 @@ fn renumber(value: &mut Value, ids: &mut HashMap<u64, usize>) {
                 }
             }
             if let Some(Value::Object(run)) = map.get_mut("GlyphRun") {
-                let count = run
-                    .get("glyphs")
-                    .and_then(Value::as_array)
-                    .map_or(0, Vec::len);
-                run.insert("glyphs".to_owned(), json!({ "count": count }));
-                run.remove("origin");
+                pin_run(run);
             }
         }
         Value::Array(items) => items.iter_mut().for_each(|v| renumber(v, ids)),
         _ => {}
     }
+}
+
+/// Replaces a run's glyph ids with their count and rounded positions, and rounds its origin.
+fn pin_run(run: &mut Map<String, Value>) {
+    let positions: Vec<Value> =
+        run.get("glyphs")
+            .and_then(Value::as_array)
+            .map_or_default(|glyphs| {
+                glyphs
+                    .iter()
+                    .map(|g| json!([round(&g["x"]), round(&g["y"])]))
+                    .collect()
+            });
+    run.insert(
+        "glyphs".to_owned(),
+        json!({ "count": positions.len(), "positions": positions }),
+    );
+    if let Some(origin) = run.get_mut("origin") {
+        *origin = json!({ "x": round(&origin["x"]), "y": round(&origin["y"]) });
+    }
+}
+
+/// A number rounded to 1/64, so float noise between machines does not show.
+fn round(v: &Value) -> Value {
+    json!((v.as_f64().unwrap_or(0.0) * 64.0).round() / 64.0)
 }
 
 /// The golden text of a build.
@@ -93,7 +122,11 @@ pub(super) fn serialise(build: &DisplayListBuild) -> String {
     for (id, resource) in build.resources.iter() {
         resources.push(match resource {
             Resource::Font(font) => {
-                json!({ "id": id.0, "font": { "face_index": font.face_index } })
+                let mut value = serde_json::to_value(font).expect("serialises");
+                if let Some(map) = value.as_object_mut() {
+                    map.remove("bytes");
+                }
+                json!({ "id": id.0, "font": value })
             }
             Resource::Image(image) => {
                 let value = serde_json::to_value(image).expect("serialises");
@@ -119,7 +152,7 @@ fn check(name: &str) {
     let (_, build) = load(name);
     let got = serialise(&build);
     let path = dir().join(format!("{name}.json"));
-    if std::env::var_os("OHMY_BLESS").is_some() {
+    if std::env::var("OHMY_BLESS").is_ok_and(|v| v == "1") {
         std::fs::write(&path, &got).expect("writes the golden");
         return;
     }
@@ -201,4 +234,25 @@ fn rebuilding_gives_the_same_list() {
         let (doc, first) = load(name);
         assert_eq!(doc.build_display_list().expect("builds"), first, "{name}");
     }
+}
+
+#[test]
+fn every_golden_run_is_set_in_the_bundled_font() {
+    use crate::domain::item::DisplayItem;
+    let mut runs = 0;
+    for name in FIXTURES {
+        let (_, build) = load(name);
+        for item in build.list.items() {
+            if let DisplayItem::GlyphRun(run) = item {
+                runs += 1;
+                let font = build.resources.font(run.font).expect("font in table");
+                assert_eq!(
+                    font.family_name.as_deref(),
+                    Some(FONT_FAMILY),
+                    "{name}: a run fell back to a system font, so its positions would depend on the machine"
+                );
+            }
+        }
+    }
+    assert!(runs >= 5, "the fixtures hold text");
 }

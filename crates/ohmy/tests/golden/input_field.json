@@ -11,7 +11,7 @@
             },
             "size": {
               "width": 280.0,
-              "height": 55.0
+              "height": 54.0
             }
           },
           "radii": {
@@ -55,7 +55,7 @@
             },
             "size": {
               "width": 280.0,
-              "height": 55.0
+              "height": 54.0
             }
           },
           "radii": {
@@ -127,7 +127,7 @@
             "y": 18.0
           },
           "size": {
-            "width": 49.0,
+            "width": 58.0,
             "height": 12.0
           }
         },
@@ -153,10 +153,52 @@
       "GlyphRun": {
         "node": 2,
         "font": 0,
+        "synthesis": {
+          "embolden": false,
+          "skew_degrees": null
+        },
+        "variations": [],
         "size": 12.0,
-        "shadows": [],
+        "origin": {
+          "x": 16.0,
+          "y": 28.0
+        },
         "glyphs": {
-          "count": 8
+          "count": 8,
+          "positions": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              7.203125,
+              0.0
+            ],
+            [
+              14.40625,
+              0.0
+            ],
+            [
+              21.59375,
+              0.0
+            ],
+            [
+              28.796875,
+              0.0
+            ],
+            [
+              36.0,
+              0.0
+            ],
+            [
+              43.203125,
+              0.0
+            ],
+            [
+              50.40625,
+              0.0
+            ]
+          ]
         },
         "color": {
           "r": 0.2666666805744171,
@@ -165,7 +207,8 @@
           "a": 1.0,
           "space": "Srgb"
         },
-        "decorations": []
+        "decorations": [],
+        "shadows": []
       }
     },
     {
@@ -179,7 +222,7 @@
         "bounds": {
           "origin": {
             "x": 0.0,
-            "y": 53.0
+            "y": 52.0
           },
           "size": {
             "width": 280.0,
@@ -211,7 +254,7 @@
           "rect": {
             "origin": {
               "x": 0.0,
-              "y": 53.0
+              "y": 52.0
             },
             "size": {
               "width": 280.0,
@@ -258,7 +301,12 @@
     {
       "id": 0,
       "font": {
-        "face_index": 0
+        "face_index": 0,
+        "family_name": "Ohmy Golden",
+        "weight": 400,
+        "style": "Normal",
+        "is_color": false,
+        "variations": []
       }
     }
   ],

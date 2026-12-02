@@ -26,7 +26,7 @@ fn check(name: &str, source: &str) -> Result<(), String> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("snapshots")
         .join(format!("{name}.rs.txt"));
-    if std::env::var_os("OHMY_BLESS").is_some() {
+    if std::env::var("OHMY_BLESS").is_ok_and(|v| v == "1") {
         std::fs::write(&path, &actual).map_err(|e| format!("write {}: {e}", path.display()))?;
         return Ok(());
     }

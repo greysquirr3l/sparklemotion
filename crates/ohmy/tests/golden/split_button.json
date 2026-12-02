@@ -10,7 +10,7 @@
               "y": 16.0
             },
             "size": {
-              "width": 70.0,
+              "width": 74.0,
               "height": 40.0
             }
           },
@@ -48,10 +48,36 @@
       "GlyphRun": {
         "node": 0,
         "font": 0,
+        "synthesis": {
+          "embolden": false,
+          "skew_degrees": null
+        },
+        "variations": [],
         "size": 14.0,
-        "shadows": [],
+        "origin": {
+          "x": 36.203125,
+          "y": 40.0
+        },
         "glyphs": {
-          "count": 4
+          "count": 4,
+          "positions": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              8.40625,
+              0.0
+            ],
+            [
+              16.796875,
+              0.0
+            ],
+            [
+              25.203125,
+              0.0
+            ]
+          ]
         },
         "color": {
           "r": 1.0,
@@ -60,7 +86,8 @@
           "a": 1.0,
           "space": "Srgb"
         },
-        "decorations": []
+        "decorations": [],
+        "shadows": []
       }
     },
     {
@@ -69,11 +96,11 @@
         "shape": {
           "rect": {
             "origin": {
-              "x": 88.0,
+              "x": 92.0,
               "y": 16.0
             },
             "size": {
-              "width": 35.0,
+              "width": 37.0,
               "height": 40.0
             }
           },
@@ -111,10 +138,24 @@
       "GlyphRun": {
         "node": 1,
         "font": 0,
+        "synthesis": {
+          "embolden": false,
+          "skew_degrees": null
+        },
+        "variations": [],
         "size": 14.0,
-        "shadows": [],
+        "origin": {
+          "x": 106.296875,
+          "y": 40.0
+        },
         "glyphs": {
-          "count": 1
+          "count": 1,
+          "positions": [
+            [
+              0.0,
+              0.0
+            ]
+          ]
         },
         "color": {
           "r": 1.0,
@@ -123,17 +164,32 @@
           "a": 1.0,
           "space": "Srgb"
         },
-        "decorations": []
+        "decorations": [],
+        "shadows": []
       }
     },
     {
       "GlyphRun": {
         "node": 2,
-        "font": 1,
+        "font": 0,
+        "synthesis": {
+          "embolden": false,
+          "skew_degrees": null
+        },
+        "variations": [],
         "size": 16.0,
-        "shadows": [],
+        "origin": {
+          "x": 115.0,
+          "y": 96.0
+        },
         "glyphs": {
-          "count": 1
+          "count": 1,
+          "positions": [
+            [
+              0.0,
+              0.0
+            ]
+          ]
         },
         "color": {
           "r": 0.0,
@@ -142,17 +198,32 @@
           "a": 1.0,
           "space": "Srgb"
         },
-        "decorations": []
+        "decorations": [],
+        "shadows": []
       }
     },
     {
       "GlyphRun": {
         "node": 2,
-        "font": 1,
+        "font": 0,
+        "synthesis": {
+          "embolden": false,
+          "skew_degrees": null
+        },
+        "variations": [],
         "size": 16.0,
-        "shadows": [],
+        "origin": {
+          "x": 215.59375,
+          "y": 96.0
+        },
         "glyphs": {
-          "count": 1
+          "count": 1,
+          "positions": [
+            [
+              0.0,
+              0.0
+            ]
+          ]
         },
         "color": {
           "r": 0.0,
@@ -161,7 +232,8 @@
           "a": 1.0,
           "space": "Srgb"
         },
-        "decorations": []
+        "decorations": [],
+        "shadows": []
       }
     },
     {
@@ -174,7 +246,7 @@
               "y": 72.0
             },
             "size": {
-              "width": 79.0,
+              "width": 99.0,
               "height": 40.0
             }
           },
@@ -212,10 +284,44 @@
       "GlyphRun": {
         "node": 4,
         "font": 0,
+        "synthesis": {
+          "embolden": false,
+          "skew_degrees": null
+        },
+        "variations": [],
         "size": 14.0,
-        "shadows": [],
+        "origin": {
+          "x": 40.296875,
+          "y": 96.0
+        },
         "glyphs": {
-          "count": 6
+          "count": 6,
+          "positions": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              8.40625,
+              0.0
+            ],
+            [
+              16.796875,
+              0.0
+            ],
+            [
+              25.203125,
+              0.0
+            ],
+            [
+              33.59375,
+              0.0
+            ],
+            [
+              42.0,
+              0.0
+            ]
+          ]
         },
         "color": {
           "r": 1.0,
@@ -224,7 +330,8 @@
           "a": 1.0,
           "space": "Srgb"
         },
-        "decorations": []
+        "decorations": [],
+        "shadows": []
       }
     },
     {
@@ -233,11 +340,11 @@
         "shape": {
           "rect": {
             "origin": {
-              "x": 99.0,
+              "x": 125.0,
               "y": 72.0
             },
             "size": {
-              "width": 79.0,
+              "width": 91.0,
               "height": 40.0
             }
           },
@@ -275,10 +382,40 @@
       "GlyphRun": {
         "node": 6,
         "font": 0,
+        "synthesis": {
+          "embolden": false,
+          "skew_degrees": null
+        },
+        "variations": [],
         "size": 14.0,
-        "shadows": [],
+        "origin": {
+          "x": 149.5,
+          "y": 96.0
+        },
         "glyphs": {
-          "count": 5
+          "count": 5,
+          "positions": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              8.40625,
+              0.0
+            ],
+            [
+              16.796875,
+              0.0
+            ],
+            [
+              25.203125,
+              0.0
+            ],
+            [
+              33.59375,
+              0.0
+            ]
+          ]
         },
         "color": {
           "r": 0.07450980693101883,
@@ -287,7 +424,8 @@
           "a": 1.0,
           "space": "Srgb"
         },
-        "decorations": []
+        "decorations": [],
+        "shadows": []
       }
     },
     {
@@ -296,11 +434,11 @@
         "shape": {
           "rect": {
             "origin": {
-              "x": 182.0,
+              "x": 225.0,
               "y": 72.0
             },
             "size": {
-              "width": 97.0,
+              "width": 116.0,
               "height": 40.0
             }
           },
@@ -345,10 +483,52 @@
       "GlyphRun": {
         "node": 8,
         "font": 0,
+        "synthesis": {
+          "embolden": false,
+          "skew_degrees": null
+        },
+        "variations": [],
         "size": 14.0,
-        "shadows": [],
+        "origin": {
+          "x": 249.40625,
+          "y": 96.0
+        },
         "glyphs": {
-          "count": 8
+          "count": 8,
+          "positions": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              8.40625,
+              0.0
+            ],
+            [
+              16.796875,
+              0.0
+            ],
+            [
+              25.203125,
+              0.0
+            ],
+            [
+              33.59375,
+              0.0
+            ],
+            [
+              42.0,
+              0.0
+            ],
+            [
+              50.40625,
+              0.0
+            ],
+            [
+              58.796875,
+              0.0
+            ]
+          ]
         },
         "color": {
           "r": 0.2549019753932953,
@@ -357,7 +537,8 @@
           "a": 1.0,
           "space": "Srgb"
         },
-        "decorations": []
+        "decorations": [],
+        "shadows": []
       }
     }
   ],
@@ -365,20 +546,14 @@
     {
       "id": 0,
       "font": {
-        "face_index": 0
-      }
-    },
-    {
-      "id": 1,
-      "font": {
-        "face_index": 0
+        "face_index": 0,
+        "family_name": "Ohmy Golden",
+        "weight": 400,
+        "style": "Normal",
+        "is_color": false,
+        "variations": []
       }
     }
   ],
-  "diagnostics": [
-    {
-      "kind": "FontSynthesisDropped",
-      "count": 2
-    }
-  ]
+  "diagnostics": []
 }
