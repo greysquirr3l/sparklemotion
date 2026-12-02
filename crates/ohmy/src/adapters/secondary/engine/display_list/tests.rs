@@ -9,6 +9,7 @@ mod golden;
 mod images;
 mod items;
 mod order;
+mod payload;
 mod png;
 mod props;
 mod smoke;

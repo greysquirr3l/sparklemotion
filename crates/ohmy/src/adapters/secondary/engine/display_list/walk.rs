@@ -13,6 +13,7 @@ use crate::domain::fill::{Fill, FillItem};
 use crate::domain::geometry::{Point, Px, Rect, RoundedRect};
 use crate::domain::item::DisplayItem;
 
+use super::super::limits::LimitKind;
 use super::Ctx;
 use super::color;
 use super::element::{self, Opened};
@@ -47,7 +48,7 @@ pub(super) fn run(ctx: &mut Ctx<'_>) {
     // second guard in case a damaged tree lists a node twice.
     let mut visits = 0_usize;
     while let Some(task) = stack.pop() {
-        if ctx.overflowed {
+        if ctx.refused() {
             return;
         }
         match task {
@@ -59,7 +60,7 @@ pub(super) fn run(ctx: &mut Ctx<'_>) {
             } => {
                 visits = visits.saturating_add(1);
                 if visits > ctx.max_items {
-                    ctx.overflowed = true;
+                    ctx.refuse(LimitKind::DisplayItems, visits, ctx.max_items);
                     return;
                 }
                 visit(ctx, &mut stack, id, base, flex_item);

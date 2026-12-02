@@ -199,7 +199,7 @@ mod tests {
             glyphs: Vec::new(),
             color: Rgba::BLACK,
             decorations: Vec::new(),
-            shadows: Vec::new(),
+            shadows: std::sync::Arc::from([]),
         })
     }
 

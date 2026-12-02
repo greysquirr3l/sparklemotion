@@ -105,7 +105,7 @@ fn sample_list() -> Result<DisplayList, Box<dyn std::error::Error>> {
             }],
             color: Rgba::BLACK,
             decorations: Vec::new(),
-            shadows: Vec::new(),
+            shadows: std::sync::Arc::from([]),
         }),
         DisplayItem::PopClip(PopClipItem { node: NodeId(2) }),
         DisplayItem::PopStackingContext(PopStackingContextItem { node: NodeId(1) }),

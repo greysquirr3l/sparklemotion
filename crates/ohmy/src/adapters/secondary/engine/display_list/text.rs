@@ -10,6 +10,8 @@
 //! advance wide and its font's ascent plus descent tall.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::sync::Arc;
 
 use blitz_dom::node::TextBrush;
 use blitz_dom::{BaseDocument, NodeId};
@@ -29,7 +31,8 @@ use crate::domain::text::{
     TextDecoration,
 };
 
-use super::diagnostics::DiagnosticKind;
+use super::MAX_LIST;
+use super::diagnostics::{DiagnosticKind, Diagnostics};
 use super::geometry::finite;
 use super::{Ctx, color};
 use crate::domain::color::Rgba;
@@ -38,7 +41,7 @@ use crate::domain::color::Rgba;
 struct RunStyle {
     color: Rgba,
     background: Option<Rgba>,
-    shadows: Vec<TextShadow>,
+    shadows: Arc<[TextShadow]>,
     decorations: Vec<Spec>,
 }
 
@@ -51,7 +54,12 @@ struct Spec {
     underline_offset: Option<LengthPercentage>,
 }
 
-fn run_style(doc: &BaseDocument, id: NodeId, root: NodeId) -> Option<RunStyle> {
+fn run_style(
+    doc: &BaseDocument,
+    diag: &mut Diagnostics,
+    id: NodeId,
+    root: NodeId,
+) -> Option<RunStyle> {
     let node = doc.get_node(id)?;
     let style = node.primary_styles()?;
     let current = style.clone_color();
@@ -61,11 +69,13 @@ fn run_style(doc: &BaseDocument, id: NodeId, root: NodeId) -> Option<RunStyle> {
         let c = color::resolve(&style.get_background().background_color, &current);
         (c.a > 0.0).then_some(c)
     };
-    let shadows = style
-        .get_inherited_text()
-        .text_shadow
-        .0
+    let listed = &style.get_inherited_text().text_shadow.0;
+    if listed.len() > MAX_LIST {
+        diag.note(DiagnosticKind::ListTruncated, domain_id(id));
+    }
+    let shadows: Arc<[TextShadow]> = listed
         .iter()
+        .take(MAX_LIST)
         .map(|s| TextShadow {
             offset_x: Px(finite(s.horizontal.px())),
             offset_y: Px(finite(s.vertical.px())),
@@ -157,9 +167,19 @@ pub(super) fn emit_layout(
                 continue;
             };
             let owner = run_box.style().brush.id;
-            let style = styles
-                .entry(owner)
-                .or_insert_with(|| run_style(doc, owner, root));
+            let style = match styles.entry(owner) {
+                Entry::Occupied(e) => e.into_mut(),
+                Entry::Vacant(v) => {
+                    let made = run_style(doc, &mut ctx.diag, owner, root);
+                    if let Some(s) = &made {
+                        ctx.charge(s.shadows.len());
+                    }
+                    v.insert(made)
+                }
+            };
+            if ctx.refused() {
+                return;
+            }
             let Some(style) = style.as_ref() else {
                 continue;
             };
@@ -199,14 +219,20 @@ pub(super) fn emit_layout(
                 ctx.diag.note(DiagnosticKind::FontSynthesisDropped, node);
             }
             let size = finite(run.font_size() / scale);
+            // Stop collecting one glyph past the room left, so a run cannot allocate more than
+            // the payload cap before the build is refused.
             let glyphs: Vec<PositionedGlyph> = run_box
                 .positioned_glyphs()
+                .take(ctx.room().saturating_add(1))
                 .map(|g| PositionedGlyph {
                     id: GlyphId(g.id),
                     x: to_px(g.x - offset),
                     y: to_px(g.y - baseline),
                 })
                 .collect();
+            if !ctx.charge(glyphs.len()) {
+                return;
+            }
             let length = finite(advance / scale);
             let decorations = decorations_for(
                 style,
@@ -228,7 +254,7 @@ pub(super) fn emit_layout(
                 glyphs,
                 color: style.color,
                 decorations,
-                shadows: style.shadows.clone(),
+                shadows: Arc::clone(&style.shadows),
             }));
         }
     }

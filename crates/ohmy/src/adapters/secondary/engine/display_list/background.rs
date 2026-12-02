@@ -13,7 +13,7 @@ use style::properties::generated::longhands::{
     background_origin::single_value::computed_value::T as Origin,
 };
 use style::values::computed::background::BackgroundSize;
-use style::values::computed::{BackgroundRepeat, Length};
+use style::values::computed::{BackgroundRepeat, Gradient, Length};
 use style::values::generics::image::GenericImage;
 use style::values::generics::length::GenericLengthPercentageOrAuto as Lpa;
 use style::values::specified::background::BackgroundRepeatKeyword as Repeat;
@@ -27,7 +27,7 @@ use crate::domain::item::DisplayItem;
 
 use super::diagnostics::DiagnosticKind;
 use super::geometry::{BoxGeom, BoxKind, finite};
-use super::{Ctx, color, gradient};
+use super::{Ctx, MAX_LIST, color, gradient};
 
 /// The most tiles one layer emits; the rest of a fine pattern is dropped and reported.
 const MAX_TILES: u64 = 256;
@@ -160,32 +160,38 @@ fn tile_size(size: &BackgroundSize, area: Size, natural: Option<(f32, f32)>) -> 
     }
 }
 
-/// What a layer paints into each tile.
-enum Paint {
-    Gradient(Box<dyn Fn(Size) -> Option<Fill>>),
+/// What a layer paints, before its tile size is known.
+enum Paint<'a> {
+    Gradient(&'a Gradient),
+    Image(crate::domain::ids::ResourceId),
+}
+
+/// What a layer paints into each tile. Every tile of a layer has the same size, so a gradient is
+/// converted once and each tile holds a clone that shares its stops.
+enum Tiled {
+    Fill(Fill),
     Image(crate::domain::ids::ResourceId),
 }
 
 /// What the layer at `index` paints and the natural size of its image, if it has one.
-fn layer_paint(
+fn layer_paint<'a>(
     ctx: &mut Ctx<'_>,
     node: &Node,
-    image: &style::values::computed::Image,
+    image: &'a style::values::computed::Image,
     index: usize,
-    current: &style::color::AbsoluteColor,
     id: NodeId,
-) -> Option<(Paint, Option<(f32, f32)>)> {
+) -> Option<(Paint<'a>, Option<(f32, f32)>)> {
     match image {
         GenericImage::None => None,
         GenericImage::Gradient(g) => {
+            if gradient::too_long(g) {
+                ctx.diag.note(DiagnosticKind::ListTruncated, id);
+                return None;
+            }
             if gradient::approximated(g) {
                 ctx.diag.note(DiagnosticKind::GradientSpaceApproximated, id);
             }
-            let g = (**g).clone();
-            let current = *current;
-            let paint: Box<dyn Fn(Size) -> Option<Fill>> =
-                Box::new(move |size| gradient::convert(&g, size, &current));
-            Some((Paint::Gradient(paint), None))
+            Some((Paint::Gradient(g), None))
         }
         GenericImage::Url(_) => {
             let BlitzImage::Raster(raster) = node
@@ -230,7 +236,12 @@ pub(super) fn paint(
     id: NodeId,
 ) {
     let bg = style.get_background();
-    let layers = bg.background_image.0.len();
+    let listed = bg.background_image.0.len();
+    if listed > MAX_LIST {
+        ctx.diag.note(DiagnosticKind::ListTruncated, id);
+    }
+    // The lowest layers are the ones dropped: layer 0 is the topmost in CSS.
+    let layers = listed.min(MAX_LIST);
     let current = style.clone_color();
     let last_clip = cyclic(&bg.background_clip.0, layers.saturating_sub(1))
         .copied()
@@ -264,7 +275,7 @@ pub(super) fn paint(
         };
         let origin = geom.get(origin_kind).rect;
         let clip = geom.get(clip_kind);
-        let Some((paint, natural)) = layer_paint(ctx, node, image, index, &current, id) else {
+        let Some((paint, natural)) = layer_paint(ctx, node, image, index, id) else {
             continue;
         };
         let (tw, th) = tile_size(size, origin.size, natural);
@@ -292,14 +303,26 @@ pub(super) fn paint(
             ctx.diag.note(DiagnosticKind::TileLimit, id);
             continue;
         }
-        emit_tiles(ctx, id, &paint, &ax, &ay, (tw, th), clip);
+        let tiled = match paint {
+            Paint::Gradient(g) => {
+                let Some(fill) = gradient::convert(g, Size::new(Px(tw), Px(th)), &current) else {
+                    continue;
+                };
+                if !ctx.charge(gradient::stop_count(&fill)) {
+                    return;
+                }
+                Tiled::Fill(fill)
+            }
+            Paint::Image(resource) => Tiled::Image(resource),
+        };
+        emit_tiles(ctx, id, &tiled, &ax, &ay, (tw, th), clip);
     }
 }
 
 fn emit_tiles(
     ctx: &mut Ctx<'_>,
     id: NodeId,
-    paint: &Paint,
+    paint: &Tiled,
     ax: &Axis,
     ay: &Axis,
     tile: (f32, f32),
@@ -349,16 +372,12 @@ fn emit_tiles(
             RoundedRect::square(*rect)
         };
         match paint {
-            Paint::Gradient(make) => {
-                if let Some(fill) = make(rect.size) {
-                    ctx.emit(DisplayItem::Fill(FillItem {
-                        node: id,
-                        shape,
-                        fill,
-                    }));
-                }
-            }
-            Paint::Image(resource) => ctx.emit(DisplayItem::Image(ImageItem {
+            Tiled::Fill(fill) => ctx.emit(DisplayItem::Fill(FillItem {
+                node: id,
+                shape,
+                fill: fill.clone(),
+            })),
+            Tiled::Image(resource) => ctx.emit(DisplayItem::Image(ImageItem {
                 node: id,
                 resource: *resource,
                 rect: *rect,

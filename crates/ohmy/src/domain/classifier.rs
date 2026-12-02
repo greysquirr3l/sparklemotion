@@ -186,7 +186,7 @@ pub fn classify_box_shadow(shadow: &BoxShadowItem) -> Decision {
 /// Classifies a glyph run: native unless it carries text shadows. Whether externally shaped
 /// glyph ids paint correctly is the open T04 check, not a classifier concern.
 #[must_use]
-pub const fn classify_glyph_run(run: &GlyphRunItem) -> Decision {
+pub fn classify_glyph_run(run: &GlyphRunItem) -> Decision {
     if run.shadows.is_empty() {
         Decision::Native
     } else {

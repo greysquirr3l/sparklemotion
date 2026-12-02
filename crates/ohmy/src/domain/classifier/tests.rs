@@ -141,6 +141,7 @@ fn layer(kind: ShadowKind) -> ShadowLayer {
 }
 
 fn glyphs(shadows: Vec<TextShadow>) -> DisplayItem {
+    let shadows: std::sync::Arc<[TextShadow]> = shadows.into();
     DisplayItem::GlyphRun(GlyphRunItem {
         node: N,
         font: ResourceId(0),

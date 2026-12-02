@@ -70,12 +70,29 @@ use diagnostics::Diagnostics;
 pub(super) use resources::BlobCache;
 use resources::Resources;
 
+/// The most entries one shadow list or background layer list keeps. Lists past it lose their
+/// lowest layers and the build reports [`DiagnosticKind::ListTruncated`].
+pub(super) const MAX_LIST: usize = 64;
+/// The most stops one gradient may have; a gradient over it is not painted.
+pub(super) const MAX_STOPS: usize = 256;
+
+/// A limit the build crossed: which one, the value that crossed it, and the cap.
+#[derive(Clone, Copy)]
+struct Refusal {
+    limit: LimitKind,
+    observed: usize,
+    max: usize,
+}
+
 /// The state of one build.
 pub(super) struct Ctx<'a> {
     doc: &'a BaseDocument,
     items: Vec<DisplayItem>,
     max_items: usize,
-    overflowed: bool,
+    max_payload: usize,
+    /// Payload used so far: items, glyphs, shadow layers and gradient stops.
+    payload: usize,
+    refusal: Option<Refusal>,
     resources: Resources<'a>,
     diag: Diagnostics,
     /// The device pixel ratio of the viewport.
@@ -85,13 +102,49 @@ pub(super) struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    /// Adds an item unless the cap is reached, in which case the build is marked as overflowed.
+    /// Adds an item unless a cap is reached, in which case the build is refused.
     fn emit(&mut self, item: DisplayItem) {
         if self.items.len() >= self.max_items {
-            self.overflowed = true;
-        } else {
+            self.refuse(
+                LimitKind::DisplayItems,
+                self.items.len().saturating_add(1),
+                self.max_items,
+            );
+        } else if self.charge(1) {
             self.items.push(item);
         }
+    }
+
+    /// Charges `units` of payload before the memory for them is allocated. Returns false, and
+    /// refuses the build, when the cap would be crossed.
+    const fn charge(&mut self, units: usize) -> bool {
+        let total = self.payload.saturating_add(units);
+        if total > self.max_payload {
+            self.refuse(LimitKind::DisplayPayload, total, self.max_payload);
+            false
+        } else {
+            self.payload = total;
+            true
+        }
+    }
+
+    /// How many more payload units fit, so a loop can stop collecting at the cap.
+    const fn room(&self) -> usize {
+        self.max_payload.saturating_sub(self.payload)
+    }
+
+    const fn refuse(&mut self, limit: LimitKind, observed: usize, max: usize) {
+        if self.refusal.is_none() {
+            self.refusal = Some(Refusal {
+                limit,
+                observed,
+                max,
+            });
+        }
+    }
+
+    const fn refused(&self) -> bool {
+        self.refusal.is_some()
     }
 }
 
@@ -128,30 +181,27 @@ impl EngineDocument {
         self.check_layout_fresh("build_display_list")?;
         let limits = self.limits;
         let image_budget = limits.max_total_image_pixels.saturating_mul(4);
-        let (items, overflowed, resources, diag) = self.guard("build_display_list", |doc| {
+        let (items, refusal, resources, diag) = self.guard("build_display_list", |doc| {
             let mut ctx = Ctx {
                 doc,
                 items: Vec::new(),
                 max_items: limits.max_display_items,
-                overflowed: false,
+                max_payload: limits.max_display_payload,
+                payload: 0,
+                refusal: None,
                 resources: Resources::new(image_budget, &self.blobs),
                 diag: Diagnostics::default(),
                 scale: doc.viewport().scale(),
                 canvas_source: None,
             };
             walk::run(&mut ctx);
-            (
-                ctx.items,
-                ctx.overflowed,
-                ctx.resources.into_table(),
-                ctx.diag,
-            )
+            (ctx.items, ctx.refusal, ctx.resources.into_table(), ctx.diag)
         })?;
-        if overflowed {
+        if let Some(refusal) = refusal {
             return Err(EngineError::LimitExceeded {
-                limit: LimitKind::DisplayItems,
-                observed: widen(items.len()).saturating_add(1),
-                max: widen(limits.max_display_items),
+                limit: refusal.limit,
+                observed: widen(refusal.observed),
+                max: widen(refusal.max),
             });
         }
         let list = DisplayList::new(items).map_err(|_| EngineError::EnginePanic {

@@ -65,11 +65,14 @@ pub enum LimitKind {
     SelectorWork,
     /// Display items one build may emit (see `display_list`).
     DisplayItems,
+    /// Display payload one build may allocate: items, glyphs, shadow layers and gradient stops
+    /// together (see `display_list`).
+    DisplayPayload,
 }
 
 impl LimitKind {
     /// Every kind, in the order [`Limits`] declares them.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::HtmlBytes,
         Self::DomDepth,
         Self::NodeCount,
@@ -92,6 +95,7 @@ impl LimitKind {
         Self::CssRewrites,
         Self::SelectorWork,
         Self::DisplayItems,
+        Self::DisplayPayload,
     ];
 
     /// The name of the [`Limits`] field that sets this limit.
@@ -120,6 +124,7 @@ impl LimitKind {
             Self::CssRewrites => "max_css_rewrites",
             Self::SelectorWork => "max_selector_work",
             Self::DisplayItems => "max_display_items",
+            Self::DisplayPayload => "max_display_payload",
         }
     }
 }
@@ -230,6 +235,11 @@ pub struct Limits {
     /// at the default node limit. The builder emits a bounded number of items per element, so the
     /// limit only trips for a document that stacks very many background layers or glyph runs.
     pub max_display_items: usize,
+    /// Most payload units one `build_display_list` call may allocate. Default 4 000 000. A unit
+    /// is one display item, one glyph, one shadow layer or one gradient stop, each a few dozen
+    /// bytes, so the default bounds the list near 200 MB. It exists because the item count alone
+    /// does not bound memory: one item can carry a long list. See `docs/security.md`.
+    pub max_display_payload: usize,
 }
 
 impl Default for Limits {
@@ -258,6 +268,7 @@ impl Default for Limits {
             max_css_rewrites: 100_000,
             max_selector_work: DEFAULT_SELECTOR_WORK,
             max_display_items: 1_000_000,
+            max_display_payload: 4_000_000,
         }
     }
 }
@@ -290,6 +301,7 @@ impl Limits {
             max_css_rewrites: usize::MAX,
             max_selector_work: usize::MAX,
             max_display_items: usize::MAX,
+            max_display_payload: usize::MAX,
         }
     }
 
@@ -344,6 +356,7 @@ impl Limits {
             LimitKind::CssRewrites => &mut self.max_css_rewrites,
             LimitKind::SelectorWork => &mut self.max_selector_work,
             LimitKind::DisplayItems => &mut self.max_display_items,
+            LimitKind::DisplayPayload => &mut self.max_display_payload,
         }
     }
 

@@ -1,5 +1,7 @@
 //! Fills: solid colours and gradients.
 
+use std::sync::Arc;
+
 use super::color::{ColorSpace, Rgba};
 use super::geometry::{Point, RoundedRect, Size};
 use super::ids::NodeId;
@@ -28,14 +30,15 @@ pub struct ColorStop {
     pub color: Rgba,
 }
 
-/// At least two stops with finite, non-decreasing offsets.
+/// At least two stops with finite, non-decreasing offsets. The list is shared, so cloning a
+/// gradient (one per tile of a background layer) does not copy the stops.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(
     feature = "serde",
     serde(try_from = "Vec<ColorStop>", into = "Vec<ColorStop>")
 )]
-pub struct ColorStops(Vec<ColorStop>);
+pub struct ColorStops(Arc<[ColorStop]>);
 
 impl ColorStops {
     /// Parses a stop list.
@@ -57,7 +60,7 @@ impl ColorStops {
         }) {
             return Err(FillError::UnorderedOffsets);
         }
-        Ok(Self(stops))
+        Ok(Self(stops.into()))
     }
 
     /// The stops in order.
@@ -68,13 +71,13 @@ impl ColorStops {
 
     /// The number of stops, always at least two.
     #[must_use]
-    pub const fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.0.len()
     }
 
     /// Always false; a stop list holds at least two stops.
     #[must_use]
-    pub const fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 }
@@ -88,7 +91,7 @@ impl TryFrom<Vec<ColorStop>> for ColorStops {
 
 impl From<ColorStops> for Vec<ColorStop> {
     fn from(stops: ColorStops) -> Self {
-        stops.0
+        stops.0.to_vec()
     }
 }
 
@@ -171,7 +174,7 @@ impl Fill {
     pub fn two_stop_linear(angle_degrees: f32, from: Rgba, to: Rgba) -> Self {
         Self::Linear(LinearGradient {
             angle_degrees,
-            stops: ColorStops(vec![
+            stops: ColorStops(Arc::from([
                 ColorStop {
                     offset: 0.0,
                     color: from,
@@ -180,7 +183,7 @@ impl Fill {
                     offset: 1.0,
                     color: to,
                 },
-            ]),
+            ])),
             space: ColorSpace::Srgb,
             repeat: Repeat::Clamp,
         })

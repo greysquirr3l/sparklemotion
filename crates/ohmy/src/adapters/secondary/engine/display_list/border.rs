@@ -13,7 +13,7 @@ use crate::domain::shadow::{BoxShadowItem, ShadowKind, ShadowLayer};
 
 use super::diagnostics::DiagnosticKind;
 use super::geometry::{BoxGeom, finite, inflate};
-use super::{Ctx, color};
+use super::{Ctx, MAX_LIST, color};
 
 const fn style_of(s: BorderStyle) -> DomainStyle {
     match s {
@@ -128,11 +128,14 @@ pub(super) fn shadows(
     inset: bool,
 ) {
     let current = style.clone_color();
-    let layers: Vec<ShadowLayer> = style
-        .get_effects()
-        .box_shadow
-        .0
+    let listed = &style.get_effects().box_shadow.0;
+    if inset && listed.len() > MAX_LIST {
+        ctx.diag.note(DiagnosticKind::ListTruncated, id);
+    }
+    // The cap is on the whole CSS list, so the same layers survive in the outset and inset item.
+    let layers: Vec<ShadowLayer> = listed
         .iter()
+        .take(MAX_LIST)
         .filter(|s| s.inset == inset)
         .map(|s| ShadowLayer {
             kind: if inset {
@@ -148,7 +151,7 @@ pub(super) fn shadows(
         })
         .filter(|l| l.color.a > 0.0)
         .collect();
-    if layers.is_empty() {
+    if layers.is_empty() || !ctx.charge(layers.len()) {
         return;
     }
     ctx.emit(DisplayItem::BoxShadow(BoxShadowItem {

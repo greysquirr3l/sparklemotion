@@ -35,6 +35,15 @@ pub enum DiagnosticKind {
     FontSynthesisDropped,
     /// A form control or sub-document whose content is painted by a later task.
     ControlSkipped,
+    /// A list on one element was cut to the builder's per-list cap: shadow layers or background
+    /// layers beyond the first 64 (the lowest layers are dropped), or a gradient with more than
+    /// 256 stops (the gradient layer is not painted).
+    ListTruncated,
+    /// `background-clip: text`, which needs the glyph outlines as a clip. The layer is not painted
+    /// at all, so the text stays visible instead of sitting under a solid block.
+    BackgroundClipTextUnsupported,
+    /// `mask-image` or `mask` with more than one layer: only the first layer is applied.
+    MaskLayersDropped,
 }
 
 /// One kind of problem, with the first node it happened on and how many times it happened.

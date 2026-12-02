@@ -23,14 +23,12 @@ use crate::domain::fill::{
 };
 use crate::domain::geometry::{Point, Px, Size};
 
+use super::MAX_STOPS;
 use super::color;
 use super::geometry::finite;
 
 /// Intermediate stops sampled for each colour hint.
 const HINT_STEPS: usize = 8;
-/// A cap on stops so a hostile list cannot grow one item without bound.
-const MAX_STOPS: usize = 4096;
-
 struct Entry {
     color: Rgba,
     position: Option<f32>,
@@ -203,6 +201,31 @@ fn line_angle(direction: LineDirection, w: f32, h: f32) -> f32 {
             (HorizontalPositionKeyword::Left, VerticalPositionKeyword::Bottom) => 180.0 + corner,
             (HorizontalPositionKeyword::Left, VerticalPositionKeyword::Top) => 360.0 - corner,
         },
+    }
+}
+
+/// True when the gradient lists more stops and hints than the builder keeps. Such a gradient is
+/// not painted: cutting its tail would change what it looks like.
+pub(super) fn too_long(gradient: &Gradient) -> bool {
+    #[expect(
+        clippy::match_same_arms,
+        reason = "each arm has an item list of a different type"
+    )]
+    let items = match gradient {
+        GenericGradient::Linear { items, .. } => items.len(),
+        GenericGradient::Radial { items, .. } => items.len(),
+        GenericGradient::Conic { items, .. } => items.len(),
+    };
+    items > MAX_STOPS
+}
+
+/// The stops a fill holds, for charging the payload budget.
+pub(super) fn stop_count(fill: &Fill) -> usize {
+    match fill {
+        Fill::Solid(_) => 0,
+        Fill::Linear(g) => g.stops.len(),
+        Fill::Radial(g) => g.stops.len(),
+        Fill::Conic(g) => g.stops.len(),
     }
 }
 

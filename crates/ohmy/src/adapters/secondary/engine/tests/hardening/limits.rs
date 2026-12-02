@@ -38,6 +38,7 @@ fn hardening_limits_defaults_are_the_documented_values() {
         (LimitKind::CssRewrites, 100_000),
         (LimitKind::SelectorWork, 2_400_000_000),
         (LimitKind::DisplayItems, 1_000_000),
+        (LimitKind::DisplayPayload, 4_000_000),
     ];
     assert_eq!(
         expected.len(),

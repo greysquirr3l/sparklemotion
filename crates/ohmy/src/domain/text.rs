@@ -1,5 +1,7 @@
 //! Shaped text: glyph runs with decorations.
 
+use std::sync::Arc;
+
 use super::color::Rgba;
 use super::geometry::{Point, Px};
 use super::ids::{GlyphId, NodeId, ResourceId};
@@ -83,6 +85,7 @@ pub struct GlyphRunItem {
     pub color: Rgba,
     /// Decorations drawn with the run.
     pub decorations: Vec<TextDecoration>,
-    /// Text shadows.
-    pub shadows: Vec<TextShadow>,
+    /// Text shadows, first listed is painted last (CSS order). The list is shared between the
+    /// runs of one element, so cloning a run does not copy it.
+    pub shadows: Arc<[TextShadow]>,
 }
