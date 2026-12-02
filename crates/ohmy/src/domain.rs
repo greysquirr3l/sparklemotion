@@ -8,7 +8,7 @@
 //!
 //! Layout:
 //!
-//! - [`ids`], [`geometry`], [`transform`], [`color`], [`oklab`]: value objects
+//! - [`ids`], [`geometry`], [`transform`], [`color`], [`oklab`], [`gamut`]: value objects
 //! - [`fill`], [`border`], [`shadow`], [`text`], [`image`], [`path`], [`clip`], [`stacking`]:
 //!   the parts of a display item
 //! - [`item`], [`display_list`]: the item enum and the validated list
@@ -26,6 +26,7 @@ pub mod color;
 pub mod display_list;
 pub mod element_state;
 pub mod fill;
+pub mod gamut;
 pub mod geometry;
 pub mod ids;
 pub mod image;
