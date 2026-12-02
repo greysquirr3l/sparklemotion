@@ -44,6 +44,11 @@ fn main() -> Result<(), OpenWindowFailed> {
     gpui_platform::application().run({
         let failure = Rc::clone(&failure);
         move |cx: &mut App| {
+            if cx.text_system().all_font_names().is_empty() {
+                eprintln!(
+                    "[text] NoopTextSystem detected: GPUI will draw no text; enable font-kit"
+                );
+            }
             let bounds = Bounds::centered(None, size(px(500.0), px(400.0)), cx);
             let opened = cx.open_window(
                 WindowOptions {

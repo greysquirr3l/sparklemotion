@@ -157,6 +157,11 @@ fn main() -> Result<(), SpikeError> {
     gpui_platform::application().run({
         let failure = Rc::clone(&failure);
         move |cx: &mut App| {
+            if cx.text_system().all_font_names().is_empty() {
+                eprintln!(
+                    "[text] NoopTextSystem detected: GPUI will draw no text; enable font-kit"
+                );
+            }
             let session = match build_session(config, font_path.as_deref(), cx) {
                 Ok(session) => Rc::new(RefCell::new(session)),
                 Err(error) => {
