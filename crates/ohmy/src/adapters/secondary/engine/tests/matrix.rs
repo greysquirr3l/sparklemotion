@@ -167,21 +167,101 @@ fn doc_path() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/css-support-matrix.md")
 }
 
+/// Splits a table line on `|` that is not escaped, trimming every cell.
+fn split_cells(line: &str) -> Vec<String> {
+    let mut cells = vec![String::new()];
+    let mut escaped = false;
+    for c in line.trim().chars() {
+        match (escaped, c) {
+            (false, '|') => cells.push(String::new()),
+            (false, '\\') => {
+                escaped = true;
+                if let Some(last) = cells.last_mut() {
+                    last.push(c);
+                }
+            }
+            _ => {
+                escaped = false;
+                if let Some(last) = cells.last_mut() {
+                    last.push(c);
+                }
+            }
+        }
+    }
+    cells.iter().map(|c| c.trim().to_owned()).collect()
+}
+
+fn is_separator(cells: &[String]) -> bool {
+    let inner: Vec<_> = cells.iter().filter(|c| !c.is_empty()).collect();
+    !inner.is_empty()
+        && inner
+            .iter()
+            .all(|c| c.contains('-') && c.chars().all(|ch| matches!(ch, '-' | ':')))
+}
+
+/// The matrix region as data: blank lines and separator rows are dropped and every table
+/// cell is trimmed, so an editor that re-pads the table does not change the result while a
+/// changed status, answer, owner or evidence does.
+fn parse_region(region: &str) -> Vec<Vec<String>> {
+    region
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .filter_map(|l| {
+            if l.starts_with('|') {
+                let cells = split_cells(l);
+                (!is_separator(&cells)).then_some(cells)
+            } else {
+                Some(vec![l.to_owned()])
+            }
+        })
+        .collect()
+}
+
+fn region_of(text: &str) -> &str {
+    let (_, rest) = text.split_once(START).expect("start marker");
+    rest.split_once(END).expect("end marker").0
+}
+
+fn bless_requested() -> bool {
+    std::env::var("OHMY_BLESS").is_ok_and(|v| v == "1")
+}
+
 #[test]
 fn the_matrix_document_equals_what_the_engine_shows() {
     let path = doc_path();
     let text = std::fs::read_to_string(&path).expect("docs/css-support-matrix.md exists");
-    let (head, rest) = text.split_once(START).expect("start marker");
-    let (_, tail) = rest.split_once(END).expect("end marker");
-    let fresh = format!("{head}{START}\n{}{END}{tail}", render());
-    if std::env::var_os("OHMY_BLESS").is_some() {
-        std::fs::write(&path, &fresh).expect("writes");
+    let fresh_region = render();
+    if bless_requested() {
+        let (head, rest) = text.split_once(START).expect("start marker");
+        let (_, tail) = rest.split_once(END).expect("end marker");
+        let fresh = format!("{head}{START}\n{fresh_region}{END}{tail}");
+        std::fs::write(&path, fresh).expect("writes");
         return;
     }
     assert!(
-        text == fresh,
+        parse_region(region_of(&text)) == parse_region(&fresh_region),
         "docs/css-support-matrix.md is stale; run with OHMY_BLESS=1 and review the diff"
     );
+}
+
+#[test]
+fn the_comparison_ignores_table_padding_and_blank_lines() {
+    let canonical = "Totals: 1 supported.\n\n| A | B |\n|---|---|\n| x | y \\| z |\n";
+    let padded = "\nTotals: 1 supported.\n\n| A   | B         |\n| --- | :-------- |\n\n| x   | y \\| z    |\n\n";
+    assert_eq!(parse_region(canonical), parse_region(padded));
+    assert_eq!(parse_region(canonical).len(), 3);
+}
+
+#[test]
+fn the_comparison_fails_when_a_cell_or_the_totals_change() {
+    let canonical = "Totals: 1 supported.\n\n| A | B |\n|---|---|\n| x | y |\n";
+    let changed_cell = "Totals: 1 supported.\n\n| A | B |\n|---|---|\n| x | z |\n";
+    let changed_totals = "Totals: 2 supported.\n\n| A | B |\n|---|---|\n| x | y |\n";
+    let extra_column = "Totals: 1 supported.\n\n| A | B |\n|---|---|\n| x | y | w |\n";
+    assert_ne!(parse_region(canonical), parse_region(changed_cell));
+    assert_ne!(parse_region(canonical), parse_region(changed_totals));
+    assert_ne!(parse_region(canonical), parse_region(extra_column));
 }
 
 #[test]
