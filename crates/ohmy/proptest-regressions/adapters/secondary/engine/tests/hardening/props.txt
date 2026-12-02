@@ -9,3 +9,4 @@ cc 15193e1911227d9bd583397a1cc8bd585501b13929088cc04ef27b0d7e56d0e7 # shrinks to
 cc a14f50d1c00d21a288b07a1d31273d727a215f50cbe52b8cad36229b14802833 # shrinks to "<svg><g><![CDATA[<div><!--]]><link rel=stylesheet href='\\\\host\\share\\a.css'>"
 cc 11c2d3ed44f0edfe4fd26c255c4c1fa9122f0ff326553dbad5c9beba0cbd5bf0 # shrinks to "<svg><style><style>@import '';</style><?<style>@import '';</style>"
 cc fabeb29bf05fa9bc882977f4bab1ed6c35b08c28398f9f1100c56d5df6d0e4c6 # shrinks to "<svg><style><style>@import '';</style><?<style>@import '';</style>"
+cc 71c27d3ad20ee6e3ed3ebb48bd701c10aa924577db3881c145609e431bb6ad4b # shrinks to "<svg><style><!DOCTYPE html PUBLIC \"x><?<style>@import '';</style><select><option>"
