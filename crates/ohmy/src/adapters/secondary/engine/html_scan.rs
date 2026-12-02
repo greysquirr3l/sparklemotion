@@ -37,6 +37,7 @@ use super::edit::{Edit, apply, shift};
 use super::html_lengths::clamp_attribute;
 use super::limits::{Exceeded, LimitKind, Limits, widen};
 use super::loader::{LoadError, shorten};
+use super::selector_work::SelectorWork;
 
 /// Blitz stops loading nested documents at this depth, so the scan does not need to go deeper.
 const MAX_SRCDOC_DEPTH: usize = 10;
@@ -186,7 +187,7 @@ pub(super) struct HtmlReport {
     pub(super) refused: Vec<LoadError>,
     /// The summed selector weight of every `<style>` in the document, `srcdoc` documents
     /// included.
-    pub(super) selector_work: u64,
+    pub(super) selector_work: SelectorWork,
 }
 
 /// Measures `html` against the document limits and finds what to cut out. `Ok` means the scan
@@ -212,7 +213,7 @@ fn scan_document(
         depth: 2,
         columns: 0,
         spanned: Vec::new(),
-        foreign: 0,
+        foreign: Vec::new(),
         nesting,
         report: HtmlReport::default(),
     }
@@ -330,7 +331,7 @@ struct Tokenizer<'a> {
     /// For each open `table`, the `colspan` summed over its cells that have a `rowspan`.
     spanned: Vec<usize>,
     /// Open `svg` and `math` elements, where a trailing `/` does close an element.
-    foreign: usize,
+    foreign: Vec<&'a [u8]>,
     /// How many `srcdoc` levels deep this tokenizer is.
     nesting: usize,
     report: HtmlReport,
@@ -441,7 +442,15 @@ impl<'a> Tokenizer<'a> {
         self.at += 2;
         let name = self.name();
         if is_any(name, &[b"svg", b"math"]) {
-            self.foreign = self.foreign.saturating_sub(1);
+            // An end tag closes the nearest open element of its name. One that matches nothing
+            // is ignored by the parser, so `<svg></math>` is still inside the `svg`.
+            if let Some(open) = self
+                .foreign
+                .iter()
+                .rposition(|open| open.eq_ignore_ascii_case(name))
+            {
+                self.foreign.truncate(open);
+            }
         }
         if name.eq_ignore_ascii_case(b"table") {
             self.spanned.pop();
@@ -465,13 +474,13 @@ impl<'a> Tokenizer<'a> {
         self.count_table_columns(name, colspan, rowspan)?;
         let is_root_of_foreign = is_any(name, &[b"svg", b"math"]);
         if is_any(name, BREAKOUT) {
-            self.foreign = 0;
+            self.foreign.clear();
         }
         // The HTML parser ignores a trailing `/` on an element that is not void, so `<div/>` is
         // an open div. Only inside foreign content does it close the element.
-        let closed_by_slash = slash && (self.foreign > 0 || is_root_of_foreign);
+        let closed_by_slash = slash && (!self.foreign.is_empty() || is_root_of_foreign);
         if is_root_of_foreign && !closed_by_slash {
-            self.foreign = self.foreign.saturating_add(1);
+            self.foreign.push(name);
         }
         let void = is_any(name, VOID);
         if !(void || closed_by_slash || is_any(name, DEPTH_NEUTRAL)) {
@@ -482,10 +491,7 @@ impl<'a> Tokenizer<'a> {
             && self.nesting < MAX_SRCDOC_DEPTH
         {
             let nested = scan_document(&doc, self.limits, self.base, self.nodes, self.nesting + 1)?;
-            self.report.selector_work = self
-                .report
-                .selector_work
-                .saturating_add(nested.selector_work);
+            self.report.selector_work = self.report.selector_work.plus(nested.selector_work);
             if !nested.edits.is_empty() {
                 // Edits inside an entity-encoded value cannot be mapped back, so the nested
                 // document is dropped whole.
@@ -493,7 +499,9 @@ impl<'a> Tokenizer<'a> {
             }
         }
         if !closed_by_slash && is_any(name, RAW_TEXT) {
-            if self.foreign > 0 {
+            if self.foreign.is_empty() {
+                self.raw_text(name)?;
+            } else {
                 // Inside `svg` and `math` the HTML parser does not switch to raw text: tags in
                 // a `<style>` are tags. Skipping the content as text would hide a `<link>` or
                 // `<img>` from this scan, so it is tokenised as markup, and a `<style>` also
@@ -501,8 +509,6 @@ impl<'a> Tokenizer<'a> {
                 if name.eq_ignore_ascii_case(b"style") {
                     self.measure_style_ahead(name)?;
                 }
-            } else {
-                self.raw_text(name)?;
             }
         }
         Ok(())
@@ -743,10 +749,7 @@ impl<'a> Tokenizer<'a> {
                 .and_then(|b| std::str::from_utf8(b).ok())
         {
             let sheet = scan_css(css, self.limits, self.base)?;
-            self.report.selector_work = self
-                .report
-                .selector_work
-                .saturating_add(sheet.selector_work);
+            self.report.selector_work = self.report.selector_work.plus(sheet.selector_work);
             self.report.edits.extend(shift(sheet.edits, start));
             self.report.refused.extend(
                 sheet

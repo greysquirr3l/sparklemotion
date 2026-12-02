@@ -21,6 +21,7 @@ use blitz_traits::net::Url;
 use super::css_tokens::{Import, walk};
 use super::edit::Edit;
 use super::limits::{Exceeded, LimitKind, Limits, widen};
+use super::selector_work::SelectorWork;
 
 /// `@import` targets kept per sheet. The loader's request budget is the real bound; this keeps
 /// the report small for a sheet that is nothing but imports.
@@ -43,9 +44,9 @@ pub(super) struct CssReport {
     pub(super) edits: Vec<Edit>,
     /// The first targets that were refused, for the error report.
     pub(super) refused: Vec<String>,
-    /// How much cascade work the selectors of this sheet add, in the units of
-    /// [`selector_work`](super::selector_work).
-    pub(super) selector_work: u64,
+    /// How much cascade work the selectors of this sheet add, by shape (see
+    /// [`selector_work`](super::selector_work)).
+    pub(super) selector_work: SelectorWork,
 }
 
 /// Measures `css` against the stylesheet limits. `base` is the URL `@import` targets resolve
@@ -68,7 +69,10 @@ fn scan(css: &str, limits: &Limits, base: Option<&Url>) -> Result<CssReport, Exc
     // number is clamped to what the layout engine can carry. The edits do not overlap: a number
     // is not an `@import` keyword.
     report.edits = found.numbers;
-    report.selector_work = found.selector_work;
+    report.selector_work = SelectorWork {
+        tokens: report.selector_work.tokens,
+        ..found.work
+    };
     if let Some(base) = base {
         for import in found.imports {
             note_import(import, base, &mut report);
@@ -116,6 +120,12 @@ struct Scanner<'a> {
     parens: usize,
     /// The prelude is an at-rule; it is not a selector and is not measured.
     at_rule: bool,
+    /// Tokens of the selectors before a comma in the prelude being read. They count once a `{`
+    /// shows the prelude was a selector list, and not when a `;` or `}` shows it was a
+    /// declaration (`font-family: a, b`).
+    pending_tokens: u64,
+    /// Tokens of every selector read so far.
+    selector_tokens: u64,
 }
 
 /// What the selector read so far ends with, which decides whether whitespace is a combinator.
@@ -147,6 +157,8 @@ impl<'a> Scanner<'a> {
             ident_start: 0,
             parens: 0,
             at_rule: false,
+            pending_tokens: 0,
+            selector_tokens: 0,
         }
     }
 
@@ -195,6 +207,8 @@ impl<'a> Scanner<'a> {
                 }
                 b',' => {
                     if self.parens == 0 {
+                        self.pending_tokens =
+                            self.pending_tokens.saturating_add(widen(self.tokens));
                         self.tokens = 0;
                         self.edge = Edge::Open;
                     }
@@ -228,7 +242,13 @@ impl<'a> Scanner<'a> {
                 _ => self.at += 1,
             }
         }
-        Ok(CssReport::default())
+        Ok(CssReport {
+            selector_work: SelectorWork {
+                tokens: self.selector_tokens,
+                ..SelectorWork::default()
+            },
+            ..CssReport::default()
+        })
     }
 
     /// An operand token: counts the descendant combinator before it when whitespace separated
@@ -261,12 +281,17 @@ impl<'a> Scanner<'a> {
         self.in_ident = false;
         self.parens = 0;
         self.at_rule = false;
+        self.pending_tokens = 0;
     }
 
     fn open(&mut self) -> Result<(), Exceeded> {
         if !self.at_rule {
             self.limits
                 .check(LimitKind::SelectorComplexity, widen(self.tokens))?;
+            self.selector_tokens = self
+                .selector_tokens
+                .saturating_add(self.pending_tokens)
+                .saturating_add(widen(self.tokens));
         }
         self.depth = self.depth.saturating_add(1);
         self.limits
@@ -363,9 +388,8 @@ impl<'a> Scanner<'a> {
     }
 }
 
-/// The cascade work of the selectors in `css`, in the units of
-/// [`selector_work`](super::selector_work). Text that nests too deeply to walk counts as nothing,
+/// The cascade work of the selectors in `css`. Text that crosses a limit counts as nothing,
 /// because it is refused before it is stored.
-pub(super) fn selector_work_of(css: &str) -> u64 {
-    walk(css, false).map_or(0, |found| found.selector_work)
+pub(super) fn selector_work_of(css: &str, limits: &Limits) -> SelectorWork {
+    scan_declarations(css, limits).map_or_else(|_| SelectorWork::default(), |r| r.selector_work)
 }

@@ -4,6 +4,8 @@
 //! Every case prints what the engine did. A case that ends the process is a crash: the exit
 //! code is not 0 and the last line is not `ok`.
 
+use std::fmt::Write as _;
+
 use ohmy::adapters::secondary::engine::{EngineDocument, EngineOptions, Limits};
 
 fn probe(name: &str, html: &str) {
@@ -54,6 +56,22 @@ fn main() {
         "<table><tr><td colspan=70000>x</td></tr></table>",
     );
     probe("self-closing divs", &"<div/>".repeat(90_000));
+
+    // A bad URL after a comment the HTML5 tokenizer closes early.
+    probe("abrupt comment", "<!--><img src='http://['>");
+    probe("abrupt dash comment", "<!---><style>@import '';</style>");
+    probe("bang-closed comment", "<!-- a --!><img src='http://['>");
+
+    // The cost of sibling selectors over a wide run, which the estimate must refuse.
+    let mut rules = String::new();
+    for i in 0..500 {
+        let _ = write!(rules, "p.a:not(.z{i}):nth-child(2n+{i}) + p{{color:red}}");
+    }
+    let wide = format!(
+        "<style>{rules}</style><div>{}</div>",
+        "<p class=a>x</p>".repeat(9_500)
+    );
+    probe("500 nth-child + rules over 9 500 siblings", &wide);
 
     // A stack that the default depth limit must survive.
     let deep = "<div>".repeat(254);

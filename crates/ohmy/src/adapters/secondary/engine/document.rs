@@ -22,7 +22,7 @@ use super::html_scan::scan_html;
 use super::limits::{LimitKind, Limits, widen};
 use super::loader::{LoadError, ResourceLoader};
 use super::provider::{ErrorLog, ErrorSink, LoaderNetProvider};
-use super::selector_work::WorkTally;
+use super::selector_work::{SelectorWork, WorkTally};
 
 /// The base URL of a document that was not given one.
 const DEFAULT_BASE_URL: &str = "embedded://document/";
@@ -74,8 +74,8 @@ impl EngineOptions {
 /// Stylesheet text that passed the CSS limits, with the clamps and cuts applied.
 pub(super) struct CheckedCss<'a> {
     pub(super) text: Cow<'a, str>,
-    /// The cascade work of its selectors, in the units of `selector_work`.
-    pub(super) work: u64,
+    /// The cascade work of its selectors, by shape (see `selector_work`).
+    pub(super) work: SelectorWork,
 }
 
 /// A parsed document with its cascade and layout. Every operation that names a node takes a
@@ -257,6 +257,8 @@ impl EngineDocument {
         })??;
         // The sheets the loader returned while the tree was built are already in the tally.
         work.raise_siblings(size.max_siblings);
+        work.raise_elements(size.elements);
+        work.raise_elements(size.elements);
         work.check(&limits)?;
         Ok(Self {
             doc,
@@ -379,6 +381,9 @@ impl EngineDocument {
         // The style element and its text node.
         self.limits
             .check(LimitKind::NodeCount, widen(self.nodes.saturating_add(2)))?;
+        // The style element is one more element for the selectors to be tried on.
+        self.work
+            .try_raise_elements(self.work.elements().saturating_add(1), &self.limits)?;
         self.work.try_add(css.work, &self.limits)?;
         let id = self.guard_mut("add_stylesheet", |doc| {
             let host = doc

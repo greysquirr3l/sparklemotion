@@ -36,7 +36,7 @@ fn hardening_limits_defaults_are_the_documented_values() {
         (LimitKind::CssNestingDepth, 32),
         (LimitKind::CssRules, 50_000),
         (LimitKind::CssRewrites, 100_000),
-        (LimitKind::SelectorWork, 60_000_000),
+        (LimitKind::SelectorWork, 2_400_000_000),
     ];
     assert_eq!(
         expected.len(),

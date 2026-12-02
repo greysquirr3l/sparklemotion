@@ -15,7 +15,7 @@ const MIB: usize = 1024 * KIB;
 pub(super) const DEFAULT_RECORDED_ERRORS: usize = 256;
 
 /// The default for [`Limits::max_selector_work`].
-const DEFAULT_SELECTOR_WORK: usize = 60_000_000;
+const DEFAULT_SELECTOR_WORK: usize = 2_400_000_000;
 
 /// Which limit tripped. The `Display` form is the field name on [`Limits`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -214,11 +214,13 @@ pub struct Limits {
     /// Most rewrites the CSS shim may apply to one document. Default 100 000. The CSS shim
     /// enforces it; the engine adapter does not read it.
     pub max_css_rewrites: usize,
-    /// Largest estimated cascade work, which is the summed weight of the document's expensive
-    /// selectors times the square of the most children any one parent has. Default 60 000 000.
-    /// Blitz's cascade cannot be interrupted, and sibling-heavy selectors (`p:has(~ p ~ p)`)
-    /// cost time that grows faster than the node count. See `docs/security.md` for what the
-    /// default admits, how it was measured, and why it is an estimate and not a proof.
+    /// Largest estimated cascade work, in nanoseconds on the machine the model was measured on.
+    /// Default 2 400 000 000 (about 2.4 s). Blitz's cascade cannot be interrupted, and
+    /// sibling-heavy selectors (`p:has(~ p ~ p)`, `p:nth-child(2n+1) + p`) cost time that grows
+    /// faster than the node count, so the estimate charges selectors against the sibling count
+    /// squared, the sibling position, and the number of rules times the number of nodes. See
+    /// `docs/security.md` for what the default admits, how it was measured, and why it is an
+    /// estimate and not a proof.
     pub max_selector_work: usize,
 }
 

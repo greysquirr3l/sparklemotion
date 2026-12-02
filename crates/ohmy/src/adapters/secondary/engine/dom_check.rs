@@ -14,6 +14,8 @@ use super::limits::{Exceeded, LimitKind, Limits, widen};
 pub(super) struct TreeSize {
     /// Nodes in the tree.
     pub(super) nodes: usize,
+    /// Element nodes in the tree, which the cascade-cost estimate charges selectors against.
+    pub(super) elements: usize,
     /// The most element children any one parent has, which the cascade-cost estimate squares.
     pub(super) max_siblings: usize,
 }
@@ -22,12 +24,16 @@ pub(super) struct TreeSize {
 pub(super) fn check_tree(doc: &BaseDocument, limits: &Limits) -> Result<TreeSize, Exceeded> {
     let mut nodes = 0_usize;
     let mut max_siblings = 0_usize;
+    let mut element_count = 0_usize;
     let mut stack = vec![(doc.root_node().id, 0_usize)];
     while let Some((id, depth)) = stack.pop() {
         let Some(node) = doc.get_node(id) else {
             continue;
         };
         nodes = nodes.saturating_add(1);
+        if node.is_element() {
+            element_count = element_count.saturating_add(1);
+        }
         limits.check(LimitKind::NodeCount, widen(nodes))?;
         if let Some(attrs) = node.attrs() {
             limits.check(LimitKind::AttributeCount, widen(attrs.len()))?;
@@ -49,6 +55,7 @@ pub(super) fn check_tree(doc: &BaseDocument, limits: &Limits) -> Result<TreeSize
     }
     Ok(TreeSize {
         nodes,
+        elements: element_count,
         max_siblings,
     })
 }

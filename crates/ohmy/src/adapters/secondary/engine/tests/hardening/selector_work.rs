@@ -5,14 +5,21 @@
 use super::support::base;
 use super::support::{MapLoader, each, options, tripped};
 use crate::adapters::secondary::engine::css_scan::scan_css;
+use crate::adapters::secondary::engine::selector_work::{SelectorWork, estimate};
 use crate::adapters::secondary::engine::{
     EngineDocument, EngineError, EngineOptions, LimitKind, Limits,
 };
 
-fn work(css: &str) -> u64 {
+fn full(css: &str) -> SelectorWork {
     scan_css(css, &Limits::default(), &base())
         .expect("scans")
         .selector_work
+}
+
+/// The weight of the sibling combinators in `css`: what is charged against the square of the
+/// siblings.
+fn work(css: &str) -> u64 {
+    full(css).weight
 }
 
 /// `count` sibling paragraphs under one `div`.
@@ -41,21 +48,279 @@ fn hardening_work_the_shape_of_a_selector_sets_its_weight() {
     ] {
         assert_eq!(work(css), 0, "{css}");
     }
-    // A `~` outside `:has(` weighs 6 and each selector in a list weighs on its own.
-    assert_eq!(work(".x ~ p{color:red}"), 6);
-    assert_eq!(work(".x ~ p, .y ~ p ~ i{color:red}"), 6 + 12);
-    assert_eq!(work(":is(a ~ b){color:red}"), 6);
-    assert_eq!(work(":not(a ~ b){color:red}"), 6);
-    assert_eq!(work("@media print{.x ~ p{color:red}}"), 6);
-    // A `~` inside `:has(` weighs 16 each.
-    assert_eq!(work("p:has(~ p){color:red}"), 16);
-    assert_eq!(work("p:has(~ p ~ p){color:blue}"), 32);
-    assert_eq!(work("p:has(~ p ~ p ~ p){color:blue}"), 48);
-    assert_eq!(work("p:has(~ p + p){color:blue}"), 16);
-    assert_eq!(work(":is(p, div):has(~ p ~ p){color:red}"), 32);
-    assert_eq!(work("p:has(~ a), p:has(~ b){color:red}"), 32);
+    // A `~` outside `:has(` weighs 240 and each selector in a list weighs on its own.
+    assert_eq!(work(".x ~ p{color:red}"), 240);
+    assert_eq!(work(".x ~ p, .y ~ p ~ i{color:red}"), 240 + 480);
+    assert_eq!(work(":is(a ~ b){color:red}"), 240);
+    assert_eq!(work(":not(a ~ b){color:red}"), 240);
+    assert_eq!(work("@media print{.x ~ p{color:red}}"), 240);
+    // A `~` inside `:has(` weighs 640 each.
+    assert_eq!(work("p:has(~ p){color:red}"), 640);
+    assert_eq!(work("p:has(~ p ~ p){color:blue}"), 1280);
+    assert_eq!(work("p:has(~ p ~ p ~ p){color:blue}"), 1920);
+    assert_eq!(work("p:has(~ p + p){color:blue}"), 640);
+    assert_eq!(work(":is(p, div):has(~ p ~ p){color:red}"), 1280);
+    assert_eq!(work("p:has(~ a), p:has(~ b){color:red}"), 1280);
     // Stylo reads an escaped name as the name, and so does the estimate.
-    assert_eq!(work("p:\\68 as(~ p ~ p){color:blue}"), 32);
+    assert_eq!(work("p:\\68 as(~ p ~ p){color:blue}"), 1280);
+}
+
+#[test]
+fn hardening_work_the_other_shapes_are_counted_by_selector() {
+    let shape = |css: &str| {
+        let work = full(css);
+        (work.nth, work.adjacent, work.tokens)
+    };
+    // `:nth-*` alone is counted, however it is spelled, and so is each selector in a list.
+    assert_eq!(shape("p:nth-child(2n+1){color:red}"), (1, 0, 6));
+    assert_eq!(shape("p:NTH-LAST-OF-TYPE(odd){color:red}").0, 1);
+    assert_eq!(
+        shape("p:nth-of-type(2), p:nth-last-child(2){color:red}").0,
+        2
+    );
+    assert_eq!(shape("p:not(:nth-child(2n+N)){color:red}").0, 1);
+    // `+` and `~` are counted whether or not an `:nth-*` goes with them, and a joined selector is
+    // charged as joined only.
+    assert_eq!(shape("p + p{color:red}"), (0, 1, 3));
+    assert_eq!(shape("p:nth-child(2n+1) + p{color:red}").0, 0);
+    assert_eq!(shape("p:nth-child(2n+1) + p{color:red}").1, 1);
+    assert_eq!(shape("p:has(+ p){color:red}").1, 1);
+    assert_eq!(shape(".x ~ p{color:red}").1, 1);
+    // `2n+1` in the argument is an expression and not a combinator.
+    assert_eq!(shape("p:nth-child(2n+1){color:red}").1, 0);
+    // Tokens are counted for every selector in a list, and not for a declaration's commas or an
+    // at-rule's prelude.
+    assert_eq!(shape("p, a{color:red}").2, 2);
+    assert_eq!(shape("p{font-family:a, b, c;transition:a 1s, b 2s}").2, 1);
+    assert_eq!(shape("@media (a), (b){p{color:red}}").2, 1);
+    assert_eq!(shape("@font-face{font-family:F}").2, 0);
+    assert_eq!(shape("p{color:red}p{color:blue}").2, 2);
+}
+
+/// The estimate of a document, or `None` when parsing refused it as over the selector budget.
+fn estimated(html: &str) -> Option<u64> {
+    match EngineDocument::from_html(html, EngineOptions::default()) {
+        Ok(doc) => Some(estimate(
+            doc.work.work(),
+            doc.work.siblings(),
+            doc.work.elements(),
+        )),
+        Err(EngineError::LimitExceeded {
+            limit: LimitKind::SelectorWork,
+            ..
+        }) => None,
+        Err(other) => panic!("{other}"),
+    }
+}
+
+/// `count` sibling `<p class=a>` under one `div`, and the style element with `count` rules of
+/// `rule(i)`.
+fn page(siblings: usize, rules: usize, rule: impl Fn(usize) -> String) -> String {
+    format!(
+        "<style>{}</style><div>{}</div>",
+        each(rules, rule),
+        "<p class=a>x</p>".repeat(siblings)
+    )
+}
+
+#[test]
+fn hardening_work_the_evaluators_nth_child_attack_is_refused_by_count() {
+    // 2 000 rules (100 KB) over 9 500 siblings took 43 s of cascade with default limits and an
+    // estimate of 0. The test asserts on the estimate, not on a clock.
+    let nth_adjacent = |i| format!("p.a:not(.z{i}):nth-child(2n+{i}) + p{{color:red}}");
+    let plain_nth_adjacent = |i| format!("p:nth-child(2n+{i}) + p{{color:red}}");
+    let adjacent = |i| format!("p.a:not(.z{i}) + p{{color:red}}");
+    for (name, rule) in [
+        ("nth + adjacent", &nth_adjacent as &dyn Fn(usize) -> String),
+        ("bare nth + adjacent", &plain_nth_adjacent),
+        ("adjacent", &adjacent),
+    ] {
+        for rules in [2_000, 500, 100] {
+            assert_eq!(
+                tripped(&page(9_500, rules, rule), Limits::default()),
+                Some(LimitKind::SelectorWork),
+                "{name}: {rules} rules over 9 500 siblings"
+            );
+        }
+        // A few rules over a wide run, and many rules over a short one, are admitted.
+        assert!(
+            estimated(&page(9_500, 20, rule)).is_some(),
+            "{name}: 20 rules over 9 500 siblings"
+        );
+        assert!(
+            estimated(&page(500, 400, rule)).is_some(),
+            "{name}: 400 rules over 500 siblings"
+        );
+    }
+}
+
+#[test]
+fn hardening_work_the_nth_child_rules_alone_are_charged_by_node() {
+    // 8 000 rules of `p.a:not(.zN):nth-child(2n+N)` over 9 500 siblings took 9 to 11 s: linear
+    // in the rules, but not cheap.
+    let nth = |i| format!("p.a:not(.z{i}):nth-child(2n+{i}){{color:red}}");
+    assert_eq!(
+        tripped(&page(9_500, 8_000, nth), Limits::default()),
+        Some(LimitKind::SelectorWork)
+    );
+    assert!(estimated(&page(9_500, 400, nth)).is_some());
+    let nth_last = |i| format!("p.a:nth-last-of-type(2n+{i}){{color:red}}");
+    assert_eq!(
+        tripped(&page(9_500, 8_000, nth_last), Limits::default()),
+        Some(LimitKind::SelectorWork)
+    );
+}
+
+#[test]
+fn hardening_work_the_estimate_is_exact_at_its_edge() {
+    // The estimate is a counter, so the edge can be found without a clock: the most rules of
+    // one shape that fit, and one more that does not.
+    let rule = |i| format!("p:nth-child(2n+{i}) + p{{color:red}}");
+    let limit = Limits::default().get(LimitKind::SelectorWork);
+    // Binary search for the largest count that is admitted.
+    let (mut low, mut high) = (1_usize, 4_000_usize);
+    assert!(estimated(&page(2_000, low, rule)).is_some());
+    assert!(estimated(&page(2_000, high, rule)).is_none());
+    while high - low > 1 {
+        let middle = low + (high - low) / 2;
+        if estimated(&page(2_000, middle, rule)).is_some() {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    let fits = low;
+    let over = estimated(&page(2_000, fits, rule)).expect("fits");
+    assert!(over <= u64::try_from(limit).expect("fits"));
+    assert!(estimated(&page(2_000, fits + 1, rule)).is_none());
+}
+
+#[test]
+fn hardening_work_the_estimate_grows_with_siblings_and_with_rules() {
+    let css = |rules: usize| each(rules, |i| format!(".a{i} + p{{color:red}}"));
+    let at = |siblings: usize, rules: usize| {
+        let html = format!(
+            "<style>{}</style><div>{}</div>",
+            css(rules),
+            "<p>x</p>".repeat(siblings)
+        );
+        estimated(&html).expect("admitted")
+    };
+    assert!(at(2_000, 10) > at(1_000, 10), "siblings");
+    assert!(at(1_000, 20) > at(1_000, 10), "rules");
+    // Twice the siblings is more than twice the estimate, for a sibling selector.
+    assert!(at(2_000, 10) > 2 * at(1_000, 10));
+}
+
+#[test]
+fn hardening_work_the_attack_is_refused_wherever_the_sheet_comes_from() {
+    let heavy = each(500, |i| {
+        format!("p.a:not(.z{i}):nth-child(2n+{i}) + p{{color:red}}")
+    });
+    let body = format!("<div>{}</div>", "<p class=a>x</p>".repeat(9_500));
+
+    // add_stylesheet
+    let mut doc = EngineDocument::from_html(&body, EngineOptions::default()).expect("parses");
+    let error = doc.add_stylesheet(&heavy).expect_err("over budget");
+    assert!(
+        matches!(
+            error,
+            EngineError::LimitExceeded {
+                limit: LimitKind::SelectorWork,
+                ..
+            }
+        ),
+        "{error}"
+    );
+    assert!(!doc.is_poisoned());
+    doc.add_stylesheet("p.a + p{color:red}")
+        .expect("one rule fits");
+
+    // set_text and append_text under a style element
+    let html = format!("<style>p{{color:red}}</style>{body}");
+    let mut doc = EngineDocument::from_html(&html, EngineOptions::default()).expect("parses");
+    let style = doc.query_selector("style").expect("query").expect("style");
+    assert!(doc.set_text(style, &heavy).is_err());
+    assert!(doc.append_text(style, &heavy).is_err());
+    doc.set_text(style, "p.a + p{color:red}")
+        .expect("one rule fits");
+
+    // a sheet the loader returns
+    let loader = MapLoader::new([("/heavy.css", heavy.clone().into_bytes())]);
+    let html = format!("<link rel=stylesheet href=heavy.css>{body}");
+    let error = EngineDocument::from_html(&html, options(&loader, Limits::default()))
+        .expect_err("over budget");
+    assert!(
+        matches!(
+            error,
+            EngineError::LimitExceeded {
+                limit: LimitKind::SelectorWork,
+                ..
+            }
+        ),
+        "{error}"
+    );
+
+    // the style element in the source
+    assert_eq!(
+        tripped(&format!("<style>{heavy}</style>{body}"), Limits::default()),
+        Some(LimitKind::SelectorWork)
+    );
+}
+
+#[test]
+fn hardening_work_growing_the_tree_is_held_to_the_rules_times_nodes_estimate() {
+    // 300 `+` rules over a short list are fine, and each element appended raises the node
+    // count and the sibling run until the estimate is over the budget.
+    let html = page(50, 300, |i| format!(".k{i} + p{{color:red}}"));
+    let mut doc = EngineDocument::from_html(&html, EngineOptions::default()).expect("parses");
+    let div = doc.query_selector("div").expect("query").expect("div");
+    let mut added = 0;
+    let error = loop {
+        match doc.append_element(div, "p") {
+            Ok(_) => added += 1,
+            Err(e) => break e,
+        }
+        assert!(added < 19_000, "the growth was never refused");
+    };
+    assert!(
+        matches!(
+            error,
+            EngineError::LimitExceeded {
+                limit: LimitKind::SelectorWork,
+                ..
+            }
+        ),
+        "{error}"
+    );
+    assert!(added > 100, "{added}");
+    assert!(!doc.is_poisoned());
+}
+
+#[test]
+fn hardening_work_the_attack_is_refused_quickly_and_without_a_tree() {
+    // A refusal at parse costs the scan. Nothing is built, so a hostile sheet of the largest
+    // size the limits allow is turned away before Blitz sees the document.
+    let heavy = each(20_000, |i| {
+        format!("p.a:not(.z{i}):nth-child(2n+{i}) + p{{color:red}}")
+    });
+    let html = format!(
+        "<style>{heavy}</style><div>{}</div>",
+        "<p class=a>x</p>".repeat(9_500)
+    );
+    assert!(html.len() > 1_000_000);
+    let error = EngineDocument::from_html(&html, EngineOptions::default());
+    assert!(
+        matches!(
+            error,
+            Err(EngineError::LimitExceeded {
+                limit: LimitKind::StylesheetBytes | LimitKind::SelectorWork,
+                ..
+            })
+        ),
+        "{:?}",
+        error.err()
+    );
 }
 
 #[test]
@@ -140,7 +405,7 @@ fn hardening_work_a_stylesheet_added_later_is_held_to_the_same_estimate() {
     assert!(!doc.is_poisoned());
     doc.resolve(0.0).expect("resolves");
     assert!(doc.text_content(before).is_ok());
-    // One `~` fits at 2 000 siblings: 6 x 2 000^2 is 2.4e7, and the limit is 6e7.
+    // One `~` fits at 2 000 siblings: 240 x 2 000^2 is 9.6e8, and the limit is 2.4e9.
     doc.add_stylesheet(".x ~ p{color:blue}").expect("fits");
     doc.add_stylesheet(".y ~ p{color:blue}").expect("fits");
     assert!(doc.add_stylesheet(".z ~ p, .w ~ p{color:blue}").is_err());
@@ -167,7 +432,7 @@ fn hardening_work_style_text_changed_through_the_api_is_held_to_it() {
             "{result:?}"
         );
     }
-    // At 2 800 siblings one `~` weighs 4.7e7 and two weigh 9.4e7, so replacing the text swaps
+    // At 2 800 siblings one `~` costs 1.9e9 and two cost 3.8e9, so replacing the text swaps
     // its weight and appending adds to it.
     doc.set_text(style, ".a ~ p{color:blue}").expect("fits");
     doc.set_text(style, ".b ~ p{color:blue}")
@@ -186,7 +451,8 @@ fn hardening_work_growing_the_siblings_is_held_to_it() {
     );
     let mut doc = EngineDocument::from_html(&html, EngineOptions::default()).expect("parses");
     let div = doc.query_selector("div").expect("query").expect("div");
-    // 32 x 1369^2 is 59 981 000, under 60 000 000, and 32 x 1370^2 is over.
+    // 1 280 x 1369^2 is 2 398 926 080 and the tokens add a little, so the 1 369th sibling is the
+    // one that is refused (1 000 + 368 fit).
     let mut added = 0;
     let error = loop {
         match doc.append_element(div, "p") {
@@ -205,7 +471,7 @@ fn hardening_work_growing_the_siblings_is_held_to_it() {
         ),
         "{error}"
     );
-    assert_eq!(added, 369);
+    assert_eq!(added, 368);
     assert!(!doc.is_poisoned());
     // Another parent is not affected.
     let body = doc.query_selector("body").expect("query").expect("body");
@@ -291,6 +557,53 @@ fn hardening_work_legitimate_heavy_pages_are_admitted() {
         "<td>x</td>".repeat(118)
     );
     EngineDocument::from_html(&html, EngineOptions::default()).expect("admitted");
+}
+
+#[test]
+fn hardening_work_a_bootstrap_sized_page_and_a_long_article_are_admitted() {
+    // The shapes real sites have, sized past most of them: a 6 000-rule framework sheet over
+    // 2 000 elements (every rule a class, descendant, child, `:not`, list or `+`), and a
+    // 5 000-paragraph article with 300 rules (a `~` rule over that many siblings is refused by
+    // design, see `docs/security.md`). The estimate must be well inside the budget so
+    // an ordinary page with more of either is admitted too. Nothing here is timed.
+    let budget = u64::try_from(Limits::default().get(LimitKind::SelectorWork)).expect("fits");
+    let framework = each(6_000, |i| match i % 8 {
+        0 => format!(".c{} {{color:red}}", i % 400),
+        1 => format!(".c{} .c{} {{color:red}}", i % 400, (i * 7) % 400),
+        2 => format!(".c{} > .c{} {{color:red}}", i % 400, (i * 3) % 400),
+        3 => format!("a.c{}:hover {{color:red}}", i % 400),
+        4 => format!(".c{}:not(.c{}) {{color:red}}", i % 400, (i * 5) % 400),
+        5 => format!("div.c{} span.c{} {{color:red}}", i % 400, (i * 11) % 400),
+        6 => format!(".c{}, .c{} {{color:red}}", i % 400, (i * 13) % 400),
+        _ => format!(".c{}:nth-child(2n+1) {{color:red}}", i % 400),
+    });
+    let elements = each(660, |i| {
+        format!(
+            "<div class='c{} c{}'><span class='c{}'>x</span><a class='c{}'>y</a></div>",
+            i % 400,
+            (i * 7) % 400,
+            (i * 3) % 400,
+            (i * 11) % 400
+        )
+    });
+    let html = format!("<style>{framework}</style>{elements}");
+    let framework_estimate = estimated(&html).expect("a framework-sized sheet is admitted");
+    // The model charges this page about 0.6 s (a release build resolves it in 0.1 s).
+    assert!(framework_estimate < budget / 2, "{framework_estimate}");
+
+    // Ten of the 300 rules are `+` rules, which is more than most stylesheets hold.
+    let article_rules = each(300, |i| match i % 30 {
+        1 => format!("p + p.k{i} {{margin:0}}"),
+        2..=5 => format!("p:nth-child(2n+1).k{i} {{color:red}}"),
+        6..=10 => format!("p:not(.k{i}) {{color:blue}}"),
+        _ => format!("article p.k{i} {{color:red}}"),
+    });
+    let html = format!(
+        "<style>{article_rules}</style><article>{}</article>",
+        "<p>words</p>".repeat(5_000)
+    );
+    let article_estimate = estimated(&html).expect("a long article is admitted");
+    assert!(article_estimate < budget / 2, "{article_estimate}");
 }
 
 #[test]

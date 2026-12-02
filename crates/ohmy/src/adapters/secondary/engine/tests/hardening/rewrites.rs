@@ -356,10 +356,17 @@ fn hardening_rewrite_real_pages_come_through_byte_for_byte() {
             }
         }
         eprintln!(
-            "{name}: {} bytes, byte-identical, selector weight {}, widest sibling run {}",
+            "{name}: {} bytes, byte-identical, selector work {:?}, widest sibling run {}, \
+             {} elements, estimate {}",
             source.len(),
-            doc.work.weight(),
-            doc.work.siblings()
+            doc.work.work(),
+            doc.work.siblings(),
+            doc.work.elements(),
+            crate::adapters::secondary::engine::selector_work::estimate(
+                doc.work.work(),
+                doc.work.siblings(),
+                doc.work.elements()
+            )
         );
     }
     assert!(problems.is_empty(), "{problems:#?}");

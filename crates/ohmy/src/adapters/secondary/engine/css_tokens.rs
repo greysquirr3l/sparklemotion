@@ -23,7 +23,7 @@ use cssparser::{ParseError, Parser, Token};
 
 use super::edit::Edit;
 use super::limits::{Exceeded, LimitKind, widen};
-use super::selector_work::SelectorShape;
+use super::selector_work::{SelectorShape, SelectorWork};
 
 /// A bound on the magnitude of a number, and the text a number over it is replaced with.
 #[derive(Debug, Clone, Copy)]
@@ -104,8 +104,9 @@ pub(super) struct Walk {
     pub(super) numbers: Vec<Edit>,
     /// Every `@import`, in source order.
     pub(super) imports: Vec<Import>,
-    /// The summed cost of the selectors, in the units of [`selector_work`](super::selector_work).
-    pub(super) selector_work: u64,
+    /// The summed cost of the selectors by shape (see [`selector_work`](super::selector_work)).
+    /// The token count is the measuring pass's to fill in, not this walk's.
+    pub(super) work: SelectorWork,
 }
 
 struct Context {
@@ -219,6 +220,7 @@ fn tokens(css: &str, parser: &mut Parser<'_>, context: &mut Context, depth: usiz
             }
             Token::Comma if frame.rules => finish_selector(context, &reading),
             Token::Delim('~') if frame.selector => context.shape.tilde(frame.in_has),
+            Token::Delim('+') if frame.selector => context.shape.plus(),
             Token::AtKeyword(name) => {
                 reading.at_rule = true;
                 if context.imports && name.eq_ignore_ascii_case("import") {
@@ -236,6 +238,12 @@ fn tokens(css: &str, parser: &mut Parser<'_>, context: &mut Context, depth: usiz
                         max: widen(MAX_BLOCK_DEPTH),
                     });
                     return;
+                }
+                if let Token::Function(name) = &token
+                    && colon_before
+                    && frame.selector
+                {
+                    context.shape.function(name);
                 }
                 let nested_frame = nested_frame(&token, frame, colon_before);
                 if matches!(token, Token::CurlyBracketBlock) && frame.rules {
@@ -294,10 +302,7 @@ fn nested_frame(token: &Token<'_>, frame: Frame, colon_before: bool) -> Frame {
 /// Adds the cost of the selector just read to the total, unless the prelude is an at-rule.
 fn finish_selector(context: &mut Context, reading: &Reading) {
     if !reading.at_rule {
-        context.walk.selector_work = context
-            .walk
-            .selector_work
-            .saturating_add(context.shape.weight());
+        context.walk.work = context.walk.work.plus(context.shape.work());
     }
     context.shape = SelectorShape::default();
 }

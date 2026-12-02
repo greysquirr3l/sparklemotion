@@ -325,7 +325,7 @@ impl EngineDocument {
             0
         };
         let text = if self.holds_css(id) {
-            let old = css_scan::selector_work_of(&self.node(node)?.text_content());
+            let old = css_scan::selector_work_of(&self.node(node)?.text_content(), &self.limits);
             let checked = self.checked_css(text)?;
             self.work.try_replace(old, checked.work, &self.limits)?;
             checked.text.into_owned()
@@ -401,6 +401,10 @@ impl EngineDocument {
         self.element(parent)?;
         self.check_growth(parent, 1)?;
         self.check_siblings(parent)?;
+        // The estimate charges selectors against the element count, so an element the document
+        // has not held before can put it over the limit.
+        self.work
+            .try_raise_elements(self.work.elements().saturating_add(1), &self.limits)?;
         self.mark_layout_stale();
         let child = self.guard_mut("append_element", |doc| {
             let mut edit = doc.mutate();

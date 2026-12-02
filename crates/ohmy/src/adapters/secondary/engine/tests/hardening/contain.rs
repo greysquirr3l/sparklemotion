@@ -383,3 +383,26 @@ fn hardening_contain_a_comment_closed_by_bang_is_a_comment_and_ends_there() {
         assert!(unresolvable(&errors) >= 1, "{html:?}: {errors:?}");
     }
 }
+
+#[test]
+fn hardening_contain_an_end_tag_that_matches_nothing_does_not_leave_foreign_content() {
+    // `</math>` inside `<svg>` closes nothing, so the `title` is still an svg element, whose
+    // content the parser reads as markup. The scan used to take the end tag as leaving foreign
+    // content, read `<title>` as raw text, and miss the image the parser then built.
+    for html in [
+        "<svg></math><title><img src='http://['></title>",
+        "<math></svg><title><img src='http://['></title>",
+        "<svg><style></math><title><td rowspan=65534 colspan=1000><!-- <!--><img src='http://['>",
+    ] {
+        let errors = survives(html);
+        assert!(unresolvable(&errors) >= 1, "{html:?}: {errors:?}");
+    }
+}
+
+#[test]
+fn hardening_contain_a_title_after_the_svg_closed_is_text_again() {
+    // The same end tags with the `svg` really closed: `<title>` is RCDATA, the image inside
+    // it is text, and nothing is cut.
+    let errors = survives("<svg><g></svg></math><title><img src='http://['></title>");
+    assert_eq!(unresolvable(&errors), 0, "{errors:?}");
+}
