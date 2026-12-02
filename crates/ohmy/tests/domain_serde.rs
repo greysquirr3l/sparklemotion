@@ -61,6 +61,7 @@ fn sample_list() -> Result<DisplayList, Box<dyn std::error::Error>> {
         DisplayItem::PushClip(PushClipItem {
             node: NodeId(2),
             shape: ClipShape::Rounded(shape),
+            scroll: None,
         }),
         DisplayItem::Fill(FillItem {
             node: NodeId(3),

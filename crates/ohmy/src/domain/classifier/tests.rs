@@ -205,7 +205,11 @@ fn path_stroke(fill: Fill) -> DisplayItem {
 
 fn clip(shape: ClipShape) -> Vec<DisplayItem> {
     vec![
-        DisplayItem::PushClip(PushClipItem { node: N, shape }),
+        DisplayItem::PushClip(PushClipItem {
+            node: N,
+            shape,
+            scroll: None,
+        }),
         DisplayItem::PopClip(PopClipItem { node: N }),
     ]
 }
@@ -684,6 +688,7 @@ fn everything_inside_a_raster_scope_is_rasterised_and_the_scope_ends_at_its_pop(
         DisplayItem::PushClip(PushClipItem {
             node: NodeId(2),
             shape: ClipShape::Rect(rect()),
+            scroll: None,
         }),
     );
     items.insert(3, DisplayItem::PopClip(PopClipItem { node: NodeId(2) }));

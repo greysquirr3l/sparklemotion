@@ -156,6 +156,7 @@ mod tests {
         DisplayItem::PushClip(PushClipItem {
             node: NodeId(n),
             shape: ClipShape::Rect(Rect::default()),
+            scroll: None,
         })
     }
 
