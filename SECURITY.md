@@ -42,7 +42,8 @@ planned ones apart.
   complexity, `@import` depth, table columns per row, decoded image pixels (per image
   and per document), font bytes, resource bytes (per resource and per document),
   requests per document, `data:` URL bytes, CSS nesting and rule count, and an estimate of
-  cascade cost (`max_selector_work`, for `~` and `:has(~ ...)` selectors over many siblings).
+  cascade cost (`max_selector_work`: sibling combinators and `:nth-*` selectors over wide
+  documents, and the number of selector tokens times the number of elements).
   A crossing returns a typed error naming the limit. Document limits are checked before the parse
   and again on the finished tree. These bound sizes and counts, not CPU time, and image
   formats other than PNG, GIF, JPEG, WebP and BMP are only held to the byte limits. SVG
@@ -78,19 +79,21 @@ What T07 did not finish. T27 closes this section.
 
 - Two CSS shim limits, `max_css_input_bytes` and `max_css_rewrites`, are defined in
   `Limits` but nothing reads them until the CSS shim (T17) lands.
-- CPU-time policy. `max_selector_work` refuses the `~` and `:has(~ ...)` shapes that were
-  measured to cost minutes (a 25-byte rule over 9 500 siblings cost 47 s), and the largest
-  document it admits resolved in about 1.8 s on the development machine. It is an estimate
-  fitted to measured shapes, not a proof. It does not model rules that match every element
-  (2 000 complex rules over 9 500 nodes took 1.6 s and the cost is linear in both), nor the
-  cascade inside an `<iframe>` document. There is no timeout and no work budget, because
-  Blitz's cascade cannot be interrupted. Hosts must load untrusted documents on a worker
-  thread with at least a 1 MiB stack (8 MiB for debug builds) and, for fully hostile input,
-  in a separate process they can kill. T27 decides whether that is enough.
+- CPU-time policy. `max_selector_work` refuses the shapes that were measured to cost
+  minutes (a 25-byte `p:has(~ p ~ p)` over 9 500 siblings cost 47 s; 2 000 rules of
+  `p.a:not(.zN):nth-child(2n+N) + p` cost 43 s), and the largest documents it admits resolved
+  in about 2.6 s of wall time on the development machine. It is an estimate fitted to measured
+  shapes, not a proof, and it does not model custom property chains, `calc()` trees or
+  animation counts. There is no timeout and no work budget, because Blitz's cascade cannot be
+  interrupted. Hosts must load untrusted documents on a worker thread with at least a 1 MiB
+  stack (8 MiB for debug builds) and, for fully hostile input, in a separate process they can
+  kill. T27 decides whether that is enough. `<iframe srcdoc>` sub-documents are never populated
+  in blitz-dom 0.3.0-beta.4, so their cascade costs nothing; T27 re-checks this on a Blitz
+  upgrade.
 - Containment soundness. Panics in Blitz, Stylo, Taffy and Parley are caught with
   `catch_unwind` and reported as `EnginePanic`, and the document is then poisoned. Not
   settled: a stack overflow aborts the process and has no defence beyond the depth limit and
-  the stack size; a host built with `panic = "abort"` gets no containment at all (T27 should
+  the stack size, and a panic inside a destructor during unwinding aborts it too; a host built with `panic = "abort"` gets no containment at all (T27 should
   say so in the host guidance and decide on a `panic` policy for hosts); the containment flag
   is thread-local, so a panic on a thread Blitz does not run on (a rayon worker used by Stylo,
   a font-loading thread) is not attributed to the call and could print or abort; and Fontique

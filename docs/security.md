@@ -110,10 +110,22 @@ refuses such a value with `EngineError::UnresolvableUrl` instead. `srcset` is no
 Blitz and is not checked.
 
 The scan is a tokenizer, not the HTML parser, and a disagreement with the parser is how a
-value gets past it. Two were found by the property tests and closed: inside `svg` and `math`
-a `<style>` is not raw text (its tags are tags), and `</` followed by anything but a letter is
-a bogus comment, so a tag written inside it is not a tag. Others may exist; containment is
-what catches them.
+value gets past it. Three were found by the property tests and closed: inside `svg` and `math`
+a `<style>` is not raw text (its tags are tags), `</` followed by anything but a letter is
+a bogus comment, so a tag written inside it is not a tag, and a comment does not always end at
+`-->`. The HTML5 tokenizer also ends one at `<!-->` and `<!--->` (abrupt close), at `--!>`, and
+at the `>` of a `<!--` that sits inside the comment; a comment with no end runs to the end of
+the input. The scan used to look only for `-->`, so `<!--><img src='http://['>` hid the image
+from the cut, the parser built it, and Blitz panicked (contained as `EnginePanic`; in one of
+150 debug runs the panic happened again while the first unwound, which `catch_unwind` cannot
+stop, and the process aborted). `comment_end` in `html_scan.rs` now follows the tokenizer's
+comment states. Each input above is a fixed regression test (`hardening_contain_an_abrupt_*`,
+`hardening_contain_a_comment_*`, `hardening_scan_comments_end_where_*`), and the property
+tests keep a failing case under `proptest-regressions/` so it is replayed first next time
+(commit that directory). Their generators cover `<!-->`, `<!--->`, `<!---->`, `--!>`,
+`<![CDATA[`, doctype, `<?php ?>`, bogus comments, and the raw-text and RCDATA contexts
+(`script`, `style`, `textarea`, `title`, `xmp`, `noscript`, `iframe`, `svg`, `math`). Others
+may exist; containment is what catches them.
 
 The scan decodes the character references `&lt; &gt; &amp; &quot; &apos; &Tab; &NewLine;` and
 every numeric one, with or without the closing `;` (`engine/attr_text.rs`), not the other named
@@ -209,7 +221,7 @@ reference. To turn SVG back on, Blitz would need to accept an `ImageHrefResolver
 records SVG as unsupported.
 
 Tests: `hardening_svg_*` in `engine/tests/hardening/svg.rs`. Each case puts a FIFO at the
-path and runs the load on a thread with a 20 s deadline; the FIFO is the detector, because an
+path and runs the load on a thread with a 60 s deadline; the FIFO is the detector, because an
 SVG that reads the path opens it and blocks. With the `svg` feature turned on, four of the
 five cases time out (checked by turning it on once). The tests do not read a marker file's
 access time, which is unreliable on filesystems mounted `noatime`.
@@ -300,7 +312,7 @@ at the first crossing, so `observed` is `max + 1` for counts, not the real total
 | `max_css_nesting_depth` (`CssNestingDepth`) | 32 | Nested `{` blocks. | same three places as selectors; the shim will check its own parse too | same |
 | `max_css_rules` (`CssRules`) | 50 000 | Rule blocks per sheet. | same | same |
 | `max_css_rewrites` (`CssRewrites`) | 100 000 | Rewrites the shim may apply. | **not enforced yet**: the CSS shim (T17) reads it | - |
-| `max_selector_work` (`SelectorWork`) | 60 000 000 | An estimate of cascade cost, not a count: the summed weight of the document's `~` selectors times the square of the most element children any one parent has (see "Time"). It admits a single `.x ~ p` rule up to 3 162 siblings and a single `p:has(~ p ~ p)` up to 1 369, each about 1 to 2 s in a release build on the development machine. A page with 118 siblings and 14 `:has(~ ...)` rules has an estimate of about 3e6. | on parse (source, linked and imported sheets), `add_stylesheet`, `set_text` and `append_text` under `<style>`, `append_element`, a loaded sheet, and at every `resolve` | `EngineError::LimitExceeded` (or `LoadError::LimitExceeded` for a sheet a loader returns after the parse) |
+| `max_selector_work` (`SelectorWork`) | 2 400 000 000 | An estimate of cascade cost in nanoseconds on the development machine, not a count (see "Time"): sibling-combinator weight times the square of the widest sibling run, plus per-element charges for `+`/`~` selectors, for `:nth-*` selectors, and for every selector token. About 2.4 s. It admits 63 rules of `p.a:not(.zN) + p` over 9 500 siblings, 1 402 of `p.a:not(.zN):nth-child(2n+N)`, 504 rules holding a 100-item `:is(...)`, a single `.x ~ p` up to 3 162 siblings, and a 6 000-rule framework sheet over 2 000 elements. | on parse (source, linked and imported sheets), `add_stylesheet`, `set_text` and `append_text` under `<style>`, `append_element`, a loaded sheet, and at every `resolve` | `EngineError::LimitExceeded` (or `LoadError::LimitExceeded` for a sheet a loader returns after the parse) |
 
 A selector token is an identifier run, one of `. # : * [...]`, a combinator (`> + ~ |`), or
 whitespace between two operands (the descendant combinator). A comma outside parentheses
@@ -350,16 +362,19 @@ Measured on the development machine (macOS, aarch64, debug build, `cargo test -p
 | 3.5 MiB of `<i></i>` (node bomb) | refused by the pre-scan | +20 bytes |
 | 600 000 nested `<div>` | refused by the pre-scan | +20 bytes |
 | one `<p>` with 800 000 attributes | refused by the pre-scan | +20 bytes |
-| `<iframe srcdoc>` holding 150 000 elements | refused by the pre-scan | +2.85 MB (one decoded copy) |
+| `<iframe srcdoc>` holding 150 000 elements | refused by the pre-scan | +2.85 MB (one decoded copy of the value) |
 | 1 MB selector chain, 500 000 nested blocks, 300 000 rules, 3 MiB sheet | `add_stylesheet` refused | +0 bytes |
 | image header claiming 100 000 x 100 000 | refused from its 33-byte header | same as a trivial page (about 1.1 MB, Blitz's one-time setup) |
 | 19 000 `<span>` (under the node limit) | accepted | +12 MiB to parse |
 | 126 nested `<div>` (the deepest allowed) | accepted | under 1 MiB, but needs a stack of about 8 MiB in a debug build |
 | 2 000 elements with 127 attributes each | accepted | +15 MiB |
 
-The memory test asserts bounds, not exact numbers, except for the refusals: a refusal before
-the parse must allocate under 1 KiB (the 20 bytes is the error value), and the four
-node, depth, attribute and stylesheet rows are asserted that way. It is one `#[test]` in its own binary because the
+The memory test asserts bounds, not exact numbers. A refusal before the parse must allocate
+under 1 KiB (the 20 bytes is the error value), and the node, depth, attribute and stylesheet
+rows are asserted that way. The `srcdoc` row is allowed the decoded copy of its own value plus
+16 KiB, because the claim is that nothing grows beyond that copy in proportion to the document,
+not that the copy is exact (the first version allowed the value's length with 7 bytes of slack
+and failed by 96 bytes when the scan gained a field). It is one `#[test]` in its own binary because the
 counting allocator is process-wide, so it measures the whole process, and any other thread
 allocating during a case would add to the peak. The accepted-document rows are loose upper
 bounds (hundreds of MiB), not measurements. It does not measure time.
@@ -408,86 +423,120 @@ What this shows:
 - Real pages are far from this. The six pattern_lab pages (90 to 880 elements, 13 to 92 KB)
   load, resolve and snapshot in 0.12 to 1.2 s each in release builds under the default limits.
 
-#### The `:has(~ ...)` attack and the selector-work estimate
+#### The selector-work estimate
 
-The second evaluation found `<div>` followed by 9 500 `<p>x</p>` (19 000 nodes, inside the node
-limit) with the one rule `p:has(~ p ~ p){color:blue}`: 47 s of `resolve` in a release build; three
-sibling rules together, 54 s. The cost is not in the node count but in how many siblings share
-one parent, so the scans now keep two numbers and refuse the document before the cascade runs
-(`engine/selector_work.rs`, `Limits::max_selector_work`):
+Two evaluations found documents that cost the cascade minutes with default limits. The second:
+`<div>` followed by 9 500 `<p>x</p>` (19 000 nodes, inside the node limit) with the one rule
+`p:has(~ p ~ p){color:blue}` took 47 s of `resolve` in a release build. The third: the same
+siblings as `<p class=a>` with N rules of `p.a:not(.zN):nth-child(2n+N) + p` took 10.2 s for 500
+rules (25 KB), 20.3 s for 1 000, 43.4 s for 2 000 (100 KB) and over 120 s for 5 000, with no `~`
+in them and an estimate of 0. The first model charged only `~`, and this page said `:nth-*` and
+`+` "measured cheap". That was wrong: it had measured one rule at a time, and the cost is per
+rule. The scans now keep these numbers, and the estimate is their sum
+(`engine/selector_work.rs`, `Limits::max_selector_work`, in nanoseconds):
 
-- every selector gets a weight from the `~` combinators it holds, read from tokens (so
-  `:\68 as(` is `:has(`): **6 for each `~` outside `:has(`, 16 for each `~` inside it**; `+`,
-  `>`, descendant combinators, `:nth-*`, and `:has(` with no `~` weigh nothing, because they
-  measured cheap (table below);
-- the document keeps the most element children any one parent has (counted in `dom_check` and
-  kept up to date by `append_element`);
-- the estimate is the summed weight times that count squared, and it is refused as
-  `EngineError::LimitExceeded { limit: SelectorWork, .. }` when it is over
-  `max_selector_work` (60 000 000). The weight is summed over `<style>` text, `srcdoc`,
-  `add_stylesheet`, text set or appended under `<style>`, and every sheet the loader returns;
-  the check runs after the parse, when a stylesheet or a sibling is added, and at every
-  `resolve`. A loader sheet that arrives after the parse and would cross the limit is turned
-  away alone (`LoadError::LimitExceeded`), and the document survives.
+| Term | Charged for | Constant |
+|---|---|---|
+| quadratic | each `~` outside `:has(` 240, each `~` inside it 640 | times the square of the widest sibling run |
+| sibling position | each `+` or `~` combinator in a selector (anywhere, `:has(+ p)` and `:not(p + p)` included), `:nth-*` or not | per element: 150 + 0.4 x siblings |
+| nth | each selector with an `:nth-child`, `:nth-last-child`, `:nth-of-type` or `:nth-last-of-type` and no sibling combinator | 150 per element |
+| tokens | every token of every selector (a `:is(...)` list of 100 items is 200 tokens) | 2.5 per element |
 
-Measured cost per shape, release build, macOS aarch64, `<div>` and S `<p class=a>x</p>`
-siblings, one rule, `resolve` in seconds:
+The widest sibling run and the element count are the document's own (`dom_check`, kept up to
+date by `append_element` and `add_stylesheet`; they never go down). The estimate is refused as
+`EngineError::LimitExceeded { limit: SelectorWork, .. }` when it is over
+`max_selector_work` (2 400 000 000). It is summed over `<style>` text, `srcdoc`,
+`add_stylesheet`, text set or appended under `<style>`, and every sheet the loader returns; the
+check runs after the parse, when a stylesheet, a sibling or an element is added, and at every
+`resolve`. Refusing is the scan's cost, not the cascade's (the 100 KB attack is refused at the
+parse, before Blitz sees the document). A loader sheet that arrives after the parse and would
+cross the limit is turned away alone (`LoadError::LimitExceeded`).
 
-| Rule | S=1 000 | 2 000 | 4 000 | 8 000 |
-|---|---|---|---|---|
-| `.nm ~ p` (nothing matches the left side) | 0.09 | 0.49 | 4.1 | 31.8 |
-| `.nm ~ p ~ p` | 0.12 | 0.58 | 4.2 | - |
-| `p:has(~ p:not(.a))` (no `p` matches) | 0.16 | - | 9.8 | - |
-| `p:has(~ p ~ p)` | 0.08 | 0.67 | 3.9 | 34.6 |
-| `p:has(~ p ~ p ~ p)` | 0.14 | 1.2 | 10.0 | - |
-| `p:has(~ p + p)` | 0.11 | 0.70 | 4.7 | 39.1 |
-| `p ~ p`, `p ~ p ~ p ~ p`, `p + p + p`, `.nm + p` | 0.00 | 0.01 | 0.02 | 0.07 to 0.09 |
-| `p:nth-child(odd)`, `p ~ p ~ p ~ p:nth-last-child(odd)`, `p:nth-child(n+3):nth-last-child(n+3)` | 0.00 | 0.01 | 0.02 | 0.04 to 0.09 |
-| `p:has(~ span)`, `p:has(+ p)`, `div:has(p)`, `p:has(~ .nm ~ .nm2)` | 0.00 | 0.01 | 0.02 | 0.03 to 0.09 |
+Measured cost per shape, release build, macOS aarch64, S `<p class=a>x</p>` siblings under one
+`<div>`, `Limits::unlimited()`, `resolve` only, CPU seconds of the whole process (the machine was
+heavily loaded by other jobs, so these are higher than an idle machine gives, and wall time was
+up to 10 times the CPU time):
 
-Rules that cost time per rule, not per square: 400 rules `p.kN + p` over 4 000 siblings 1.4 s,
-400 rules `div p.a:not(.zN):nth-child(odd) ~ p` over 4 000 siblings 2.0 s, and the evaluator's
-`div p.a:not(.zN):nth-child(2n+N) ~ p` 0.5 s for 100 rules over 4 000 siblings and 2.4 s for 400
-over 1 000. Those hold a `~`, so they are charged 6 each against S squared, which is more than
-they cost. Many `+` or `:nth-*` rules are not charged at all (see "Rules times nodes").
+| Rule shape | S | rules | measured | per rule | model, per rule |
+|---|---|---|---|---|---|
+| `p.a:not(.zN):nth-child(2n+N) + p` | 9 500 | 100 | 3.1 s | 31 ms | 38 ms |
+| `p.a:not(.zN):nth-child(2n+N) + p` | 4 000 | 100 | 0.6 s | 6 ms | 16 ms |
+| `p:nth-child(2n+N) + p` | 9 500 | 100 | 3.0 s | 30 ms | 38 ms |
+| `p.a:not(.zN) + p` (no nth) | 9 500 | 200 | 6.4 s | 32 ms | 38 ms |
+| the same | 4 000 | 200 | 1.2 s | 6 ms | 16 ms |
+| the same | 2 000 | 200 | 0.37 s | 1.9 ms | 4 ms |
+| the same | 1 000 | 2 000 | 0.88 s | 0.4 ms | 0.6 ms |
+| `p.a:not(.zN) + p + p + p` | 9 500 | 50 | 3.9 s | 76 ms | 113 ms |
+| `p:has(+ .zN)` / `p:not(.zN + p)` | 9 500 | 100 | 2.7 s / 2.6 s | 26 ms | 38 ms |
+| `:is(p.a:nth-child(2n+N)) + p`, `p:not(:nth-child(2n+N)) + p` | 9 500 | 50 | 1.4 s | 26 ms | 38 ms |
+| `p:has(+ p:nth-child(2n+N))` | 9 500 | 50 | 2.1 s | 38 ms | 38 ms |
+| `p.a:nth-child(2n+N)` | 9 500 | 2 000 | 2.1 s | 1.0 ms | 1.4 ms |
+| the same | 1 000 | 2 000 | 0.4 s | 0.17 ms | 0.16 ms |
+| `p.a:nth-last-child`, `:nth-of-type`, `:nth-last-of-type` | 9 500 | 400 | 0.5 s each | 1.2 ms | 1.4 ms |
+| `p:is(.zN_0, ... .zN_99)` | 9 500 | 300 | 1.2 s | 3.5 ms | 4.8 ms |
+| `p.a:not(.zN)` (plain, every `p` matches) | 9 500 | 8 000 | 0.24 s | 0.01 ms | 0.17 ms |
+| the same | 9 500 | 30 000 | 1.4 s | 0.04 ms | 0.17 ms |
+| `.zN ~ p` | 2 000 | 100 | 69 s | 690 ms | 960 ms |
+| 6 000 framework-style rules (class, descendant, child, `:not`, list, `+`) | 2 000 to 12 000 elements | 6 000 | 0.06 to 0.23 s | - | - |
 
-What the default admits, each measured by building the largest document the estimate lets
-through (`S` siblings; `resolve` in a release build):
+Per rule, the model is never below the measurement, and for the cheap shapes (plain classes,
+framework sheets) it is several times above it, on purpose: a hostile sheet is made of the
+expensive shape, and a real one is made of the cheap ones. The `:nth-last-*` and `:nth-of-type`
+forms, `:nth-child(n of S)` and `:first-of-type`, `:last-of-type`, `:only-of-type`,
+`:first-child`, `:last-child` cost what a plain rule costs, except that an `nth` selector is
+charged as one anyway. The earlier table of `~` costs (4.1 s at 4 000 siblings for `.nm ~ p`,
+and so on) still holds and is what the 240 and 640 come from.
 
-| Rule | Weight | Largest S admitted | `resolve` | S + 1 |
-|---|---|---|---|---|
-| `.nm ~ p` | 6 | 3 162 | 1.84 s | refused |
-| `.nm ~ p` and `.n2 ~ p` | 12 | 2 236 | 1.33 s | refused |
-| `.nm ~ p ~ p` | 12 | 2 236 | 0.67 s | refused |
-| `p:has(~ p:not(.a))` | 16 | 1 936 | 0.86 s | refused |
-| `p:has(~ p + p)` | 16 | 1 936 | 0.44 s | refused |
-| `p:has(~ p ~ p)` and `:is(p, div):has(~ p ~ p)` | 32 | 1 369 | 0.16 s, 0.15 s | refused |
-| `p:has(~ p ~ p ~ p)` | 48 | 1 118 | 0.18 s | refused |
-| the evaluator's three sibling rules | 50 | 1 095 | 0.08 s | refused |
+What the default admits, each built and measured at the largest size the estimate lets through
+(S = 9 500 siblings, `resolve`, same loaded machine):
 
-The slowest document the model admits is therefore about 1.8 s on this machine. The 25-byte
-attack at 9 500 siblings has an estimate of 2.9e9 and is refused in about 45 ms, and the
-three-rule document at 9 500 and at 5 000 siblings is refused the same way
-(`hardening_work_the_evaluators_25_byte_attack_is_refused`). The six pattern_lab pages have
-estimates between 0 and 3 174 (`2026_pattern_lab.html`: weight 6, widest run 23); the widest
-run among them is 122 siblings (`periodic_table.html`, weight 0). The legitimate heavy pages in
-the tests (2 000 list items with `li + li`, `:nth-child`, `:has(> a)`, `h1 ~ p`, `dt ~ dd`; 300
-siblings with 40 `~` rules; 118 cells with 14 `:has(~ ...)` rules) are admitted.
+| Rules | Count admitted | Wall | CPU |
+|---|---|---|---|
+| `p.a:not(.zN) + p` | 63 | 2.6 s | 1.3 s |
+| `p.a:not(.zN):nth-child(2n+N)` | 1 402 | 1.0 s | 0.8 s |
+| `p:is(` 100 items `)` | 504 | 1.5 s | 1.4 s |
+| `p.a:not(.zN)` | 14 428 | 0.5 s | 0.16 s |
+| `.zN ~ p` at S = 2 000 | 2 | 1.4 s | 1.2 s |
+
+So the slowest admitted document measured about 2.6 s of wall time here. The evaluator's
+attacks are refused: the 25-byte `p:has(~ p ~ p)` at 9 500 siblings, 500 rules of the nth-child
+shape (and 100, and 20 000) over 9 500 siblings, and 8 000 `nth-child` rules (each asserted by
+the estimate, not by a clock, in `hardening_work_*`). The six pattern_lab pages have an estimate
+of 0 to a few million; the legitimate heavy pages in the tests are admitted: 2 000 list items with
+`li + li`, `:nth-child`, `:has(> a)`, `h1 ~ p`; 300 siblings with 40 `~` rules; 118 cells with 14
+`:has(~ ...)` rules; a 6 000-rule framework sheet over 2 000 elements (estimate about 0.6e9);
+and a 5 000-paragraph article with 300 rules, ten of them `+` (about 0.2e9).
 
 **This is an estimate and not a proof.** It was fitted to the shapes above on one machine and
-bounds those. It does not model rules that match every element (see "Rules times nodes"), it
-reads the document's own siblings and not a sub-document's, and the same document can cost more
-on a slower machine, and a debug build is much slower than the release build measured here. A selector
-shape nobody has measured may be missing from the weights. A page with thousands of siblings
-and a few legitimate `~` rules can be refused (3 000 siblings with two `~` rules is: 1.08e8);
-raise `Limits::max_selector_work` for content you trust. **Hosts must still run untrusted
-documents on a worker thread, and for fully hostile input in a process they can kill.**
+bounds those. A selector shape nobody has measured may be missing, the same document costs more
+on a slower machine, and a debug build is much slower than the release build measured. The
+charge for `~` and for a sibling combinator is per rule, so a page with thousands of siblings
+and a few legitimate `~` rules can be refused (a 5 000-paragraph article with one `h2 ~ p` rule
+is: 6e9); raise `Limits::max_selector_work` for content you trust. It does not model custom
+property chains, huge `calc()` trees, animation counts or anything else nobody measured.
+**Hosts must still run untrusted documents on a worker thread, and for fully hostile input in a
+process they can kill.**
 
-The host must treat a hostile document as able to take minutes of one core, and must not
+The host must treat a hostile document as able to take seconds of one core, and must not
 parse or lay it out on its UI thread. Build the `EngineDocument` on a worker thread (it is
 not `Send`, so it cannot move there afterwards) with a large stack (see below), and for fully
 hostile input run it in a separate process that the host can kill. **T27 (the security review)
 owns the CPU-time decision**: a work budget or a watchdog needs a hook Blitz does not have.
+
+#### `<iframe>` documents
+
+blitz-dom 0.3.0-beta.4 attaches a sub-document to an `<iframe>` but never fills it. The engine
+adapter configures no `HtmlParserProvider`, so Blitz parses the `srcdoc` text (and any page a
+loader returns for `src`) with its dummy provider, which returns an empty document. Setting
+`srcdoc` after the parse through `set_attribute` reaches the same provider. The parent's
+`resolve` does not run a sub-document's cascade anyway: a `srcdoc` holding 9 500 siblings and
+2 000 nth-child rules resolved in 0.3 ms. The cost of a sub-document's cascade is therefore not
+a residual in this Blitz version, and `hardening_srcdoc_subdocument_is_never_populated` fails
+if that changes. The pre-scan still reads a `srcdoc` value as a nested document, because it
+cuts the unresolvable URLs inside it and counts its nodes, and it adds the nested `<style>`
+work to the parent's estimate (harmless and conservative). **T27 must re-check this when Blitz
+is upgraded** (beta.5 and beta.6 are in the registry): if sub-documents get populated, the
+estimate has to count their sibling runs and elements.
 
 ### Stack
 
@@ -533,17 +582,17 @@ limit (`append_element` x 5 000 followed by `resolve` used to abort an 8 MiB sta
   at a time. Products of bounded numbers (`em` times a large `font-size`, `zoom` times a length,
   a `calc()` that multiplies, nested negative margins) can still reach Parley's assertion, and
   containment remains the backstop.
-- **Rules times nodes.** The selector-work estimate covers the `~` shapes, which are
-  quadratic in the siblings. Rules that match every element cost linear time per rule: 2 000
-  rules `div p.a:not(.zN):nth-child(2n+N)` over 9 500 `<p class=a>` took 1.6 s (0.08 us per
-  rule and node), so a sheet near the 1 MiB limit with 20 000 such rules over 19 000 nodes
-  would take on the order of 30 s. `max_css_rules` (50 000) and `max_node_count` bound this
-  loosely, and nothing else does. A stylesheet that cheap selectors fill (`p{...}` x 30 000)
-  cost 0.25 s.
-- **Sub-documents.** `<iframe srcdoc>` and `<iframe src>` documents get their own cascade. Their
-  `<style>` weight is counted for `srcdoc` and not for a page a loader returns for `src`, and
-  their sibling runs are counted for neither, so the estimate does not bound the cost of the
-  cascade inside one.
+- **Rules times elements is modelled, not proved.** The estimate charges every selector token,
+  every `:nth-*` selector and every sibling combinator against the element count (see "The
+  selector-work estimate"), so 8 000 `nth-child` rules over 9 500 siblings (9 to 11 s) and
+  thousands of `+` rules are refused. What it cannot see is a shape that was not measured, a
+  rule count the plain term under-charges for a machine slower than this one, and the cost of
+  features other than selectors (custom property chains, large `calc()` trees, many animations,
+  `@container` and `@layer` fan-out). T27 should sweep those.
+- **Sub-documents.** `<iframe srcdoc>` and `<iframe src>` documents are empty in blitz-dom
+  0.3.0-beta.4 and are never styled (see "`<iframe>` documents"). Their `<style>` weight is
+  counted for `srcdoc` and not for a page a loader returns for `src`; neither matters while the
+  sub-document stays empty.
 - **Loaded stylesheets and pages are rewritten, not only checked.** The bytes a loader returns
   go through the same scans, and what Blitz receives is the cleaned text (`Admitted` in
   `admission.rs`). A stylesheet or page that is not valid UTF-8 is left alone; Blitz drops
@@ -555,7 +604,7 @@ limit (`append_element` x 5 000 followed by `resolve` used to abort an 8 MiB sta
   `set_style_property` holds its value to the same size and clamps its numbers); the text set
   or appended under a `<style>` element is scanned as CSS like `add_stylesheet`, so it cannot
   get past the stylesheet, selector, nesting, rule and selector-work limits that way, and
-  `append_element` is refused when one more sibling would put the estimate over
+  `append_element` is refused when one more sibling or element would put the estimate over
   `max_selector_work`. Replacing the text of a `<style>` element swaps its weight; removing a
   node or a `<style>` element does not lower the tally, so the estimate stays an upper bound on
   a document that changes. The node count starts from the parsed tree and is not recounted:
@@ -569,7 +618,13 @@ limit (`append_element` x 5 000 followed by `resolve` used to abort an 8 MiB sta
   does not need a resolve to be queried, and a freshly parsed document answers with empty boxes
   as before.
 - **The `cargo test` filter.** The tests are selected by name (`hardening`). The memory test is
-  its own test binary because it swaps the global allocator.
+  its own test binary because it swaps the global allocator. No assertion in the suite is on
+  elapsed time, except hang guards of 60 s or more (`hostile.rs`, `svg.rs`, `layout.rs`) and the
+  ratio test in `incremental.rs`, which compares the best of several runs of each side.
+- **Dev tools.** `crates/ohmy/examples/probe_hostile.rs` (one-line documents that used to crash
+  the process) and `probe_sweep.rs` (CSS and table values that reached an abort) are probes for
+  a person to run, not tests: `cargo run -p ohmy --example probe_hostile --features document`.
+  Both need the `document` feature, so `--no-default-features` builds skip them.
 
 ## For the CSS shim (T17) and the final review (T27)
 
@@ -586,14 +641,25 @@ limit (`append_element` x 5 000 followed by `resolve` used to abort an 8 MiB sta
   `SECURITY.md`. What it has to decide or check:
   - **A CPU-time policy.** `max_selector_work` is an estimate for the shapes that were measured.
     Whether a work budget, a watchdog or "worker thread and killable process" is the answer
-    for the rest (rules times nodes, sub-documents, anything unmeasured) is T27's.
+    for the rest (unmeasured selector shapes, `calc()` and custom-property trees) is T27's.
   - **Stack and `panic = "abort"` guidance for hosts.** A stack overflow aborts, and a host with
-    `panic = "abort"` gets no containment. The host guidance should say which profile settings
-    and which stack size it requires.
+    `panic = "abort"` gets no containment. When Blitz panics inside a destructor while an earlier
+    panic unwinds, the second panic aborts the process even without `panic = "abort"`
+    (seen once in 150 debug runs of the property test before the comment bug was fixed). The
+    host guidance should say which profile settings and which stack size it requires.
   - **Soundness of the containment.** The flag that marks a panic as contained is thread-local
     (`CONTAINED` in `guard.rs`), so a panic on a rayon worker Stylo spawns, or on any other
     thread, is not attributed to the engine call. Fontique keeps font state that is global to
     the process, and a panic that unwinds through it may leave that state half-updated for the
     next document. Neither has been tested.
+  - **The clamp matrix.** Every length property against every unit against every container
+    (`font-size` x `em`, `zoom` x length, `calc()`, nested margins): only the cases found so far
+    are tested and clamped.
+  - **Sub-documents.** Re-check on every Blitz upgrade whether `<iframe srcdoc>` is populated
+    and styled (`hardening_srcdoc_subdocument_is_never_populated` fails when it is). beta.5 and
+    beta.6 exist in the registry.
+  - **Unmodelled cost.** Custom property chains, `calc()` trees, animations and `@container`
+    fan-out are not in the estimate.
   - **The corpus.** Re-run the six pattern_lab pages, the matrix, the memory test and the
-    property tests (three runs, they must not flake) against the final dependency versions.
+    property tests (three runs, they must not flake; one 50 000-case run of the HTML test) against
+    the final dependency versions.
