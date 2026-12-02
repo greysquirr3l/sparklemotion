@@ -99,8 +99,10 @@ fn file_loader_refuses_a_fifo_without_blocking() -> TestResult {
     // load runs on its own thread so the test can fail instead of hanging with it.
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || tx.send(loader.load(&url, None)).ok());
+    // 60 s is a hang guard, not a speed check: a loaded machine must not fail it, a real hang never
+    // returns.
     let result = rx
-        .recv_timeout(std::time::Duration::from_secs(10))
+        .recv_timeout(std::time::Duration::from_secs(60))
         .map_err(|_| "the load blocked on a FIFO")?;
     assert!(
         matches!(result, Err(LoadError::InvalidPath { .. })),
@@ -120,7 +122,7 @@ fn file_loader_refuses_a_symlink_to_a_fifo_inside_the_root() -> TestResult {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || tx.send(loader.load(&url, None)).ok());
     let result = rx
-        .recv_timeout(std::time::Duration::from_secs(10))
+        .recv_timeout(std::time::Duration::from_secs(60))
         .map_err(|_| "the load blocked on a FIFO")?;
     assert!(
         matches!(result, Err(LoadError::InvalidPath { .. })),

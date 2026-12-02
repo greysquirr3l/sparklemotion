@@ -27,33 +27,45 @@ fn build(html: &str) -> EngineDocument {
     doc
 }
 
+// Observed ratio is about 30 in debug and 70 in release; 10 survives a loaded machine and still
+// fails if the edit costs a full rebuild.
+const MARGIN: u32 = 10;
+
+fn median(mut runs: Vec<std::time::Duration>) -> std::time::Duration {
+    runs.sort();
+    runs.get(runs.len() / 2).copied().unwrap_or_default()
+}
+
 #[test]
 fn a_small_mutation_resolves_faster_than_a_full_rebuild() {
-    // Timing is noisy, so each side is the best of several runs, which is the run the machine
-    // disturbed least, and the ratio is far below what the work shows. A full build lays out
-    // 1 500 rows; the edit restyles one cell.
+    // Medians of equal run counts: the best of a few runs on each side passes by luck even when
+    // the two cost the same. A full build lays out 1 500 rows; the edit restyles one cell.
+    const RUNS: u32 = 7;
     let html = big_page();
-    let mut full = std::time::Duration::MAX;
+    let mut full_runs = Vec::new();
     let mut doc = None;
-    for _ in 0..3 {
+    for _ in 0..RUNS {
         let started = Instant::now();
         let built = build(&html);
-        full = full.min(started.elapsed());
+        full_runs.push(started.elapsed());
         doc = Some(built);
     }
     let mut doc = doc.expect("built at least once");
 
     let cell = by_id(&doc, "c700");
-    let mut fastest = std::time::Duration::MAX;
-    for step in 1..=9_u32 {
+    let mut incremental_runs = Vec::new();
+    for step in 1..=RUNS {
         let at = f64::from(step);
         let started = Instant::now();
         doc.toggle_class(cell, "on", None).expect("toggles");
         doc.resolve(at).expect("resolve");
-        fastest = fastest.min(started.elapsed());
+        incremental_runs.push(started.elapsed());
     }
+    let full = median(full_runs);
+    let incremental = median(incremental_runs);
+    eprintln!("incremental {incremental:?}, full {full:?}");
     assert!(
-        fastest < full,
-        "incremental resolve {fastest:?} is not cheaper than a full build {full:?}"
+        incremental * MARGIN < full,
+        "incremental resolve {incremental:?} is not {MARGIN} times cheaper than a full build {full:?}"
     );
 }
