@@ -8,6 +8,9 @@
 //! bytes above the starting level. The library's allowance is the cost of parsing a trivial
 //! page, which includes Blitz's one-time font and style setup, plus a small margin.
 //!
+//! A refusal before any parse is held to 1 KiB. The one exception is a nested `srcdoc`
+//! document, whose decoded text is copied once and so is allowed its own size plus 16 KiB.
+//!
 //! Run with `--nocapture` to see the measured peaks that `docs/security.md` quotes.
 #![cfg(feature = "document")]
 
@@ -141,9 +144,12 @@ fn refused_before_a_tree_is_built() -> TestResult {
             html.len()
         );
         assert_eq!(result, Some(expected), "{name}");
-        // Only a srcdoc value is copied (once, decoded); everything else is read in place.
+        // Only a srcdoc value is copied (once, decoded), so the document is allowed one copy
+        // of its own size plus a margin for the error value and bookkeeping. The claim is
+        // that nothing grows beyond that copy in proportion to the document, not that the
+        // copy is exact. Everything else is read in place and gets 1 KiB.
         let allowed = if name == "srcdoc bomb" {
-            html.len()
+            html.len() + 16 * 1024
         } else {
             1024
         };

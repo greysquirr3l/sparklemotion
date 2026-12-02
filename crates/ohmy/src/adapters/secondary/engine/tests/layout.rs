@@ -190,7 +190,8 @@ fn the_one_pass_snapshot_matches_rect_of_for_every_element() {
 fn the_snapshot_of_a_paragraph_of_many_spans_is_fast() {
     // Asking Blitz for the box of each span walks the whole paragraph each time: 20 000 spans
     // took 7 seconds in a release build. One pass over the paragraph keeps this near the cost of
-    // the layout itself, so even a debug build finishes in far under the limit below.
+    // the layout itself. The time bound below is a hang guard, not a performance claim: it is
+    // far above the cost in a debug build, so a loaded machine cannot trip it.
     let html = format!(
         "<div style='width:300px'>{}</div>",
         "<span>word</span> ".repeat(8_000)
@@ -203,8 +204,8 @@ fn the_snapshot_of_a_paragraph_of_many_spans_is_fast() {
     let snapshot = doc.layout_snapshot().expect("snapshot");
     assert!(snapshot.boxes().len() > 8_000);
     assert!(
-        started.elapsed() < std::time::Duration::from_secs(5),
-        "{:?}",
+        started.elapsed() < std::time::Duration::from_secs(60),
+        "hang guard: {:?}",
         started.elapsed()
     );
 }

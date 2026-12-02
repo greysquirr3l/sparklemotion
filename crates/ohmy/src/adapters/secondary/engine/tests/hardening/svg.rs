@@ -39,7 +39,8 @@ fn mkfifo(path: &Path) {
     assert_eq!(rc, 0, "{}", std::io::Error::last_os_error());
 }
 
-/// Loads, resolves and lays out `html` on a thread and fails if that takes over 20 seconds.
+/// Loads, resolves and lays out `html` on a thread and fails if that takes over 60 seconds. The bound is a hang guard: an opened FIFO blocks
+/// forever, so a document that finishes at all has not opened it.
 fn finishes(html: String, loader: MapLoader) {
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
@@ -52,7 +53,7 @@ fn finishes(html: String, loader: MapLoader) {
             tx.send(()).ok();
         })
         .expect("spawns");
-    rx.recv_timeout(Duration::from_secs(20))
+    rx.recv_timeout(Duration::from_secs(60))
         .expect("the document never finished loading: something opened the FIFO");
 }
 

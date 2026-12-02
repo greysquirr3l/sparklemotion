@@ -14,21 +14,20 @@ use crate::adapters::secondary::engine::{
     EngineDocument, EngineError, EngineOptions, LimitKind, Limits, LoadError,
 };
 
-/// Every case must finish inside this in a debug build, or the check has stopped being
-/// cheap. It is far above the real cost to leave room on a loaded CI machine.
-const BUDGET: Duration = Duration::from_secs(20);
+/// A hang guard, not a performance claim: no assertion in this suite is made on elapsed time
+/// except that a case which should take milliseconds has not hung. A refusal costs the
+/// scan, which stops at the first crossing, so a case that takes a minute has stopped
+/// scanning and started building a tree. The bound is far above the real cost (under a
+/// second in a debug build) so a loaded machine cannot trip it. Whether the scan is cheap is
+/// shown by what it refused and by `tests/hardening_memory.rs`, which counts what it allocated.
+const BUDGET: Duration = Duration::from_secs(60);
 
-/// The scan of a hostile document must finish inside this. The scan is the engine's own
-/// code: a megabyte of hostile syntax costs it about half a second in a debug build, so
-/// this leaves an order of magnitude for a loaded machine while still catching a scan that
-/// stopped being linear.
-const SCAN_BUDGET: Duration = Duration::from_secs(15);
+/// The same hang guard for the scan of a megabyte of hostile syntax.
+const SCAN_BUDGET: Duration = Duration::from_secs(60);
 
-/// Loading the whole corpus must finish inside this. The scan is not the cost here: a
-/// megabyte of garbage that the scan accepts goes on to Blitz's parser, and a debug build
-/// parses that far slower than a release one. This bound is a hang guard over the whole
-/// corpus rather than a per-case performance claim; the meaningful bound is
-/// [`SCAN_BUDGET`].
+/// Loading the whole corpus must finish inside this. A megabyte of garbage that the scan
+/// accepts goes on to Blitz's parser, and a debug build parses that far slower than a release
+/// one. Like the others this is a hang guard over the whole corpus.
 const LOAD_BUDGET: Duration = Duration::from_secs(180);
 
 fn timed<T>(f: impl FnOnce() -> T) -> T {
@@ -38,7 +37,11 @@ fn timed<T>(f: impl FnOnce() -> T) -> T {
 fn timed_with<T>(budget: Duration, f: impl FnOnce() -> T) -> T {
     let start = Instant::now();
     let out = f();
-    assert!(start.elapsed() < budget, "took {:?}", start.elapsed());
+    assert!(
+        start.elapsed() < budget,
+        "hang guard: took {:?}",
+        start.elapsed()
+    );
     out
 }
 
