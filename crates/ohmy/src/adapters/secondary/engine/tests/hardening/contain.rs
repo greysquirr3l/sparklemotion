@@ -473,7 +473,7 @@ fn hardening_contain_a_foreign_style_wrapped_in_cdata_is_left_alone() {
     use crate::adapters::secondary::engine::html_scan::scan_html;
     let html = "<svg><style><![CDATA[ .a{color:red} ]]></style></svg>";
     let report = scan_html(html, &Limits::default(), &base()).expect("scans");
-    assert!(report.edits.is_empty());
+    assert_eq!(report.edits.len(), 0);
     let html = "<svg><style>a{<!-- c -->}</style></svg>";
     let report = scan_html(html, &Limits::default(), &base()).expect("scans");
     assert_eq!(report.edits.len(), 1);

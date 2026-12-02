@@ -532,13 +532,15 @@ impl<'a> Tokenizer<'a> {
     /// markup other than the `<![CDATA[` that SVG wraps around a stylesheet.
     fn style_holds_markup(&self) -> bool {
         let rest = self.bytes.get(self.at..).unwrap_or_default();
-        let mut end = rest.len();
-        for (i, window) in rest.windows(7).enumerate() {
-            if window[..2] == *b"</" && window[2..].eq_ignore_ascii_case(b"style") {
-                end = i;
-                break;
-            }
-        }
+        let end = rest
+            .windows(7)
+            .position(|window| {
+                window.starts_with(b"</")
+                    && window
+                        .get(2..)
+                        .is_some_and(|w| w.eq_ignore_ascii_case(b"style"))
+            })
+            .unwrap_or(rest.len());
         let content = rest.get(..end).unwrap_or_default();
         let mut i = 0;
         while let Some(&c) = content.get(i) {
@@ -671,17 +673,15 @@ impl<'a> Tokenizer<'a> {
         // A `<style>` in foreign content takes the text of all its children as its stylesheet,
         // so markup inside it splits the CSS where this scan cannot follow. Such an element is
         // renamed, and what it holds stops being CSS.
-        let mut renamed = false;
-        if in_foreign
+        let renamed = in_foreign
             && !closed_by_slash
             && name.eq_ignore_ascii_case(b"style")
-            && self.style_holds_markup()
-        {
+            && self.style_holds_markup();
+        if renamed {
             self.report
                 .edits
                 .push(Edit::fixed(name_start, name_end, RENAMED_STYLE));
             name = RENAMED_STYLE.as_bytes();
-            renamed = true;
         }
         self.foreign_start(name, void || closed_by_slash);
         if !(void || closed_by_slash || is_any(name, DEPTH_NEUTRAL)) {
