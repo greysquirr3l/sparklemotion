@@ -152,10 +152,12 @@ What I could not verify: whether those ids paint the same glyphs in GPUI. In thi
 renders at all. Stock `examples/hello.rs` (a `div` with text) also draws none in a window-only
 capture, `TextSystem::all_font_names()` returned an empty list (even system fonts), and
 GPUI's own `shape_line` returned glyph id 1 for every character with `resolve_font` giving
-`FontId(1)`. Painting text through GPUI is broken in this environment independent of the spike.
-I did not determine why (a sandboxed shell without CoreText font access is the likely cause,
-unconfirmed) and did not run outside the sandbox. The printed `ids_agree=false` is therefore not
-evidence about the approach. To check, run
+`FontId(1)`. The cause was not an environment limit: the workspace did not enable the `font-kit`
+feature on `gpui-pre-platform`, so `MacPlatform::new` installed `NoopTextSystem` (no-op
+`add_fonts`, empty `all_font_names`, `FontId(1)` for everything). The same run in a normal
+terminal gave the same result (`has_inter=false count=0`). The T04 glyph check was therefore
+invalid, and the printed `ids_agree=false` is not evidence about the approach. The workspace now
+enables `font-kit`; the check has not been re-run since and must be. To check, run
 `cargo run --release -p ohmy --example spike_paint -- --mode gallery --seconds 5` in a normal
 terminal and read the `[glyphs]` lines (`ids_agree`, `max_pos_delta_px`); the gallery's labels
 and the headline in cell 12 should also appear.
@@ -198,11 +200,12 @@ Instruments and samply were not used.
 **GO** for the stacked, no-fork architecture, with the limits below.
 
 The GO is conditional on one check the user must run. Text painting from externally shaped
-glyph ids is unproven (no text rendered in the agent shell). The check is
+glyph ids is unproven: the earlier check ran against `NoopTextSystem` (the `font-kit` feature
+was missing) and is invalid, so it must be re-run now that `font-kit` is enabled. The check is
 `cargo run --release -p ohmy --example spike_paint -- --mode gallery --seconds 5` in a normal
 terminal, reading the `[glyphs]` lines (`ids_agree`, `max_pos_delta_px`). T09 (paint-native)
 must not build on external glyph ids until it passes; if it fails, text goes through GPUI's own
-`shape_line`. This check has not passed yet.
+`shape_line`. This check has not passed yet (it has not been valid yet).
 
 Stock GPUI draws, from a custom `Element` and public API, everything the common CSS box model
 needs: backgrounds, per-corner radii, borders, multi-layer and inset shadows, two-stop linear

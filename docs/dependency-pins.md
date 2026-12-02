@@ -21,6 +21,17 @@ The workspace manifest pins the GPUI family exactly:
 | `gpui`         | `gpui-pre`         | `=0.3.15`   |
 | `gpui_platform`| `gpui-pre-platform`| `=0.3.15`   |
 
+> **Enable `font-kit` on `gpui_platform`.** Applications that use ohmy must depend on
+> `gpui-pre-platform` with `features = ["font-kit"]`. Without it, on macOS
+> `MacPlatform::new` logs "compiled without the `font-kit` feature, so no text will be
+> rendered" and installs `NoopTextSystem`: no text is drawn anywhere, `all_font_names()` is
+> empty and every font resolves to `FontId(1)`. The feature is not in
+> `gpui-pre-platform`'s defaults (`default = ["multithreaded"]`) and only forwards to
+> `gpui_macos/font-kit`. In the 0.3.15 manifest it is defined for macOS only; the
+> `gpui-pre-platform` manifest declares no font feature for Linux or Windows (`x11` and
+> `wayland` are the Linux features), so I found nothing equivalent to enable there and did
+> not check how those backends load fonts.
+
 `gpui-pre` 0.3.15 depends on `taffy` 0.15 (resolved: 0.15.1).
 
 ## gpui-kit

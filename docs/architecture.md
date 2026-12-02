@@ -4,6 +4,12 @@ ohmy renders desktop UI with GPUI in two ways: natively (GPUI elements written w
 the `html!` macro) and as standards-based HTML/CSS documents painted by GPUI. Both can
 share a window.
 
+> **Text needs `font-kit`.** An application using ohmy must enable the `font-kit` feature on
+> `gpui-pre-platform` (the `gpui_platform` workspace key). Without it GPUI on macOS installs
+> `NoopTextSystem` and renders no text. See `docs/dependency-pins.md`. The `hello` and
+> `spike_paint` examples print a `[text] NoopTextSystem detected` line when no fonts are
+> visible at startup.
+
 ## Layers
 
 ```text
