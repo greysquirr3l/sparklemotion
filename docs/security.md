@@ -110,7 +110,7 @@ refuses such a value with `EngineError::UnresolvableUrl` instead. `srcset` is no
 Blitz and is not checked.
 
 The scan is a tokenizer, not the HTML parser, and a disagreement with the parser is how a
-value gets past it. Six were found by the property tests and closed (the last three by a 50 000-case release run of the HTML test, which the extended generators made productive): inside `svg` and `math`
+value gets past it. Several were found by the property tests and closed (most of them by 50 000-case release runs of the HTML test, which the extended generators made productive): inside `svg` and `math`
 a `<style>` is not raw text (its tags are tags), `</` followed by anything but a letter is
 a bogus comment, so a tag written inside it is not a tag, and a comment does not always end at
 `-->`. The HTML5 tokenizer also ends one at `<!-->` and `<!--->` (abrupt close), at `--!>`, and
@@ -126,13 +126,13 @@ tests keep a failing case under `proptest-regressions/` so it is replayed first 
 `<![CDATA[`, doctype, `<?php ?>`, bogus comments, and the raw-text and RCDATA contexts
 (`script`, `style`, `textarea`, `title`, `xmp`, `noscript`, `iframe`, `svg`, `math`).
 
-The three found by that run: an end tag that matches no open `svg` or `math` element
+Found by those runs: an end tag that matches no open `svg` or `math` element
 (`<svg></math><title>...`) does not leave foreign content, so the `title` is still an svg element
 holding markup; a `<script>` that contains `<!--` is escaped, a `<script` inside it opens a second
 level where `</script>` closes only that level, and `-->` leaves both (`script_end`), so the scan
 no longer ends the script at the first `</script`; and `<![CDATA[` is a section ending at `]]>`
 when the current node is foreign (an integration point with no HTML child open counts) and a bogus
-comment ending at the first `>` everywhere else. The scan tracks the open foreign elements
+comment ending at the first `>` everywhere else; a `<style>` in foreign content takes the text of all its children as its stylesheet, so one that holds markup is renamed to `ohmy-x` and stops being CSS; an `=` where an attribute name should start is part of the name (`<a="<img src=x>`); an element in foreign content has the namespace of the current node (`<math><svg>` holds a MathML element), and an end tag inside an integration point closes only the HTML elements open there. The scan tracks the open foreign elements
 (`foreignObject`, `desc` and `title` in `svg`, `mi`, `mo`, `mn`, `ms`, `mtext` in `math` are
 integration points whose children are HTML, so `style` there is raw text) to decide these. Others
 may exist; containment is what catches them.
@@ -165,7 +165,7 @@ length (its sign was part of the edit and flipped) were damaged the same way. Th
 reason these passes are token-aware.
 
 | Pass | Changes | Never touches |
-|---|---|---|
+| --- | --- | --- |
 | CSS number clamp (`css_lengths.rs`, `css_tokens.rs`): `style` attributes, `<style>` text, `add_stylesheet`, loaded sheets, `set_style_property`, `set_attribute("style")`, `set_text` under `<style>` | the digits of a `Number`, `Percentage` or `Dimension` token whose magnitude is over the bound for its unit: pixels and unitless numbers 2 097 152, `pt` and `mm` 524 288, `in` 21 845, and `%`, `cm`, `pc`, the font-relative, viewport and container units 52 428. The sign and the unit stay (`-99999999px` becomes `-2097152px`, `1e30EM` becomes `52428EM`) | hex colours (`#9e9e9e`, `#99999999`), identifiers (`.col-99999999`, `k1e99`, `Foo99999999999`), `unicode-range` (`U+1E9E`), strings, comments, `url()`, at-rule names, integers on `z-index` and `order` (Stylo reads them as an `i32` and saturates; tested), anything under the bound |
 | `@import` cut (`css_scan.rs`) | the `@import` keyword of a rule whose target is empty or does not resolve against the base URL, which becomes the unknown at-rule `@ohmy-x`. The target is read from the string or `url()` token, so escapes (`@\69mport`, `\2f`) are decoded as Stylo decodes them | `@import` in a comment, string, `url()` or custom property; an `@import` that resolves |
 | URL cut (`html_scan.rs`) | the attribute name of a `href`, `src`, `action`, `formaction`, `poster`, `data` or `background` whose value does not resolve, renamed to `data-ohmy-refused`. The value stays | the same attribute names inside comments, raw-text elements (`script`, `style`, `textarea`, `title`, `xmp`, `noembed`, ...) and other attribute values; `data-href` and similar names; a value that resolves |
@@ -276,7 +276,7 @@ answered with empty bytes and a typed `LoadError` is kept. The page then renders
 resource:
 
 | Failure | What renders | What is reported |
-|---|---|---|
+| --- | --- | --- |
 | Missing or refused image | an empty box, at the size given by `width`/`height` if any; layout goes on. No `alt` text is painted that the tests could see (Blitz beta.4); T08/T09 decide whether to draw it. | `NotFound`, `LimitExceeded`, ... |
 | Image bytes the decoder rejects | an empty box | `Undecodable { what: "image" }`, once, after the first `resolve` |
 | Corrupt font | text falls back to the next family in `font-family` | `Undecodable { what: "font" }` if the header is inconsistent; otherwise nothing (see below) |
@@ -300,7 +300,7 @@ you ship yourself. Errors say which limit and the value where the check stopped;
 at the first crossing, so `observed` is `max + 1` for counts, not the real total.
 
 | Field (`LimitKind`) | Default | Why | Enforced | Error |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `max_text_bytes` (`HtmlBytes`) | 4 MiB | Bounds the work of every later check; real pages are far smaller. | before parse | `EngineError::LimitExceeded` |
 | `max_dom_depth` (`DomDepth`) | 128 | Stylo and Taffy recurse once per level. Measured in release builds on a thread with a 1 MiB stack: 19 nesting shapes (flex, grid, float, table, inline-block, absolute, `ul`/`li`, `fieldset`, `details`, ...) all passed at 160 levels, `display:grid` failed at 200, and on 512 KiB `display:grid` failed at 100. 128 leaves about 20 percent under the worst shape that passed on 1 MiB. **Minimum stack: 1 MiB, release build.** A debug build uses about 16 KiB per level and needs about 8 MiB at 128 (the tests run the deepest page on an 8 MiB thread; a 2 MiB test thread overflowed at about 120 levels). | pre-scan, then exact check on the finished tree | `EngineError::LimitExceeded` |
 | `max_node_count` (`NodeCount`) | 20 000 | Bounds tree memory (about 0.55 KiB per node measured) and, more importantly, cascade and layout time, which grow faster than the node count (see "What a hostile document can still cost"). The six pattern_lab pages have 90 to 880 elements. Also enforced on the mutation API. | pre-scan, then exact check; mutation API | `EngineError::LimitExceeded` |
@@ -368,7 +368,7 @@ Measured on the development machine (macOS, aarch64, debug build, `cargo test -p
 --features document --test hardening_memory -- --nocapture`):
 
 | Document | Result | Memory |
-|---|---|---|
+| --- | --- | --- |
 | 3.5 MiB of `<i></i>` (node bomb) | refused by the pre-scan | +20 bytes |
 | 600 000 nested `<div>` | refused by the pre-scan | +20 bytes |
 | one `<p>` with 800 000 attributes | refused by the pre-scan | +20 bytes |
@@ -401,9 +401,9 @@ shape can exceed the defaults where the table says so). `resolve` is the cascade
 `snapshot` is `layout_snapshot()`:
 
 | Document | Nodes | resolve | snapshot |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `<span>x </span>` x 20 000 | 20 003 elements | 0.09 s | 5 ms (7.0 s before the one-pass fix) |
-| `<span>word</span> ` x 10 000 in a 300 px div | 10 004 elements | 0.12 s | 6 ms |
+| `<span>word</span>` x 10 000 in a 300 px div | 10 004 elements | 0.12 s | 6 ms |
 | the same x 30 000 | 30 004 elements (over the default) | 0.70 s | 12 ms (76 s before) |
 | `<i style="position:sticky">` x 30 000 | 30 004 elements (over the default) | 0.23 s | 18 ms (12.2 s before) |
 | `<div>x</div>` x 20 000 | 20 003 elements | 0.21 s | 2 ms |
@@ -446,7 +446,7 @@ rule. The scans now keep these numbers, and the estimate is their sum
 (`engine/selector_work.rs`, `Limits::max_selector_work`, in nanoseconds):
 
 | Term | Charged for | Constant |
-|---|---|---|
+| --- | --- | --- |
 | quadratic | each `~` outside `:has(` 240, each `~` inside it 640 | times the square of the widest sibling run |
 | sibling position | each `+` or `~` combinator in a selector (anywhere, `:has(+ p)` and `:not(p + p)` included), `:nth-*` or not | per element: 150 + 0.4 x siblings |
 | nth | each selector with an `:nth-child`, `:nth-last-child`, `:nth-of-type` or `:nth-last-of-type` and no sibling combinator | 150 per element |
@@ -468,7 +468,7 @@ heavily loaded by other jobs, so these are higher than an idle machine gives, an
 up to 10 times the CPU time):
 
 | Rule shape | S | rules | measured | per rule | model, per rule |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | `p.a:not(.zN):nth-child(2n+N) + p` | 9 500 | 100 | 3.1 s | 31 ms | 38 ms |
 | `p.a:not(.zN):nth-child(2n+N) + p` | 4 000 | 100 | 0.6 s | 6 ms | 16 ms |
 | `p:nth-child(2n+N) + p` | 9 500 | 100 | 3.0 s | 30 ms | 38 ms |
@@ -501,7 +501,7 @@ What the default admits, each built and measured at the largest size the estimat
 (S = 9 500 siblings, `resolve`, same loaded machine):
 
 | Rules | Count admitted | Wall | CPU |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `p.a:not(.zN) + p` | 63 | 2.6 s | 1.3 s |
 | `p.a:not(.zN):nth-child(2n+N)` | 1 402 | 1.0 s | 0.8 s |
 | `p:is(` 100 items `)` | 504 | 1.5 s | 1.4 s |
@@ -559,7 +559,7 @@ table, inline-block, absolute, `ul`/`li`, `b`/`i`, column flex, `fieldset`, `det
 flex/grid/float, inline text, multicol, positioned with overflow, transform):
 
 | Stack | Depth that all shapes survived | First failure |
-|---|---|---|
+| --- | --- | --- |
 | 1 MiB | 160 | `display:grid` at 200 |
 | 512 KiB | none (a `display:grid` chain failed at 100) | 15 of 19 shapes failed at 254 |
 

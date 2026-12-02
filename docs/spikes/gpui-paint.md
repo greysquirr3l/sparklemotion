@@ -41,7 +41,7 @@ correct. Text is not (see Text).
 ## Per-primitive findings (all from public `Window` API)
 
 | Primitive | Result | Evidence |
-|---|---|---|
+| --- | --- | --- |
 | `paint_quad` | Solid or gradient fill, per-corner circular radii, per-side border widths, one border colour for all sides, solid or dashed. | `PaintQuad` in `window.rs`; gallery cells 0, 1. |
 | `paint_drop_shadows`, `paint_inset_shadows` | Any number of shadows with offset, blur, spread, colour; inset supported. Blur and spread are done in the shader. | Gallery cell 2: three drop shadows and one inset on one box. |
 | `Background` | Solid, two-stop linear gradient (angle, optional Oklab), `pattern_slash`, `checkerboard`. `Background.colors` is `[LinearColorStop; 2]`, `BackgroundTag` has four variants, and the fields are `pub(crate)`. Multi-stop, radial, conic and repeating gradients cannot be expressed. | `color.rs` lines 740-960; cells 3, 4, 5. |
@@ -83,7 +83,7 @@ the `IOAccelerator (graphics)` line of `footprint -p`, which is where the Metal 
 textures show up. RSS is `ps -o rss=`.
 
 | Strategy | Images created | Dropped | RSS start / end | Graphics memory start / end |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `static`: one image repainted (control, does not animate) | 1 | 0 | 96 / 79 MB | 11 MB / 11 MB |
 | `evict`: new image per frame, previous passed to `drop_image` | 7093 | 7092 | 101 / 90 MB | 14 MB / 14 MB |
 | `leak`: new image per frame, never dropped | 7054 | 0 | 198 / 1336 MB | 124 MB / 6944 MB |
@@ -172,7 +172,7 @@ upload. `interval` is time between paints. GPU execution time was not measured. 
 untested and no claim is made about it.
 
 | Run (60 s, release) | Frames | paint p50 / p95 / p99 / max (ms) | interval p50 / p95 (ms) |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | static | 7154 | 0.002 / 0.003 / 0.004 / 2.1 | 8.33 / 8.66 |
 | evict | 7093 | 2.42 / 4.08 / 5.15 / 5.6 | 8.33 / 8.64 |
 | leak | 7054 | 1.99 / 2.83 / 4.64 / 8.8 | 8.33 / 8.64 |
@@ -216,7 +216,7 @@ No evidence found that would force a GPUI fork. The fork fast path (T25) stays o
 should only be revisited for what the table marks "none", if the raster layer proves too slow.
 
 | CSS paint feature | Native GPUI | Raster layer | Notes |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | background colour, border, border-radius | Yes (`paint_quad`) | Per-side border colours, dotted, double, groove, border-image, elliptical radii | One border colour, circular radii only. |
 | box-shadow (multi-layer, inset, spread, blur) | Yes | text-shadow, drop-shadow() | Shadow primitives, shader blur. |
 | linear-gradient, two stops (sRGB or Oklab) | Yes | | `ColorSpace::Oklab` supported. |
