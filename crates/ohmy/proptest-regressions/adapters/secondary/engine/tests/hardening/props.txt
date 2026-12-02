@@ -10,3 +10,6 @@ cc a14f50d1c00d21a288b07a1d31273d727a215f50cbe52b8cad36229b14802833 # shrinks to
 cc 11c2d3ed44f0edfe4fd26c255c4c1fa9122f0ff326553dbad5c9beba0cbd5bf0 # shrinks to "<svg><style><style>@import '';</style><?<style>@import '';</style>"
 cc fabeb29bf05fa9bc882977f4bab1ed6c35b08c28398f9f1100c56d5df6d0e4c6 # shrinks to "<svg><style><style>@import '';</style><?<style>@import '';</style>"
 cc 71c27d3ad20ee6e3ed3ebb48bd701c10aa924577db3881c145609e431bb6ad4b # shrinks to "<svg><style><!DOCTYPE html PUBLIC \"x><?<style>@import '';</style><select><option>"
+cc be53a1177d5d25dfbff1d6c5ec38087325fd32a745d589c50c0c609245391e2e # shrinks to "<math><svg><title><script><img src='http://['>"
+cc 65eaa061d7aaa693cef31f2d88ca7b796e3cfd1a5ba364627c51665ebea5771e # shrinks to "<a=\"<img src=a.png alt=x><link rel=stylesheet href='\\\\host\\share\\a.css'>"
+cc bf0658c8ee236393b345c25f4cf1c70a6912058058eff7f0e7cc51ee423cd908 # shrinks to "<svg><style>]]></title><title><noscript></div><!-- <!--><!doctype html><![CDATA[<div><link rel=stylesheet href='\\\\host\\share\\a.css'>"

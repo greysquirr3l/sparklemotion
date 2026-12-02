@@ -478,3 +478,17 @@ fn hardening_contain_a_foreign_style_wrapped_in_cdata_is_left_alone() {
     let report = scan_html(html, &Limits::default(), &base()).expect("scans");
     assert_eq!(report.edits.len(), 1);
 }
+
+#[test]
+fn hardening_contain_an_equals_sign_that_starts_an_attribute_name_is_part_of_the_name() {
+    // The tag ends at the first `>`, so the link after it is a real tag.
+    for html in [
+        r#"<a="<img src=a.png alt=x><link rel=stylesheet href='\\host\share\a.css'>"#,
+        "<a ='x'><img src='http://['>",
+        "<a ==x><img src='http://['>",
+        "<p =<img src='http://['>",
+    ] {
+        let errors = survives(html);
+        assert!(unresolvable(&errors) >= 1, "{html:?}: {errors:?}");
+    }
+}

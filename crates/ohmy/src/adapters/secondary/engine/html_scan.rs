@@ -786,7 +786,18 @@ impl<'a> Tokenizer<'a> {
                     count += 1;
                     self.limits.check(LimitKind::AttributeCount, widen(count))?;
                     let name_start = self.at;
-                    let attr_name = self.name();
+                    // A `=` where a name should start is part of the name, not the start of
+                    // a value (`<a="<img src=x>` is an attribute called `="<img` and one
+                    // called `src`).
+                    if c == b'=' {
+                        self.at += 1;
+                    }
+                    let rest = self.name();
+                    let attr_name = if c == b'=' {
+                        self.bytes.get(name_start..self.at).unwrap_or(rest)
+                    } else {
+                        rest
+                    };
                     let name_at = (name_start, self.at);
                     let value = self.attribute_value();
                     if attr_name.eq_ignore_ascii_case(b"style")
