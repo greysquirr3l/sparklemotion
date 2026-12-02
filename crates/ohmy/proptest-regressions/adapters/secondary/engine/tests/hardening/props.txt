@@ -6,3 +6,4 @@
 # everyone who runs the test benefits from these saved cases.
 cc 8d22b70cc6defd8e628a732f1a8582d1ba2fc4c84d8357abb28b9f604dbba0ca # shrinks to "<svg><style></math><title><td rowspan=65534 colspan=1000><!-- <!--><img src='http://['>"
 cc 15193e1911227d9bd583397a1cc8bd585501b13929088cc04ef27b0d7e56d0e7 # shrinks to "</style><script><!--<script></script><!--</script><link rel=stylesheet href='\\\\host\\share\\a.css'>"
+cc a14f50d1c00d21a288b07a1d31273d727a215f50cbe52b8cad36229b14802833 # shrinks to "<svg><g><![CDATA[<div><!--]]><link rel=stylesheet href='\\\\host\\share\\a.css'>"

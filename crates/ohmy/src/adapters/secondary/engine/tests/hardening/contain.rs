@@ -428,3 +428,27 @@ fn hardening_contain_a_script_that_escapes_ends_where_the_parser_ends_it() {
     let errors = survives("<script></scripts><img src='http://['></script>");
     assert_eq!(unresolvable(&errors), 0, "{errors:?}");
 }
+
+#[test]
+fn hardening_contain_cdata_is_a_section_only_when_the_current_node_is_foreign() {
+    // In `svg` the section runs to `]]>`, so the `<!--` inside it starts nothing and the link
+    // after it is real.
+    for html in [
+        r"<svg><g><![CDATA[<div><!--]]><link rel=stylesheet href='\\host\share\a.css'>",
+        "<svg><title><![CDATA[<!--]]><img src='http://['>",
+        "<math><mi><![CDATA[<!--]]><img src='http://['>",
+        "<svg><g><![CDATA[x]]><img src='http://['>",
+    ] {
+        let errors = survives(html);
+        assert!(unresolvable(&errors) >= 1, "{html:?}: {errors:?}");
+    }
+    // In HTML, and under an HTML element inside an integration point, it is a bogus comment
+    // that ends at the first `>`, and what it holds is not markup.
+    for html in [
+        "<![CDATA[<img src='http://['>]]>",
+        "<svg><foreignObject><div><![CDATA[<img src='http://['>]]>",
+    ] {
+        let errors = survives(html);
+        assert_eq!(unresolvable(&errors), 0, "{html:?}: {errors:?}");
+    }
+}

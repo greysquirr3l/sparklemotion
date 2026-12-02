@@ -384,6 +384,20 @@ struct AttributeValue<'a> {
     value_at: (usize, usize),
 }
 
+/// The most foreign elements the scan tracks at once.
+const FOREIGN_STACK_MAX: usize = 256;
+
+/// An open foreign element, for the rules that depend on what the current node is.
+#[derive(Debug, Clone, Copy)]
+struct ForeignElement<'a> {
+    name: &'a [u8],
+    /// An HTML integration point (`foreignObject`, `desc`, `title` in `svg`; `mi`, `mo`, `mn`,
+    /// `ms`, `mtext` in `math`): its children are read as HTML.
+    integration: bool,
+    /// HTML elements open inside the integration point.
+    html_open: u32,
+}
+
 struct Tokenizer<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -397,7 +411,7 @@ struct Tokenizer<'a> {
     /// For each open `table`, the `colspan` summed over its cells that have a `rowspan`.
     spanned: Vec<usize>,
     /// Open `svg` and `math` elements, where a trailing `/` does close an element.
-    foreign: Vec<&'a [u8]>,
+    foreign: Vec<ForeignElement<'a>>,
     /// How many `srcdoc` levels deep this tokenizer is.
     nesting: usize,
     report: HtmlReport,
@@ -446,6 +460,13 @@ impl<'a> Tokenizer<'a> {
                 // with no end runs to the end of the input, as it does for the parser. The
                 // scan must agree, or it skips markup the parser then builds.
                 self.at = comment_end(self.bytes, self.at + 4);
+                self.count_node()
+            }
+            // `<![CDATA[` is a section that ends at `]]>` when the current node is foreign, and
+            // a bogus comment that ends at the first `>` everywhere else.
+            Some(b'!') if self.starts_with_at(2, b"[CDATA[") && self.cdata_allowed() => {
+                self.at += 9;
+                self.skip_past(b"]]>");
                 self.count_node()
             }
             Some(b'!' | b'?') => {
@@ -504,20 +525,84 @@ impl<'a> Tokenizer<'a> {
         self.bytes.get(start..self.at).unwrap_or_default()
     }
 
+    /// True while the current open element is a foreign (`svg` or `math`) one that is not an
+    /// HTML integration point, so tags are read with the foreign-content rules.
+    fn in_foreign_content(&self) -> bool {
+        self.foreign.last().is_some_and(|top| !top.integration)
+    }
+
+    /// True when the tokenizer would read `<![CDATA[` as a CDATA section: the current node is a
+    /// foreign element, which includes an integration point that has no HTML child open. In
+    /// HTML it is a bogus comment that ends at the first `>`.
+    fn cdata_allowed(&self) -> bool {
+        self.foreign
+            .last()
+            .is_some_and(|top| !top.integration || top.html_open == 0)
+    }
+
+    /// Pops the foreign elements the parser pops when an HTML tag breaks out of foreign content.
+    fn leave_foreign_content(&mut self) {
+        while self.foreign.last().is_some_and(|top| !top.integration) {
+            self.foreign.pop();
+        }
+    }
+
+    /// Records an open element for the foreign-content rules. `closed` is true for a void
+    /// element or one closed by `/>`.
+    fn foreign_start(&mut self, name: &'a [u8], closed: bool) {
+        let root = is_any(name, &[b"svg", b"math"]);
+        if closed || (self.foreign.is_empty() && !root) || self.foreign.len() >= FOREIGN_STACK_MAX {
+            return;
+        }
+        match self.foreign.last_mut() {
+            Some(top) if top.integration && !root => {
+                top.html_open = top.html_open.saturating_add(1);
+            }
+            _ => {
+                let math = self
+                    .foreign
+                    .iter()
+                    .rev()
+                    .find(|open| is_any(open.name, &[b"svg", b"math"]))
+                    .is_some_and(|open| open.name.eq_ignore_ascii_case(b"math"));
+                let integration = !root
+                    && if math {
+                        is_any(name, &[b"mi", b"mo", b"mn", b"ms", b"mtext"])
+                    } else {
+                        is_any(name, &[b"foreignobject", b"desc", b"title"])
+                    };
+                self.foreign.push(ForeignElement {
+                    name,
+                    integration,
+                    html_open: 0,
+                });
+            }
+        }
+    }
+
+    /// An end tag: an HTML element opened inside an integration point closes first; otherwise
+    /// it closes the nearest open foreign element of its name, and one that matches nothing is
+    /// ignored (`<svg></math>` is still inside the `svg`).
+    fn foreign_end(&mut self, name: &[u8]) {
+        if let Some(top) = self.foreign.last_mut()
+            && top.html_open > 0
+        {
+            top.html_open -= 1;
+            return;
+        }
+        if let Some(open) = self
+            .foreign
+            .iter()
+            .rposition(|open| open.name.eq_ignore_ascii_case(name))
+        {
+            self.foreign.truncate(open);
+        }
+    }
+
     fn end_tag(&mut self) {
         self.at += 2;
         let name = self.name();
-        if is_any(name, &[b"svg", b"math"]) {
-            // An end tag closes the nearest open element of its name. One that matches nothing
-            // is ignored by the parser, so `<svg></math>` is still inside the `svg`.
-            if let Some(open) = self
-                .foreign
-                .iter()
-                .rposition(|open| open.eq_ignore_ascii_case(name))
-            {
-                self.foreign.truncate(open);
-            }
-        }
+        self.foreign_end(name);
         if name.eq_ignore_ascii_case(b"table") {
             self.spanned.pop();
         }
@@ -540,15 +625,16 @@ impl<'a> Tokenizer<'a> {
         self.count_table_columns(name, colspan, rowspan)?;
         let is_root_of_foreign = is_any(name, &[b"svg", b"math"]);
         if is_any(name, BREAKOUT) {
-            self.foreign.clear();
+            self.leave_foreign_content();
         }
+        // Whether this tag is read with the foreign-content rules, which is decided by what is
+        // open before it.
+        let in_foreign = self.in_foreign_content();
         // The HTML parser ignores a trailing `/` on an element that is not void, so `<div/>` is
         // an open div. Only inside foreign content does it close the element.
-        let closed_by_slash = slash && (!self.foreign.is_empty() || is_root_of_foreign);
-        if is_root_of_foreign && !closed_by_slash {
-            self.foreign.push(name);
-        }
+        let closed_by_slash = slash && (in_foreign || is_root_of_foreign);
         let void = is_any(name, VOID);
+        self.foreign_start(name, void || closed_by_slash);
         if !(void || closed_by_slash || is_any(name, DEPTH_NEUTRAL)) {
             self.depth = self.depth.saturating_add(1);
             self.limits.check(LimitKind::DomDepth, widen(self.depth))?;
@@ -565,7 +651,7 @@ impl<'a> Tokenizer<'a> {
             }
         }
         if !closed_by_slash && is_any(name, RAW_TEXT) {
-            if self.foreign.is_empty() {
+            if !in_foreign {
                 self.raw_text(name)?;
             } else {
                 // Inside `svg` and `math` the HTML parser does not switch to raw text: tags in
