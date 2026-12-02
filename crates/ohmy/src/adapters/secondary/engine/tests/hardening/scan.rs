@@ -267,3 +267,23 @@ fn hardening_scan_comments_end_where_the_html5_tokenizer_ends_them() {
         assert_eq!(at, end, "<!--{after_open}");
     }
 }
+
+#[test]
+fn hardening_scan_script_content_ends_where_the_html5_tokenizer_ends_it() {
+    use crate::adapters::secondary::engine::html_scan::script_end;
+    // Each case is the text after `<script>`, and the index of the `</script` that ends it.
+    for (text, end) in [
+        ("x</script>", 1),
+        ("</script >", 0),
+        ("</scripts></script>", 10),
+        ("<!--</script>", 4),
+        ("<!--<script></script></script>", 21),
+        ("<!--<script>--></script>", 15),
+        ("<!--></script>", 5),
+        ("<!-- <script/></script></script>", 23),
+        ("<!--<script></script><!--</script>", 25),
+        ("no end", 6),
+    ] {
+        assert_eq!(script_end(text.as_bytes(), 0), end, "{text}");
+    }
+}

@@ -406,3 +406,25 @@ fn hardening_contain_a_title_after_the_svg_closed_is_text_again() {
     let errors = survives("<svg><g></svg></math><title><img src='http://['></title>");
     assert_eq!(unresolvable(&errors), 0, "{errors:?}");
 }
+
+#[test]
+fn hardening_contain_a_script_that_escapes_ends_where_the_parser_ends_it() {
+    // After `<!--` a `<script` opens a second level where `</script>` closes only that level,
+    // so the markup after the second `</script>` is real. The scan used to end the script at
+    // the first one and read the rest as a comment.
+    for html in [
+        r"</style><script><!--<script></script><!--</script><link rel=stylesheet href='\\host\share\a.css'>",
+        "<script><!--<script></script></script><img src='http://['>",
+        "<script><!-- <script ></script ></script><img src='http://['>",
+        "<script><!--<script/></script></script><img src='http://['>",
+        // `-->` leaves the escape, so the first `</script>` ends the script.
+        "<script><!--<script>--></script><img src='http://['>",
+        "<script><!--></script><img src='http://['>",
+    ] {
+        let errors = survives(html);
+        assert!(unresolvable(&errors) >= 1, "{html:?}: {errors:?}");
+    }
+    // `</scripts>` is not an end tag, so the image is still script text.
+    let errors = survives("<script></scripts><img src='http://['></script>");
+    assert_eq!(unresolvable(&errors), 0, "{errors:?}");
+}

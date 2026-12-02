@@ -307,6 +307,72 @@ pub(super) fn comment_end(bytes: &[u8], from: usize) -> usize {
     bytes.len()
 }
 
+/// True when `bytes` has `tag` (lower case, no `<`) at `at`, followed by whitespace, `/` or `>`.
+fn tag_at(bytes: &[u8], at: usize, tag: &[u8]) -> bool {
+    bytes
+        .get(at..at + tag.len())
+        .is_some_and(|w| w.eq_ignore_ascii_case(tag))
+        && bytes
+            .get(at + tag.len())
+            .is_some_and(|c| c.is_ascii_whitespace() || matches!(c, b'/' | b'>'))
+}
+
+/// Where the content of a `<script>` that starts at `from` ends: the index of the `</script` that
+/// closes it, or the end of the input. The tokenizer does not end a script at the first
+/// `</script`: after `<!--` the script is "escaped", a `<script` inside it opens a second level
+/// where `</script` only closes that level, and `-->` leaves both. Ending early would let the
+/// scan read as markup what the parser reads as script text, which is safe, but ending late is
+/// not: the scan must not skip a `</script>` the parser acts on.
+pub(super) fn script_end(bytes: &[u8], from: usize) -> usize {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Level {
+        Plain,
+        Escaped,
+        Double,
+    }
+    let mut level = Level::Plain;
+    let mut at = from;
+    while at < bytes.len() {
+        let rest = bytes.get(at..).unwrap_or_default();
+        match level {
+            Level::Plain => {
+                if rest.starts_with(b"<!--") {
+                    // The dashes of `<!--` count towards a `-->`, so `<!-->` leaves at once.
+                    level = Level::Escaped;
+                    at += 2;
+                    continue;
+                }
+                if rest.first() == Some(&b'<')
+                    && bytes.get(at + 1) == Some(&b'/')
+                    && tag_at(bytes, at + 2, b"script")
+                {
+                    return at;
+                }
+            }
+            Level::Escaped | Level::Double => {
+                if rest.starts_with(b"-->") {
+                    level = Level::Plain;
+                    at += 3;
+                    continue;
+                }
+                if rest.first() == Some(&b'<') {
+                    if level == Level::Escaped && tag_at(bytes, at + 1, b"script") {
+                        level = Level::Double;
+                    } else if bytes.get(at + 1) == Some(&b'/') && tag_at(bytes, at + 2, b"script") {
+                        if level == Level::Double {
+                            level = Level::Escaped;
+                        } else {
+                            return at;
+                        }
+                    }
+                }
+            }
+        }
+        at += 1;
+    }
+    bytes.len()
+}
+
 /// True when `value` is a URL Blitz can resolve against `base`.
 pub(super) fn url_resolves(value: &str, base: &Url) -> bool {
     base.join(value).is_ok()
@@ -727,20 +793,24 @@ impl<'a> Tokenizer<'a> {
     /// Skips element content that is text, measuring it as CSS when it is a stylesheet.
     fn raw_text(&mut self, name: &[u8]) -> Result<(), Exceeded> {
         let start = self.at;
-        loop {
-            if self.at >= self.bytes.len() {
-                break;
+        if name.eq_ignore_ascii_case(b"script") {
+            self.at = script_end(self.bytes, self.at);
+        } else {
+            loop {
+                if self.at >= self.bytes.len() {
+                    break;
+                }
+                if self.peek(0) == Some(b'<')
+                    && self.peek(1) == Some(b'/')
+                    && self
+                        .bytes
+                        .get(self.at + 2..self.at + 2 + name.len())
+                        .is_some_and(|w| w.eq_ignore_ascii_case(name))
+                {
+                    break;
+                }
+                self.at += 1;
             }
-            if self.peek(0) == Some(b'<')
-                && self.peek(1) == Some(b'/')
-                && self
-                    .bytes
-                    .get(self.at + 2..self.at + 2 + name.len())
-                    .is_some_and(|w| w.eq_ignore_ascii_case(name))
-            {
-                break;
-            }
-            self.at += 1;
         }
         if name.eq_ignore_ascii_case(b"style")
             && let Some(css) = self
