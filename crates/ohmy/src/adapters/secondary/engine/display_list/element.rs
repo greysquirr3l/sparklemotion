@@ -17,7 +17,7 @@ use crate::domain::item::DisplayItem;
 use crate::domain::stacking::PopStackingContextItem;
 
 use super::geometry::{BoxGeom, finite};
-use super::{Ctx, background, border, effects, replaced, text};
+use super::{Ctx, background, border, clip_path, effects, replaced, text};
 
 /// What the walk needs after an element's opening items are emitted.
 pub(super) struct Opened {
@@ -153,7 +153,7 @@ pub(super) fn open(
             node: id,
         }));
     }
-    if let Some(path) = effects::clip_path(ctx, style, &geom, id) {
+    if let Some(path) = clip_path::clip_path(ctx, style, &geom, id) {
         ctx.emit(DisplayItem::PushClip(PushClipItem {
             node: id,
             shape: ClipShape::Path(path),

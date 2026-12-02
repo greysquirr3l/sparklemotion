@@ -269,6 +269,30 @@ simulated panic in a stateful call and every call that must then refuse, and the
 proptest generators, which emit malformed URLs, empty imports, extreme numbers, huge spans and
 long runs.
 
+### Display list builder
+
+`EngineDocument::build_display_list` reads the resolved tree and nothing else: no I/O, no
+script, no clock. It refuses a document whose tree changed since the last resolve
+(`NeedsResolve`) and a poisoned one (`Poisoned`) before it touches Blitz, and runs every read
+under `catch_unwind` (`EnginePanic`, which poisons the document like any other engine call).
+
+- **Stack.** The walk uses an explicit task stack on the heap, so document depth never costs
+  thread stack. Blitz's own recursive passes (cascade, layout) are what `max_dom_depth` bounds.
+- **Output size.** `max_display_items` caps the item count, the visit count is held to the same
+  number, a background layer emits at most 256 tiles (a finer pattern is dropped and reported as
+  `TileLimit`), and a gradient list is read up to 4096 stops.
+- **Memory.** Images are copied out of Blitz once per document into a cache and the table
+  shares the copy; the table's image bytes are held to `max_total_image_pixels` times four.
+  Fonts are not counted against that budget: they are the host's system fonts or web fonts the
+  engine already checked against `max_font_bytes`, and a system emoji font is over 100 MB.
+- **No new fetches.** The builder never asks a loader for anything. An image that is not in the
+  document by then is left out and reported as `UndecodableImage`.
+- **Non-finite numbers.** Every length read from layout or style goes through a finiteness
+  check before it enters a domain value; a hostile `calc()` that survives to a NaN or an
+  infinity becomes zero.
+
+Tests: `display_list_prop_*` (random documents, tight limits), `display_list_a_zero_item_limit_*`.
+
 ### Graceful degradation
 
 Blitz holds rendering until every critical resource answers, so a refused or failed load is
@@ -323,6 +347,7 @@ at the first crossing, so `observed` is `max + 1` for counts, not the real total
 | `max_css_rules` (`CssRules`) | 50 000 | Rule blocks per sheet. | same | same |
 | `max_css_rewrites` (`CssRewrites`) | 100 000 | Rewrites the shim may apply. | **not enforced yet**: the CSS shim (T17) reads it | - |
 | `max_selector_work` (`SelectorWork`) | 2 400 000 000 | An estimate of cascade cost in nanoseconds on the development machine, not a count (see "Time"): sibling-combinator weight times the square of the widest sibling run, plus per-element charges for `+`/`~` selectors, for `:nth-*` selectors, and for every selector token. About 2.4 s. It admits 63 rules of `p.a:not(.zN) + p` over 9 500 siblings, 1 402 of `p.a:not(.zN):nth-child(2n+N)`, 504 rules holding a 100-item `:is(...)`, a single `.x ~ p` up to 3 162 siblings, and a 6 000-rule framework sheet over 2 000 elements. It does not cover `:first-child`, `:last-child`, `:only-child`, `:has()` or `:not()` around them (see "Known gap, deferred to T27"). | on parse (source, linked and imported sheets), `add_stylesheet`, `set_text` and `append_text` under `<style>`, `append_element`, a loaded sheet, and at every `resolve` | `EngineError::LimitExceeded` (or `LoadError::LimitExceeded` for a sheet a loader returns after the parse) |
+| `max_display_items` (`DisplayItems`) | 1 000 000 | Items one `build_display_list` call may emit (50 per node at the default node limit). A box emits a bounded number of items, but a style attribute can list thousands of background layers, so the cap stops them. | during the build; the build stops at the first item over the cap | `EngineError::LimitExceeded` |
 
 A selector token is an identifier run, one of `. # : * [...]`, a combinator (`> + ~ |`), or
 whitespace between two operands (the descendant combinator). A comma outside parentheses

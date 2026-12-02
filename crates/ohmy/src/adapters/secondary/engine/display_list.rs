@@ -40,6 +40,7 @@
 
 mod background;
 mod border;
+mod clip_path;
 mod color;
 mod diagnostics;
 mod effects;
