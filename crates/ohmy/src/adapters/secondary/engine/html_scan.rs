@@ -651,9 +651,7 @@ impl<'a> Tokenizer<'a> {
             }
         }
         if !closed_by_slash && is_any(name, RAW_TEXT) {
-            if !in_foreign {
-                self.raw_text(name)?;
-            } else {
+            if in_foreign {
                 // Inside `svg` and `math` the HTML parser does not switch to raw text: tags in
                 // a `<style>` are tags. Skipping the content as text would hide a `<link>` or
                 // `<img>` from this scan, so it is tokenised as markup, and a `<style>` also
@@ -661,6 +659,8 @@ impl<'a> Tokenizer<'a> {
                 if name.eq_ignore_ascii_case(b"style") {
                     self.measure_style_ahead(name)?;
                 }
+            } else {
+                self.raw_text(name)?;
             }
         }
         Ok(())
