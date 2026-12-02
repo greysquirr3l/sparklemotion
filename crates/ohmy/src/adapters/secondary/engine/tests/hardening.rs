@@ -9,7 +9,7 @@ mod hostile;
 mod layout_state;
 mod lengths;
 mod limits;
-mod props;
+pub(in crate::adapters::secondary::engine) mod props;
 mod rewrites;
 mod scan;
 mod scripts;

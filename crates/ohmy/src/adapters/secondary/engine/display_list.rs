@@ -66,6 +66,7 @@ use super::limits::{LimitKind, widen};
 
 use diagnostics::DiagnosticKind;
 use diagnostics::Diagnostics;
+pub(super) use resources::BlobCache;
 use resources::Resources;
 
 /// The state of one build.
@@ -74,7 +75,7 @@ pub(super) struct Ctx<'a> {
     items: Vec<DisplayItem>,
     max_items: usize,
     overflowed: bool,
-    resources: Resources,
+    resources: Resources<'a>,
     diag: Diagnostics,
     /// The device pixel ratio of the viewport.
     scale: f32,
@@ -125,19 +126,25 @@ impl EngineDocument {
     pub fn build_display_list(&self) -> Result<DisplayListBuild, EngineError> {
         self.check_layout_fresh("build_display_list")?;
         let limits = self.limits;
+        let image_budget = limits.max_total_image_pixels.saturating_mul(4);
         let (items, overflowed, resources, diag) = self.guard("build_display_list", |doc| {
             let mut ctx = Ctx {
                 doc,
                 items: Vec::new(),
                 max_items: limits.max_display_items,
                 overflowed: false,
-                resources: Resources::new(limits.max_total_resource_bytes),
+                resources: Resources::new(image_budget, &self.blobs),
                 diag: Diagnostics::default(),
                 scale: doc.viewport().scale(),
                 canvas_source: None,
             };
             walk::run(&mut ctx);
-            (ctx.items, ctx.overflowed, ctx.resources, ctx.diag)
+            (
+                ctx.items,
+                ctx.overflowed,
+                ctx.resources.into_table(),
+                ctx.diag,
+            )
         })?;
         if overflowed {
             return Err(EngineError::LimitExceeded {
@@ -152,7 +159,7 @@ impl EngineDocument {
         })?;
         Ok(DisplayListBuild {
             list,
-            resources: resources.into_table(),
+            resources,
             diagnostics: diag.into_vec(),
         })
     }

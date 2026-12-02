@@ -399,3 +399,63 @@ fn a_changed_tree_is_refused_until_it_is_resolved() {
     doc.resolve(0.1).expect("resolves");
     assert!(doc.build_display_list().is_ok());
 }
+
+fn solid_of(b: &DisplayListBuild, index: usize) -> [u8; 4] {
+    let Fill::Solid(c) = fills(b)[index].fill else {
+        panic!("solid fill")
+    };
+    c.to_srgb8()
+}
+
+#[test]
+fn computed_colours_reach_the_list_as_gamut_mapped_srgb() {
+    let b = page(
+        "<div></div><div></div><div></div><div></div><div></div><div></div>",
+        "div{width:5px;height:5px}\
+         div:nth-child(1){background:oklch(0.628 0.2577 29.23)}\
+         div:nth-child(2){background:oklab(0.452014 -0.032457 -0.311528)}\
+         div:nth-child(3){background:color-mix(in srgb, red 50%, blue)}\
+         div:nth-child(4){background:color(display-p3 1 1 1)}\
+         div:nth-child(5){background:rgb(10 20 30 / 0.5)}\
+         div:nth-child(6){background:oklch(0.7 0.4 150)}",
+    );
+    let close = |got: [u8; 4], want: [u8; 4]| got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 1);
+    assert!(
+        close(solid_of(&b, 0), [255, 0, 0, 255]),
+        "{:?}",
+        solid_of(&b, 0)
+    );
+    assert!(
+        close(solid_of(&b, 1), [0, 0, 255, 255]),
+        "{:?}",
+        solid_of(&b, 1)
+    );
+    assert!(
+        close(solid_of(&b, 2), [128, 0, 128, 255]),
+        "{:?}",
+        solid_of(&b, 2)
+    );
+    assert_eq!(solid_of(&b, 3), [255, 255, 255, 255]);
+    assert!(
+        close(solid_of(&b, 4), [10, 20, 30, 128]),
+        "{:?}",
+        solid_of(&b, 4)
+    );
+    // An out-of-gamut colour is mapped into the cube, with its alpha kept.
+    let Fill::Solid(wide) = fills(&b)[5].fill else {
+        panic!()
+    };
+    assert!(wide.channels().iter().all(|c| (0.0..=1.0).contains(c)));
+}
+
+#[test]
+fn current_colour_resolves_against_the_element_colour() {
+    let b = page(
+        "<div></div>",
+        "div{width:20px;height:20px;color:#8040c0;border:2px solid currentColor}",
+    );
+    let DisplayItem::Border(border) = &items(&b)[0] else {
+        panic!("border")
+    };
+    assert_eq!(border.top.color.to_srgb8(), [0x80, 0x40, 0xc0, 255]);
+}

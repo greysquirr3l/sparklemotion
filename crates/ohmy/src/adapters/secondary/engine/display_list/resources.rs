@@ -2,10 +2,16 @@
 //!
 //! Parley hands out one font blob per face and Blitz one image blob per `<img>`, so two
 //! `<img>` elements with the same source (or two fonts registered from the same file) arrive as
-//! two blobs with equal bytes. The builder hashes the bytes once per blob and gives equal bytes
-//! one [`ResourceId`]. A hash match is confirmed byte for byte, so a collision cannot merge
-//! two different resources.
+//! two blobs with equal bytes. The builder hashes the bytes and gives equal bytes one
+//! [`ResourceId`]. A hash match is confirmed byte for byte, so a collision cannot merge two
+//! different resources.
+//!
+//! The domain wants font and pixel bytes as `Arc<[u8]>` and the engine holds them in its own
+//! blob type, so each blob is copied once. The [`BlobCache`] keeps that copy and its hash for
+//! the life of the document, which turns a build into a lookup per distinct font or image
+//! instead of a copy of every system font a page touches (an emoji font is over 100 MB).
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -24,22 +30,23 @@ enum Kind {
 /// Why a resource was not added.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Refused {
-    /// The table already holds as many bytes as the budget allows.
+    /// The table already holds as many image bytes as the budget allows.
     Budget,
     /// The domain rejected the bytes (empty, or pixels that do not match the size).
     Invalid,
 }
 
-/// Builds the [`ResourceTable`] of one display list.
-#[derive(Debug)]
-pub(super) struct Resources {
-    table: ResourceTable,
-    /// Content hash to the ids that have it.
-    by_hash: HashMap<u64, Vec<ResourceId>>,
-    /// Blob identity to the id its content got, so a blob is hashed once per build.
-    by_blob: HashMap<(Kind, u64, u32), ResourceId>,
-    bytes: usize,
-    budget: usize,
+/// The bytes and content hash of an engine blob, copied once.
+#[derive(Debug, Clone)]
+struct Cached {
+    hash: u64,
+    bytes: Arc<[u8]>,
+}
+
+/// Copies of the engine's font and image blobs, kept between builds of one document.
+#[derive(Debug, Default)]
+pub(in crate::adapters::secondary::engine) struct BlobCache {
+    entries: HashMap<(Kind, u64, u32), Cached>,
 }
 
 fn content_hash(kind: Kind, a: u32, b: u32, bytes: &[u8]) -> u64 {
@@ -49,14 +56,42 @@ fn content_hash(kind: Kind, a: u32, b: u32, bytes: &[u8]) -> u64 {
     hasher.finish()
 }
 
-impl Resources {
-    pub(super) fn new(budget: usize) -> Self {
+impl BlobCache {
+    fn get(&mut self, key: (Kind, u64, u32), dims: (u32, u32), bytes: &[u8]) -> Cached {
+        self.entries
+            .entry(key)
+            .or_insert_with(|| Cached {
+                hash: content_hash(key.0, dims.0, dims.1, bytes),
+                bytes: Arc::from(bytes),
+            })
+            .clone()
+    }
+}
+
+/// Builds the [`ResourceTable`] of one display list.
+#[derive(Debug)]
+pub(super) struct Resources<'c> {
+    table: ResourceTable,
+    cache: &'c RefCell<BlobCache>,
+    /// Content hash to the ids that have it.
+    by_hash: HashMap<u64, Vec<ResourceId>>,
+    /// Blob identity to the id its content got.
+    by_blob: HashMap<(Kind, u64, u32), ResourceId>,
+    image_bytes: usize,
+    image_budget: usize,
+}
+
+impl<'c> Resources<'c> {
+    /// A table whose images may total `image_budget` bytes. Fonts are not counted: the host's
+    /// fonts and the web fonts the engine admitted are already bounded where they are loaded.
+    pub(super) fn new(image_budget: usize, cache: &'c RefCell<BlobCache>) -> Self {
         Self {
             table: ResourceTable::new(),
+            cache,
             by_hash: HashMap::new(),
             by_blob: HashMap::new(),
-            bytes: 0,
-            budget,
+            image_bytes: 0,
+            image_budget,
         }
     }
 
@@ -75,18 +110,19 @@ impl Resources {
         if let Some(id) = self.by_blob.get(&key) {
             return Ok(*id);
         }
-        let hash = content_hash(Kind::Font, face_index, 0, bytes);
+        let cached = self.cache.borrow_mut().get(key, (face_index, 0), bytes);
         let same = |table: &ResourceTable, id: ResourceId| {
-            table
-                .font(id)
-                .is_some_and(|f| f.face_index == face_index && f.bytes().as_ref() == bytes)
+            table.font(id).is_some_and(|f| {
+                f.face_index == face_index
+                    && (Arc::ptr_eq(f.bytes(), &cached.bytes) || f.bytes() == &cached.bytes)
+            })
         };
-        let id = if let Some(id) = self.find(hash, same) {
+        let id = if let Some(id) = self.find(cached.hash, same) {
             id
         } else {
-            self.charge(bytes.len())?;
-            let font = FontData::new(Arc::from(bytes), face_index).map_err(|_| Refused::Invalid)?;
-            self.add(hash, Resource::Font(font))
+            let font = FontData::new(Arc::clone(&cached.bytes), face_index)
+                .map_err(|_| Refused::Invalid)?;
+            self.add(cached.hash, Resource::Font(font))
         };
         self.by_blob.insert(key, id);
         Ok(id)
@@ -104,21 +140,22 @@ impl Resources {
         if let Some(id) = self.by_blob.get(&key) {
             return Ok(*id);
         }
-        let hash = content_hash(Kind::Image, width, height, pixels);
+        let cached = self.cache.borrow_mut().get(key, (width, height), pixels);
         let same = |table: &ResourceTable, id: ResourceId| {
             matches!(
                 table.image(id),
                 Some(ImageData::Rgba8 { width: w, height: h, pixels: p })
-                    if *w == width && *h == height && p.as_ref() == pixels
+                    if *w == width && *h == height
+                        && (Arc::ptr_eq(p, &cached.bytes) || p == &cached.bytes)
             )
         };
-        let id = if let Some(id) = self.find(hash, same) {
+        let id = if let Some(id) = self.find(cached.hash, same) {
             id
         } else {
-            self.charge(pixels.len())?;
-            let image =
-                ImageData::rgba8(width, height, Arc::from(pixels)).map_err(|_| Refused::Invalid)?;
-            self.add(hash, Resource::Image(image))
+            self.charge(cached.bytes.len())?;
+            let image = ImageData::rgba8(width, height, Arc::clone(&cached.bytes))
+                .map_err(|_| Refused::Invalid)?;
+            self.add(cached.hash, Resource::Image(image))
         };
         self.by_blob.insert(key, id);
         Ok(id)
@@ -137,11 +174,11 @@ impl Resources {
     }
 
     const fn charge(&mut self, len: usize) -> Result<(), Refused> {
-        let total = self.bytes.saturating_add(len);
-        if total > self.budget {
+        let total = self.image_bytes.saturating_add(len);
+        if total > self.image_budget {
             return Err(Refused::Budget);
         }
-        self.bytes = total;
+        self.image_bytes = total;
         Ok(())
     }
 
@@ -156,9 +193,14 @@ impl Resources {
 mod tests {
     use super::*;
 
+    fn table(budget: usize, cache: &RefCell<BlobCache>) -> Resources<'_> {
+        Resources::new(budget, cache)
+    }
+
     #[test]
     fn equal_bytes_in_different_blobs_share_one_id() {
-        let mut r = Resources::new(1 << 20);
+        let cache = RefCell::default();
+        let mut r = table(1 << 20, &cache);
         let a = r.font(1, 0, b"fontbytes").expect("adds");
         let b = r.font(2, 0, b"fontbytes").expect("dedupes");
         let c = r.font(3, 0, b"other").expect("adds");
@@ -171,7 +213,8 @@ mod tests {
 
     #[test]
     fn images_dedupe_on_size_and_pixels() {
-        let mut r = Resources::new(1 << 20);
+        let cache = RefCell::default();
+        let mut r = table(1 << 20, &cache);
         let px = [1_u8, 2, 3, 4];
         let a = r.image(1, 1, 1, &px).expect("adds");
         let b = r.image(2, 1, 1, &px).expect("dedupes");
@@ -180,16 +223,35 @@ mod tests {
     }
 
     #[test]
-    fn the_budget_refuses_new_bytes_but_not_known_ones() {
-        let mut r = Resources::new(8);
-        let a = r.font(1, 0, b"12345678").expect("fits");
-        assert_eq!(r.font(2, 0, b"abcdefgh"), Err(Refused::Budget));
-        assert_eq!(r.font(3, 0, b"12345678"), Ok(a));
+    fn the_image_budget_refuses_new_bytes_but_not_known_ones_and_never_counts_fonts() {
+        let cache = RefCell::default();
+        let mut r = table(4, &cache);
+        let a = r.image(1, 1, 1, &[1, 2, 3, 4]).expect("fits");
+        assert_eq!(r.image(2, 1, 1, &[5, 6, 7, 8]), Err(Refused::Budget));
+        assert_eq!(r.image(3, 1, 1, &[1, 2, 3, 4]), Ok(a));
+        assert!(r.font(4, 0, &[0; 100]).is_ok());
     }
 
     #[test]
     fn bad_pixel_buffers_are_refused() {
-        let mut r = Resources::new(1 << 20);
+        let cache = RefCell::default();
+        let mut r = table(1 << 20, &cache);
         assert_eq!(r.image(1, 2, 2, &[0; 4]), Err(Refused::Invalid));
+    }
+
+    #[test]
+    fn a_blob_is_copied_once_across_builds() {
+        let cache = RefCell::default();
+        let first = {
+            let mut r = table(1 << 20, &cache);
+            let id = r.font(9, 0, b"font").expect("adds");
+            r.into_table().font(id).expect("font").bytes().clone()
+        };
+        let second = {
+            let mut r = table(1 << 20, &cache);
+            let id = r.font(9, 0, b"font").expect("adds");
+            r.into_table().font(id).expect("font").bytes().clone()
+        };
+        assert!(Arc::ptr_eq(&first, &second));
     }
 }

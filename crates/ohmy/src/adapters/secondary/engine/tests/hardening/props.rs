@@ -15,7 +15,7 @@ use crate::adapters::secondary::engine::{
     EngineDocument, EngineError, EngineOptions, LimitKind, Limits,
 };
 
-fn runner(cases: u32) -> TestRunner {
+pub(in crate::adapters::secondary::engine) fn runner(cases: u32) -> TestRunner {
     // `PROPTEST_CASES` wins, so a long one-off run needs no edit.
     let cases = std::env::var("PROPTEST_CASES")
         .ok()
@@ -33,7 +33,7 @@ fn runner(cases: u32) -> TestRunner {
 
 /// Pieces that make HTML interesting to a tokenizer: tags that nest, tags the parser repairs,
 /// raw-text elements, comments, entities, and cut-off syntax.
-fn html_piece() -> impl Strategy<Value = String> {
+pub(in crate::adapters::secondary::engine) fn html_piece() -> impl Strategy<Value = String> {
     prop_oneof![
         Just("<div>".to_owned()),
         Just("</div>".to_owned()),
@@ -132,7 +132,7 @@ fn html_piece() -> impl Strategy<Value = String> {
     ]
 }
 
-fn css_piece() -> impl Strategy<Value = String> {
+pub(in crate::adapters::secondary::engine) fn css_piece() -> impl Strategy<Value = String> {
     prop_oneof![
         Just("a".to_owned()),
         Just(" ".to_owned()),
@@ -173,12 +173,15 @@ fn css_piece() -> impl Strategy<Value = String> {
     ]
 }
 
-fn soup(piece: impl Strategy<Value = String>, max: usize) -> impl Strategy<Value = String> {
+pub(in crate::adapters::secondary::engine) fn soup(
+    piece: impl Strategy<Value = String>,
+    max: usize,
+) -> impl Strategy<Value = String> {
     prop::collection::vec(piece, 0..max).prop_map(|parts| parts.concat())
 }
 
 /// A limits set tight enough that random input often trips it.
-fn tight() -> Limits {
+pub(in crate::adapters::secondary::engine) fn tight() -> Limits {
     Limits::default()
         .with_limit(LimitKind::DomDepth, 12)
         .with_limit(LimitKind::NodeCount, 60)

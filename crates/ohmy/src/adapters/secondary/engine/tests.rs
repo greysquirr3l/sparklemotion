@@ -5,7 +5,7 @@
 )]
 
 mod cascade;
-mod hardening;
+pub(in crate::adapters::secondary::engine) mod hardening;
 mod incremental;
 mod interaction;
 mod layout;

@@ -2,7 +2,7 @@
 //! and resolve styles and layout.
 
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use blitz_dom::{DocumentConfig, QualName, local_name, ns};
@@ -119,6 +119,8 @@ pub struct EngineDocument {
     /// The tree changed since the last resolve, so a geometry query would reach Blitz with a
     /// layout that no longer matches it.
     layout_stale: Cell<bool>,
+    /// Copies of the fonts and images the display list builder has read (see `display_list`).
+    pub(super) blobs: RefCell<super::display_list::BlobCache>,
 }
 
 impl std::fmt::Debug for EngineOptions {
@@ -270,6 +272,7 @@ impl EngineDocument {
             work,
             poisoned: Cell::new(None),
             layout_stale: Cell::new(false),
+            blobs: RefCell::default(),
         })
     }
 

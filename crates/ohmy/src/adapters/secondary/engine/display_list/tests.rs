@@ -10,4 +10,6 @@ mod images;
 mod items;
 mod order;
 mod png;
+mod props;
+mod smoke;
 mod support;
