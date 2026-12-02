@@ -492,3 +492,37 @@ fn hardening_contain_an_equals_sign_that_starts_an_attribute_name_is_part_of_the
         assert!(unresolvable(&errors) >= 1, "{html:?}: {errors:?}");
     }
 }
+
+#[test]
+fn hardening_contain_an_element_in_foreign_content_has_the_namespace_of_its_parent() {
+    // `<svg>` inside `<math>` is a MathML element, so the `title` after it is not an HTML
+    // integration point, `script` is not raw text, and `img` breaks out of foreign content.
+    let html = "<math><svg><title><script><img src='http://['>";
+    let errors = survives(html);
+    assert!(unresolvable(&errors) >= 1, "{html:?}: {errors:?}");
+}
+
+#[test]
+fn hardening_contain_a_math_element_inside_svg_is_an_svg_element() {
+    // `title` is then an svg integration point, `script` is raw text there, and the image
+    // inside it is text.
+    // So is an `svg` inside a MathML text integration point, which is read as HTML and so
+    // starts a real `svg`.
+    for html in [
+        "<svg><math><title><script><img src='http://['>",
+        "<math><mi><svg><desc><script><img src='http://['>",
+    ] {
+        let errors = survives(html);
+        assert_eq!(unresolvable(&errors), 0, "{html:?}: {errors:?}");
+    }
+}
+
+#[test]
+fn hardening_contain_an_end_tag_inside_an_integration_point_closes_only_html_elements() {
+    // `</div>` closes nothing, so `<noscript>` is still the current node, an HTML element, and
+    // `<![CDATA[` is a bogus comment that ends at the first `>`.
+    let errors = survives(
+        "<svg><title><noscript></div><![CDATA[<div><link rel=stylesheet href='http://a:99999/x'>",
+    );
+    assert!(unresolvable(&errors) >= 1, "{errors:?}");
+}

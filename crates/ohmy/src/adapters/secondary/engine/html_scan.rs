@@ -390,15 +390,23 @@ struct AttributeValue<'a> {
 /// The most foreign elements the scan tracks at once.
 const FOREIGN_STACK_MAX: usize = 256;
 
-/// An open foreign element, for the rules that depend on what the current node is.
+/// The namespace of an open element the scan tracks inside foreign content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Namespace {
+    Svg,
+    Math,
+    /// An HTML element opened inside an integration point.
+    Html,
+}
+
+/// An open element, for the rules that depend on what the current node is.
 #[derive(Debug, Clone, Copy)]
 struct ForeignElement<'a> {
     name: &'a [u8],
+    namespace: Namespace,
     /// An HTML integration point (`foreignObject`, `desc`, `title` in `svg`; `mi`, `mo`, `mn`,
     /// `ms`, `mtext` in `math`): its children are read as HTML.
     integration: bool,
-    /// HTML elements open inside the integration point.
-    html_open: u32,
 }
 
 struct Tokenizer<'a> {
@@ -562,7 +570,9 @@ impl<'a> Tokenizer<'a> {
     /// True while the current open element is a foreign (`svg` or `math`) one that is not an
     /// HTML integration point, so tags are read with the foreign-content rules.
     fn in_foreign_content(&self) -> bool {
-        self.foreign.last().is_some_and(|top| !top.integration)
+        self.foreign
+            .last()
+            .is_some_and(|top| top.namespace != Namespace::Html && !top.integration)
     }
 
     /// True when the tokenizer would read `<![CDATA[` as a CDATA section: the current node is a
@@ -571,12 +581,12 @@ impl<'a> Tokenizer<'a> {
     fn cdata_allowed(&self) -> bool {
         self.foreign
             .last()
-            .is_some_and(|top| !top.integration || top.html_open == 0)
+            .is_some_and(|top| top.namespace != Namespace::Html)
     }
 
     /// Pops the foreign elements the parser pops when an HTML tag breaks out of foreign content.
     fn leave_foreign_content(&mut self) {
-        while self.foreign.last().is_some_and(|top| !top.integration) {
+        while self.in_foreign_content() {
             self.foreign.pop();
         }
     }
@@ -584,51 +594,68 @@ impl<'a> Tokenizer<'a> {
     /// Records an open element for the foreign-content rules. `closed` is true for a void
     /// element or one closed by `/>`.
     fn foreign_start(&mut self, name: &'a [u8], closed: bool) {
-        let root = is_any(name, &[b"svg", b"math"]);
-        if closed || (self.foreign.is_empty() && !root) || self.foreign.len() >= FOREIGN_STACK_MAX {
+        if closed || self.foreign.len() >= FOREIGN_STACK_MAX {
             return;
         }
-        match self.foreign.last_mut() {
-            Some(top) if top.integration && !root => {
-                top.html_open = top.html_open.saturating_add(1);
-            }
-            _ => {
-                let math = self
-                    .foreign
-                    .iter()
-                    .rev()
-                    .find(|open| is_any(open.name, &[b"svg", b"math"]))
-                    .is_some_and(|open| open.name.eq_ignore_ascii_case(b"math"));
-                let integration = !root
-                    && if math {
-                        is_any(name, &[b"mi", b"mo", b"mn", b"ms", b"mtext"])
-                    } else {
-                        is_any(name, &[b"foreignobject", b"desc", b"title"])
-                    };
-                self.foreign.push(ForeignElement {
+        let root = is_any(name, &[b"svg", b"math"]);
+        let html_context = self
+            .foreign
+            .last()
+            .is_none_or(|top| top.namespace == Namespace::Html || top.integration);
+        let element = if html_context {
+            if root {
+                ForeignElement {
                     name,
-                    integration,
-                    html_open: 0,
-                });
+                    namespace: if name.eq_ignore_ascii_case(b"math") {
+                        Namespace::Math
+                    } else {
+                        Namespace::Svg
+                    },
+                    integration: false,
+                }
+            } else if self.foreign.is_empty() {
+                return;
+            } else {
+                ForeignElement {
+                    name,
+                    namespace: Namespace::Html,
+                    integration: false,
+                }
             }
-        }
+        } else {
+            // An element in foreign content belongs to the namespace of the current node, so
+            // `<math><svg>` holds a MathML element called `svg`.
+            let namespace = self
+                .foreign
+                .last()
+                .map_or(Namespace::Svg, |top| top.namespace);
+            let integration = if namespace == Namespace::Math {
+                is_any(name, &[b"mi", b"mo", b"mn", b"ms", b"mtext"])
+            } else {
+                is_any(name, &[b"foreignobject", b"desc", b"title"])
+            };
+            ForeignElement {
+                name,
+                namespace,
+                integration,
+            }
+        };
+        self.foreign.push(element);
     }
 
-    /// An end tag: an HTML element opened inside an integration point closes first; otherwise
-    /// it closes the nearest open foreign element of its name, and one that matches nothing is
-    /// ignored (`<svg></math>` is still inside the `svg`).
+    /// An end tag. In HTML content it closes the nearest open HTML element of its name, and one
+    /// that matches nothing is ignored. In foreign content it closes the nearest open element of
+    /// its name, and again one that matches nothing is ignored (`<svg></math>` is still inside
+    /// the `svg`).
     fn foreign_end(&mut self, name: &[u8]) {
-        if let Some(top) = self.foreign.last_mut()
-            && top.html_open > 0
-        {
-            top.html_open -= 1;
-            return;
-        }
-        if let Some(open) = self
+        let html = self
             .foreign
-            .iter()
-            .rposition(|open| open.name.eq_ignore_ascii_case(name))
-        {
+            .last()
+            .is_some_and(|top| top.namespace == Namespace::Html);
+        let found = self.foreign.iter().rposition(|open| {
+            open.name.eq_ignore_ascii_case(name) && (!html || open.namespace == Namespace::Html)
+        });
+        if let Some(open) = found {
             self.foreign.truncate(open);
         }
     }
