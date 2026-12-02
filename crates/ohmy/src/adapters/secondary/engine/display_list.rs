@@ -17,7 +17,10 @@
 //! `z-index`, a fixed or sticky box, `will-change`, or `contain: paint`) is wrapped in a
 //! push/pop pair that carries those effects. Blitz does not treat a blend mode, `will-change`
 //! or `contain: paint` as a context root on its own, so a descendant with a non-zero `z-index`
-//! under such a node is ordered against the nearest context Blitz knows, not against it.
+//! under such a node is ordered against the nearest context Blitz knows, not against it. A
+//! static flex or grid item with a non-zero `z-index` is a context too. Two more Blitz gaps (an
+//! out-of-flow box hoisted out of a plain `opacity` ancestor, and floats painted after the
+//! inline text of their block) are described in `docs/architecture.md`.
 //!
 //! # Coordinates
 //!
@@ -28,7 +31,8 @@
 //! `position: fixed` content is placed as if the viewport were at the top.
 //!
 //! The walk uses an explicit stack, so the document depth cannot overflow the thread stack; the
-//! number of items is capped by [`Limits::max_display_items`](super::Limits).
+//! number of items is capped by [`Limits::max_display_items`](super::Limits) and the payload
+//! (items, glyphs, shadow layers, gradient stops) by `max_display_payload`.
 //!
 //! `border-image`: see [`DiagnosticKind::BorderImageSkipped`].
 

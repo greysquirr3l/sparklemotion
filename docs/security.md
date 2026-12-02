@@ -272,17 +272,31 @@ long runs.
 ### Display list builder
 
 `EngineDocument::build_display_list` reads the resolved tree and nothing else: no I/O, no
-script, no clock. It refuses a document whose tree changed since the last resolve
-(`NeedsResolve`) and a poisoned one (`Poisoned`) before it touches Blitz, and runs every read
+script, no clock. It refuses a document that was never resolved or whose tree changed since the
+last resolve (`NeedsResolve`) and a poisoned one (`Poisoned`) before it touches Blitz, and runs every read
 under `catch_unwind` (`EnginePanic`, which poisons the document like any other engine call).
 
 - **Stack.** The walk uses an explicit task stack on the heap, so document depth never costs
   thread stack. Blitz's own recursive passes (cascade, layout) are what `max_dom_depth` bounds.
-- **Output size.** `max_display_items` caps the item count, the visit count is held to the same
-  number, a background layer emits at most 256 tiles (a finer pattern is dropped and reported as
-  `TileLimit`), and a gradient list is read up to 4096 stops.
-- **Memory.** Images are copied out of Blitz once per document into a cache and the table
-  shares the copy; the table's image bytes are held to `max_total_image_pixels` times four.
+- **Output size.** `max_display_items` caps the item count and the visit count is held to the same
+  number. That is not enough alone: one item can carry a long list, and a 720 KB stylesheet with
+  `text-shadow` or `box-shadow` of 60 000 layers on a few thousand elements used to cost 2.5 to
+  5.7 GB of resident memory in under 6 s (release build, measured with `/usr/bin/time -l`; macOS
+  compresses pages, so the real footprint was larger, 3.9 to 17.5 GB). `max_display_payload`
+  now counts payload units (items, glyphs, shadow layers, gradient stops) and the build stops at
+  the first crossing, before the memory is allocated. Every list is also capped per element: 64
+  shadow layers, 64 background layers (the lowest are dropped), 256 gradient stops (a longer
+  gradient is not painted), reported as `ListTruncated`. Shadow and stop lists are shared with
+  `Arc`, not copied per glyph run or per tile. The same document builds in about 10 ms and
+  111 MB peak. A background layer emits at most 256 tiles (a finer pattern is dropped and
+  reported as `TileLimit`). The counting test is
+  `display_list::tests::payload`; the manual probes `payload_probe_*` in the same file are
+  ignored by default.
+- **Memory.** Images are copied out of Blitz into a per-document cache and the table shares the
+  copy; the table's image bytes are held to `max_total_image_pixels` times four, and a blob the
+  budget cannot hold is refused before it is copied. After each build the cache drops the copies
+  that build did not use, so it holds at most one copy of what the last build referenced; a
+  replaced image or an unused font is freed by the next build.
   Fonts are not counted against that budget: they are the host's system fonts or web fonts the
   engine already checked against `max_font_bytes`, and a system emoji font is over 100 MB.
 - **No new fetches.** The builder never asks a loader for anything. An image that is not in the
@@ -348,6 +362,7 @@ at the first crossing, so `observed` is `max + 1` for counts, not the real total
 | `max_css_rewrites` (`CssRewrites`) | 100 000 | Rewrites the shim may apply. | **not enforced yet**: the CSS shim (T17) reads it | - |
 | `max_selector_work` (`SelectorWork`) | 2 400 000 000 | An estimate of cascade cost in nanoseconds on the development machine, not a count (see "Time"): sibling-combinator weight times the square of the widest sibling run, plus per-element charges for `+`/`~` selectors, for `:nth-*` selectors, and for every selector token. About 2.4 s. It admits 63 rules of `p.a:not(.zN) + p` over 9 500 siblings, 1 402 of `p.a:not(.zN):nth-child(2n+N)`, 504 rules holding a 100-item `:is(...)`, a single `.x ~ p` up to 3 162 siblings, and a 6 000-rule framework sheet over 2 000 elements. It does not cover `:first-child`, `:last-child`, `:only-child`, `:has()` or `:not()` around them (see "Known gap, deferred to T27"). | on parse (source, linked and imported sheets), `add_stylesheet`, `set_text` and `append_text` under `<style>`, `append_element`, a loaded sheet, and at every `resolve` | `EngineError::LimitExceeded` (or `LoadError::LimitExceeded` for a sheet a loader returns after the parse) |
 | `max_display_items` (`DisplayItems`) | 1 000 000 | Items one `build_display_list` call may emit (50 per node at the default node limit). A box emits a bounded number of items, but a style attribute can list thousands of background layers, so the cap stops them. | during the build; the build stops at the first item over the cap | `EngineError::LimitExceeded` |
+| `max_display_payload` (`DisplayPayload`) | 4 000 000 | Payload units one `build_display_list` call may allocate: one per item, glyph, shadow layer and gradient stop, each a few dozen bytes, so about 200 MB at the cap. Counted before the memory is allocated. | during the build; the build stops at the first unit over the cap | `EngineError::LimitExceeded` |
 
 A selector token is an identifier run, one of `. # : * [...]`, a combinator (`> + ~ |`), or
 whitespace between two operands (the descendant combinator). A comma outside parentheses

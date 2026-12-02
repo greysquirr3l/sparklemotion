@@ -83,6 +83,19 @@ Layout and style probes use an 800 by 600 viewport at scale 1 with a margin rese
 probes use the injected clock (`resolve(now)`), never a real one. Fonts are the system
 fonts, so no row depends on text metrics.
 
+## Known differences from Chrome
+
+Outside the generated table, these are known and not being chased:
+
+- The system colour `ButtonFace` resolves to 220 per channel (`#dcdcdc`) in the engine, where
+  Chrome gives 239 (`#efefef`). Other system colours were not compared.
+- `background-clip: text` is dropped by Stylo's servo build at parse time, so no probe can see it
+  in a computed style. The display list builder finds it in `<style>` text and `style`
+  attributes and paints no background for those elements (`BackgroundClipTextUnsupported`).
+- Only the first `mask-image` layer reaches the display list (`MaskLayersDropped`).
+- `writing-mode: vertical-*` and `unicode-bidi: bidi-override` are parsed and ignored: text is
+  laid out horizontally and left to right.
+
 ## Matrix
 
 <!-- matrix:start -->

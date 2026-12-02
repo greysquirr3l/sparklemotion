@@ -30,8 +30,10 @@ pub enum DiagnosticKind {
     TablePaintSkipped,
     /// A font or image was left out because the resource budget was used up.
     ResourceBudget,
-    /// Text uses variable-font coordinates or synthetic bold or italic, which a glyph run does
-    /// not carry.
+    /// A run has variable-font coordinates that its font's `fvar` table cannot explain (the file
+    /// did not parse, or the axis count differs), so the run keeps its glyphs and loses its axis
+    /// values. Synthetic bold and italic and axis values the font describes are carried on the
+    /// run and are not reported.
     FontSynthesisDropped,
     /// A form control or sub-document whose content is painted by a later task.
     ControlSkipped,
