@@ -1,0 +1,303 @@
+//! Text: glyph runs from a Parley layout.
+//!
+//! Parley lays text out in device pixels (`layout.scale()`), and a run knows its font, size,
+//! baseline and glyphs. Each Parley run becomes one [`GlyphRunItem`] in CSS pixels, with the
+//! glyph ids and pen positions relative to the run's baseline origin. The colour, text shadows
+//! and decorations come from the element the run belongs to (its brush id), not from the
+//! inline root that owns the layout.
+//!
+//! Inline-element backgrounds are drawn here too, run by run, as Blitz does: a run's box is its
+//! advance wide and its font's ascent plus descent tall.
+
+use std::collections::HashMap;
+
+use blitz_dom::node::TextBrush;
+use blitz_dom::{BaseDocument, NodeId};
+use parley::{Layout, PositionedLayoutItem};
+use style::computed_values::text_decoration_style::T as DecorationStyle;
+use style::values::computed::{Length, LengthPercentage, TextDecorationLength, TextDecorationLine};
+use style::values::generics::text::GenericTextDecorationLength;
+
+use crate::adapters::secondary::engine::query::domain_id;
+use crate::domain::fill::{Fill, FillItem};
+use crate::domain::geometry::{Point, Px, Rect, RoundedRect, Size};
+use crate::domain::ids::{GlyphId, NodeId as DomainNode};
+use crate::domain::item::DisplayItem;
+use crate::domain::shadow::TextShadow;
+use crate::domain::text::{
+    DecorationLine, DecorationStyle as DomainDecoration, GlyphRunItem, PositionedGlyph,
+    TextDecoration,
+};
+
+use super::diagnostics::DiagnosticKind;
+use super::geometry::finite;
+use super::{Ctx, color};
+use crate::domain::color::Rgba;
+
+/// What a run's element contributes: colour, shadows, and the decorations covering it.
+struct RunStyle {
+    color: Rgba,
+    background: Option<Rgba>,
+    shadows: Vec<TextShadow>,
+    decorations: Vec<Spec>,
+}
+
+/// One decoration of an ancestor box, before it is placed on a run.
+struct Spec {
+    line: TextDecorationLine,
+    style: DecorationStyle,
+    color: Rgba,
+    thickness: TextDecorationLength,
+    underline_offset: Option<LengthPercentage>,
+}
+
+fn run_style(doc: &BaseDocument, id: NodeId, root: NodeId) -> Option<RunStyle> {
+    let node = doc.get_node(id)?;
+    let style = node.primary_styles()?;
+    let current = style.clone_color();
+    let background = if id == root {
+        None
+    } else {
+        let c = color::resolve(&style.get_background().background_color, &current);
+        (c.a > 0.0).then_some(c)
+    };
+    let shadows = style
+        .get_inherited_text()
+        .text_shadow
+        .0
+        .iter()
+        .map(|s| TextShadow {
+            offset_x: Px(finite(s.horizontal.px())),
+            offset_y: Px(finite(s.vertical.px())),
+            blur: Px(finite(s.blur.px()).max(0.0)),
+            color: color::resolve(&s.color, &current),
+        })
+        .collect();
+    // `text-decoration-*` does not inherit; a decoration on an ancestor box covers the text of
+    // its descendants, so walk up to the inline root collecting the boxes that set one.
+    let drawn = TextDecorationLine::UNDERLINE
+        | TextDecorationLine::OVERLINE
+        | TextDecorationLine::LINE_THROUGH;
+    let mut decorations = Vec::new();
+    let mut at = Some(id);
+    let mut steps = 0_u32;
+    while let Some(n) = at.and_then(|i| doc.get_node(i)) {
+        steps += 1;
+        if steps > 4096 {
+            break;
+        }
+        if let Some(s) = n.primary_styles() {
+            let t = s.get_text();
+            if !s.clone_display().is_contents() && t.text_decoration_line.intersects(drawn) {
+                let own = s.clone_color();
+                decorations.push(Spec {
+                    line: t.text_decoration_line,
+                    style: t.text_decoration_style,
+                    color: t
+                        .text_decoration_color
+                        .as_absolute()
+                        .map_or_else(|| color::rgba(&own), color::rgba),
+                    thickness: t.text_decoration_thickness.clone(),
+                    underline_offset: s.get_inherited_text().text_underline_offset.non_auto(),
+                });
+            }
+        }
+        if n.id == root {
+            break;
+        }
+        at = n.parent;
+    }
+    Some(RunStyle {
+        color: color::rgba(&current),
+        background,
+        shadows,
+        decorations,
+    })
+}
+
+fn thickness(spec: &TextDecorationLength, from_font: f32, font_size: f32) -> f32 {
+    let raw = match spec {
+        GenericTextDecorationLength::LengthPercentage(lp) => {
+            finite(lp.resolve(Length::new(font_size)).px())
+        }
+        GenericTextDecorationLength::FromFont => from_font,
+        GenericTextDecorationLength::Auto => font_size / 10.0,
+    };
+    raw.max(1.0)
+}
+
+const fn domain_decoration_style(s: DecorationStyle) -> Option<DomainDecoration> {
+    match s {
+        DecorationStyle::Solid => Some(DomainDecoration::Solid),
+        DecorationStyle::Double => Some(DomainDecoration::Double),
+        DecorationStyle::Dotted => Some(DomainDecoration::Dotted),
+        DecorationStyle::Dashed => Some(DomainDecoration::Dashed),
+        DecorationStyle::Wavy => Some(DomainDecoration::Wavy),
+        DecorationStyle::MozNone => None,
+    }
+}
+
+/// Emits the runs of `layout` for the inline root `root`. `origin` is where the layout's own
+/// origin sits in document pixels.
+pub(super) fn emit_layout(
+    ctx: &mut Ctx<'_>,
+    layout: &Layout<TextBrush>,
+    root: NodeId,
+    origin: Point,
+) {
+    let scale = layout.scale();
+    if !(scale.is_finite() && scale > 0.0) {
+        return;
+    }
+    let doc = ctx.doc;
+    let mut styles: HashMap<NodeId, Option<RunStyle>> = HashMap::new();
+    for line in layout.lines() {
+        for item in line.items() {
+            let PositionedLayoutItem::GlyphRun(run_box) = item else {
+                continue;
+            };
+            let owner = run_box.style().brush.id;
+            let style = styles
+                .entry(owner)
+                .or_insert_with(|| run_style(doc, owner, root));
+            let Some(style) = style.as_ref() else {
+                continue;
+            };
+            let run = run_box.run();
+            let metrics = run.font_metrics();
+            let (offset, baseline, advance) =
+                (run_box.offset(), run_box.baseline(), run_box.advance());
+            let to_px = |v: f32| Px(finite(v / scale));
+            let origin_here = Point::new(
+                Px(origin.x.0 + finite(offset / scale)),
+                Px(origin.y.0 + finite(baseline / scale)),
+            );
+            let node = domain_id(owner);
+
+            if let Some(bg) = style.background {
+                let top = origin.y.0 + finite((baseline - metrics.ascent) / scale);
+                let rect = Rect::new(
+                    Point::new(Px(origin.x.0 + finite(offset / scale)), Px(top)),
+                    Size::new(to_px(advance), to_px(metrics.ascent + metrics.descent)),
+                );
+                ctx.emit(DisplayItem::Fill(FillItem {
+                    node,
+                    shape: RoundedRect::square(rect),
+                    fill: Fill::Solid(bg),
+                }));
+            }
+
+            let font = run.font();
+            let Ok(resource) = ctx
+                .resources
+                .font(font.data.id(), font.index, font.data.data())
+            else {
+                ctx.diag.note(DiagnosticKind::ResourceBudget, node);
+                continue;
+            };
+            if !run.normalized_coords().is_empty() || run.synthesis().skew().is_some() {
+                ctx.diag.note(DiagnosticKind::FontSynthesisDropped, node);
+            }
+            let size = finite(run.font_size() / scale);
+            let glyphs: Vec<PositionedGlyph> = run_box
+                .positioned_glyphs()
+                .map(|g| PositionedGlyph {
+                    id: GlyphId(g.id),
+                    x: to_px(g.x - offset),
+                    y: to_px(g.y - baseline),
+                })
+                .collect();
+            let length = finite(advance / scale);
+            let decorations = decorations_for(
+                style,
+                size,
+                length,
+                scale,
+                &Metrics {
+                    ascent: metrics.ascent,
+                    underline_offset: metrics.underline_offset,
+                    underline_size: metrics.underline_size,
+                    strikethrough_size: metrics.strikethrough_size,
+                },
+            );
+            ctx.emit(DisplayItem::GlyphRun(GlyphRunItem {
+                node,
+                font: resource,
+                size: Px(size),
+                origin: origin_here,
+                glyphs,
+                color: style.color,
+                decorations,
+                shadows: style.shadows.clone(),
+            }));
+        }
+    }
+}
+
+/// The font metrics decorations are placed with, in device pixels.
+struct Metrics {
+    ascent: f32,
+    underline_offset: f32,
+    underline_size: f32,
+    strikethrough_size: f32,
+}
+
+fn decorations_for(
+    style: &RunStyle,
+    size: f32,
+    length: f32,
+    scale: f32,
+    m: &Metrics,
+) -> Vec<TextDecoration> {
+    let mut out = Vec::new();
+    for spec in &style.decorations {
+        let Some(line_style) = domain_decoration_style(spec.style) else {
+            continue;
+        };
+        let line = |line, thick: f32, top: f32| TextDecoration {
+            line,
+            style: line_style,
+            color: spec.color,
+            thickness: Px(thick),
+            offset: Px(top),
+            start: Px(0.0),
+            length: Px(length),
+        };
+        if spec.line.contains(TextDecorationLine::UNDERLINE) {
+            let t = thickness(&spec.thickness, m.underline_size / scale, size);
+            let extra = spec
+                .underline_offset
+                .as_ref()
+                .map_or(0.0, |lp| finite(lp.resolve(Length::new(size)).px()));
+            let base = if spec.underline_offset.is_some() {
+                0.0
+            } else {
+                m.underline_offset / scale
+            };
+            out.push(line(DecorationLine::Underline, t, finite(-(base - extra))));
+        }
+        if spec.line.contains(TextDecorationLine::OVERLINE) {
+            let t = thickness(&spec.thickness, m.underline_size / scale, size);
+            out.push(line(
+                DecorationLine::Overline,
+                t,
+                finite(-(m.ascent / scale + t)),
+            ));
+        }
+        if spec.line.contains(TextDecorationLine::LINE_THROUGH) {
+            let t = thickness(&spec.thickness, m.strikethrough_size / scale, size);
+            out.push(line(
+                DecorationLine::LineThrough,
+                t,
+                finite(-(m.ascent / scale / 3.0 + t / 2.0)),
+            ));
+        }
+    }
+    out
+}
+
+/// A marker or input layout needs the owner node of its glyph runs to be a real element; the
+/// helper gives the domain id of a Blitz node.
+pub(super) fn owner(id: NodeId) -> DomainNode {
+    domain_id(id)
+}

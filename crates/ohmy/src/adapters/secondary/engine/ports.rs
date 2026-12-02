@@ -1,10 +1,12 @@
 //! The engine adapter's side of the application handlers' port traits.
 
 use crate::application::apply_mutation::{AttributeEdit, TreeEdit};
+use crate::application::build_display_list::DisplayListSource;
 use crate::application::build_frame::FrameSource;
 use crate::application::hit_test::NodeLookup;
 use crate::application::load_document::{DocumentParser, StylesheetSink};
 use crate::application::set_environment::EnvironmentSink;
+use crate::domain::build_report::DisplayListBuild;
 use crate::domain::element_state::ElementState;
 use crate::domain::geometry::Point;
 use crate::domain::ids::NodeId;
@@ -110,5 +112,13 @@ impl EnvironmentSink for EngineDocument {
         value: &str,
     ) -> Result<(), EngineError> {
         Self::set_custom_property(self, node, name, value)
+    }
+}
+
+impl DisplayListSource for EngineDocument {
+    type Error = EngineError;
+
+    fn build_display_list(&self) -> Result<DisplayListBuild, EngineError> {
+        Self::build_display_list(self)
     }
 }

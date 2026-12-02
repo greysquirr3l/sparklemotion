@@ -63,11 +63,13 @@ pub enum LimitKind {
     CssRewrites,
     /// Estimated cascade work of the document's selectors (see `selector_work`).
     SelectorWork,
+    /// Display items one build may emit (see `display_list`).
+    DisplayItems,
 }
 
 impl LimitKind {
     /// Every kind, in the order [`Limits`] declares them.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::HtmlBytes,
         Self::DomDepth,
         Self::NodeCount,
@@ -89,6 +91,7 @@ impl LimitKind {
         Self::CssRules,
         Self::CssRewrites,
         Self::SelectorWork,
+        Self::DisplayItems,
     ];
 
     /// The name of the [`Limits`] field that sets this limit.
@@ -116,6 +119,7 @@ impl LimitKind {
             Self::CssRules => "max_css_rules",
             Self::CssRewrites => "max_css_rewrites",
             Self::SelectorWork => "max_selector_work",
+            Self::DisplayItems => "max_display_items",
         }
     }
 }
@@ -222,6 +226,10 @@ pub struct Limits {
     /// `docs/security.md` for what the default admits, how it was measured, and why it is an
     /// estimate and not a proof.
     pub max_selector_work: usize,
+    /// Most display items one `build_display_list` call may emit. Default 1 000 000, 50 per node
+    /// at the default node limit. The builder emits a bounded number of items per element, so the
+    /// limit only trips for a document that stacks very many background layers or glyph runs.
+    pub max_display_items: usize,
 }
 
 impl Default for Limits {
@@ -249,6 +257,7 @@ impl Default for Limits {
             max_css_rules: 50_000,
             max_css_rewrites: 100_000,
             max_selector_work: DEFAULT_SELECTOR_WORK,
+            max_display_items: 1_000_000,
         }
     }
 }
@@ -280,6 +289,7 @@ impl Limits {
             max_css_rules: usize::MAX,
             max_css_rewrites: usize::MAX,
             max_selector_work: usize::MAX,
+            max_display_items: usize::MAX,
         }
     }
 
@@ -333,6 +343,7 @@ impl Limits {
             LimitKind::CssRules => &mut self.max_css_rules,
             LimitKind::CssRewrites => &mut self.max_css_rewrites,
             LimitKind::SelectorWork => &mut self.max_selector_work,
+            LimitKind::DisplayItems => &mut self.max_display_items,
         }
     }
 

@@ -5,6 +5,7 @@
 //! imports GPUI, a CSS engine, or any I/O.
 
 pub mod apply_mutation;
+pub mod build_display_list;
 pub mod build_frame;
 pub mod hit_test;
 pub mod load_document;

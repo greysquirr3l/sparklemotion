@@ -13,7 +13,7 @@ authors.workspace = true
 
 [features]
 default = []
-document = ["dep:blitz-dom", "dep:blitz-html", "dep:blitz-traits", "dep:stylo_dom", "dep:stylo_static_prefs", "dep:libc", "dep:parley", "dep:cssparser"]
+document = ["dep:blitz-dom", "dep:blitz-html", "dep:blitz-traits", "dep:stylo_dom", "dep:stylo_static_prefs", "dep:libc", "dep:parley", "dep:cssparser", "dep:style"]
 raster-effects = []
 hot-reload = []
 serde = ["dep:serde"]
@@ -79,6 +79,9 @@ stylo_static_prefs = { version = "=0.22.0", optional = true }
 # The tokenizer Stylo uses, at the version already in Cargo.lock. The CSS rewriting passes tokenize
 # with it so they edit only real number tokens and `@import` keywords.
 cssparser = { version = "=0.38.0", optional = true }
+# Stylo (lib name `style`), the version and default features blitz-dom 0.3.0-beta.4 uses, so there is
+# one copy. The display list builder reads computed values: colours, gradients, shadows, filters.
+style = { package = "stylo", version = "=0.22.0", optional = true }
 thiserror = "2.0.21"
 serde = { version = "1.0.229", optional = true, features = ["derive", "rc"] }
 

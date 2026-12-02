@@ -33,6 +33,7 @@ mod css_scan;
 mod css_tokens;
 mod data_url;
 mod diagnostics;
+mod display_list;
 mod document;
 mod dom_check;
 mod edit;

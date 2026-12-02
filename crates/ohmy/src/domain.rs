@@ -20,6 +20,7 @@
 #![forbid(unsafe_code)]
 
 pub mod border;
+pub mod build_report;
 pub mod classifier;
 pub mod clip;
 pub mod color;

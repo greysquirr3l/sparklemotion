@@ -1,0 +1,8 @@
+//! Display list builder tests. They run against the real blitz-dom.
+#![expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "inline CSS such as `a{height:1px}` looks like a format argument"
+)]
+
+mod dump;
+mod support;

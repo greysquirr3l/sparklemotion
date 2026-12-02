@@ -3938,6 +3938,7 @@ dependencies = [
  "read-fonts 0.41.0",
  "serde",
  "serde_json",
+ "stylo",
  "stylo_dom",
  "stylo_static_prefs",
  "thiserror 2.0.21",
