@@ -157,8 +157,9 @@ impl Ctx<'_> {
 impl EngineDocument {
     /// Builds the display list of the resolved document.
     ///
-    /// Call [`resolve`](Self::resolve) first. A document whose tree changed since the last
-    /// resolve is refused rather than walked, because Blitz would read layout that no longer
+    /// Call [`resolve`](Self::resolve) first. A document that was never resolved, or whose tree
+    /// changed since the last resolve, is refused rather than walked: an unresolved one would
+    /// give an empty list that looks valid, and a changed one would read layout that no longer
     /// matches it.
     ///
     /// ```
@@ -179,12 +180,14 @@ impl EngineDocument {
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError::NeedsResolve`] after a tree change, [`EngineError::Poisoned`] on a
+    /// Returns [`EngineError::NeedsResolve`] before the first resolve and after a tree change, [`EngineError::Poisoned`] on a
     /// document whose engine panicked, [`EngineError::EnginePanic`] when reading the tree
     /// panicked (the document is then poisoned), and [`EngineError::LimitExceeded`] with
-    /// [`LimitKind::DisplayItems`] when the document would produce more items than the limit.
+    /// [`LimitKind::DisplayItems`] when the document would produce more items than the limit, or
+    /// [`LimitKind::DisplayPayload`] when the items, glyphs, shadow layers and gradient stops
+    /// together would pass the payload limit.
     pub fn build_display_list(&self) -> Result<DisplayListBuild, EngineError> {
-        self.check_layout_fresh("build_display_list")?;
+        self.check_resolved("build_display_list")?;
         let limits = self.limits;
         let image_budget = limits.max_total_image_pixels.saturating_mul(4);
         let (items, refusal, resources, diag) = self.guard("build_display_list", |doc| {

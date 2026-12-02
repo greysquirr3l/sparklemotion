@@ -119,6 +119,9 @@ pub struct EngineDocument {
     /// The tree changed since the last resolve, so a geometry query would reach Blitz with a
     /// layout that no longer matches it.
     layout_stale: Cell<bool>,
+    /// A resolve has completed at least once. Geometry queries on a fresh document answer with
+    /// empty boxes, but a display list built from it would be an empty list that looks valid.
+    resolved: Cell<bool>,
     /// Copies of the fonts and images the display list builder has read (see `display_list`).
     pub(super) blobs: RefCell<super::display_list::BlobCache>,
 }
@@ -272,6 +275,7 @@ impl EngineDocument {
             work,
             poisoned: Cell::new(None),
             layout_stale: Cell::new(false),
+            resolved: Cell::new(false),
             blobs: RefCell::default(),
         })
     }
@@ -282,6 +286,15 @@ impl EngineDocument {
     }
 
     /// [`EngineError::NeedsResolve`] when the tree changed since the last resolve.
+    /// [`EngineError::NeedsResolve`] for a document that was never resolved, or changed since.
+    pub(super) const fn check_resolved(&self, operation: &'static str) -> Result<(), EngineError> {
+        if self.resolved.get() {
+            self.check_layout_fresh(operation)
+        } else {
+            Err(EngineError::NeedsResolve { operation })
+        }
+    }
+
     pub(super) const fn check_layout_fresh(
         &self,
         operation: &'static str,
@@ -445,6 +458,7 @@ impl EngineDocument {
         self.work.check(&self.limits)?;
         self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
         self.layout_stale.set(false);
+        self.resolved.set(true);
         self.report_undecoded_images();
         Ok(())
     }
@@ -460,6 +474,7 @@ impl EngineDocument {
         self.work.check(&self.limits)?;
         self.guard_mut("flush_styles", |doc| doc.resolve(now_seconds))?;
         self.layout_stale.set(false);
+        self.resolved.set(true);
         Ok(())
     }
 

@@ -7,9 +7,16 @@
 //! different resources.
 //!
 //! The domain wants font and pixel bytes as `Arc<[u8]>` and the engine holds them in its own
-//! blob type, so each blob is copied once. The [`BlobCache`] keeps that copy and its hash for
-//! the life of the document, which turns a build into a lookup per distinct font or image
-//! instead of a copy of every system font a page touches (an emoji font is over 100 MB).
+//! blob type, so each blob is copied once. The [`BlobCache`] keeps that copy and its hash while
+//! the document's builds keep using the blob, which turns a build into a lookup per distinct
+//! font or image instead of a copy of every system font a page touches (an emoji font is over
+//! 100 MB).
+//!
+//! Growth: after each build the cache drops the entries that build did not use, so an image the
+//! page replaced or a font it stopped using is freed by the next build. What stays is one copy
+//! of everything the last build referenced, which can be large (a system emoji font copy is held
+//! for as long as the page shows an emoji) and is held per document. A document that is built
+//! once and kept holds those copies until it is dropped.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -102,7 +109,14 @@ impl<'c> Resources<'c> {
         }
     }
 
+    /// The finished table. The blob cache keeps only the copies this build used, so a replaced
+    /// image or a font the page stopped using is dropped after the next build and the cache
+    /// cannot grow past what one build references.
     pub(super) fn into_table(self) -> ResourceTable {
+        self.cache
+            .borrow_mut()
+            .entries
+            .retain(|key, _| self.by_blob.contains_key(key));
         self.table
     }
 
@@ -155,6 +169,26 @@ impl<'c> Resources<'c> {
         let key = (Kind::Image, blob_id, 0);
         if let Some(id) = self.by_blob.get(&key) {
             return Ok(*id);
+        }
+        if !self.cache.borrow().entries.contains_key(&key) {
+            // Content already in the table is reused without a copy. Anything else is charged to
+            // the budget before its bytes are copied, so a blob the budget cannot hold is refused
+            // without being duplicated first.
+            let hash = content_hash(Kind::Image, width, height, pixels);
+            let known = self.find(hash, |table, id| {
+                matches!(
+                    table.image(id),
+                    Some(ImageData::Rgba8 { width: w, height: h, pixels: p })
+                        if *w == width && *h == height && p.as_ref() == pixels
+                )
+            });
+            if let Some(id) = known {
+                self.by_blob.insert(key, id);
+                return Ok(id);
+            }
+            if self.image_bytes.saturating_add(pixels.len()) > self.image_budget {
+                return Err(Refused::Budget);
+            }
         }
         let cached = self.cache.borrow_mut().get(key, (width, height), pixels);
         let same = |table: &ResourceTable, id: ResourceId| {
@@ -253,6 +287,32 @@ mod tests {
         let cache = RefCell::default();
         let mut r = table(1 << 20, &cache);
         assert_eq!(r.image(1, 2, 2, &[0; 4]), Err(Refused::Invalid));
+    }
+
+    #[test]
+    fn an_image_the_budget_cannot_hold_is_refused_before_it_is_copied() {
+        let cache = RefCell::default();
+        let mut r = table(3, &cache);
+        assert_eq!(r.image(1, 1, 1, &[1, 2, 3, 4]), Err(Refused::Budget));
+        assert!(cache.borrow().entries.is_empty(), "nothing was copied");
+    }
+
+    #[test]
+    fn the_cache_drops_blobs_the_last_build_did_not_use() {
+        let cache = RefCell::default();
+        let mut r = table(1 << 20, &cache);
+        r.image(1, 1, 1, &[1, 2, 3, 4]).expect("adds");
+        r.font(2, 0, b"font").expect("adds");
+        drop(r.into_table());
+        assert_eq!(cache.borrow().entries.len(), 2);
+        let mut r = table(1 << 20, &cache);
+        r.font(2, 0, b"font").expect("adds");
+        drop(r.into_table());
+        assert_eq!(
+            cache.borrow().entries.len(),
+            1,
+            "the replaced image is gone"
+        );
     }
 
     #[test]

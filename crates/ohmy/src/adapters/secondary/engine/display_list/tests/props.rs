@@ -49,6 +49,15 @@ fn limits(items: usize) -> Limits {
         .with_limit(LimitKind::DisplayItems, items)
 }
 
+/// True when no number in the item is NaN or infinite. The item is read through its `Debug` text,
+/// where Rust prints those as the whole words `NaN`, `inf` and `-inf`, so every field of every
+/// item kind is covered without a walker per type.
+fn all_finite(item: &DisplayItem) -> bool {
+    format!("{item:?}")
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .all(|word| word != "NaN" && word != "inf")
+}
+
 #[test]
 fn display_list_prop_random_documents_build_a_balanced_valid_list() {
     runner(48)
@@ -78,6 +87,10 @@ fn display_list_prop_random_documents_build_a_balanced_valid_list() {
                                 prop_assert!(
                                     doc.text_content(item.node()).is_ok(),
                                     "item {item:?} names an unknown node"
+                                );
+                                prop_assert!(
+                                    all_finite(item),
+                                    "item {item:?} holds a NaN or an infinity"
                                 );
                                 if let DisplayItem::GlyphRun(run) = item {
                                     prop_assert!(run.size.0.is_finite() && run.size.0 >= 0.0);
@@ -116,4 +129,43 @@ fn display_list_a_zero_item_limit_is_a_typed_error_not_a_partial_list() {
             ..
         })
     ));
+}
+
+#[test]
+fn display_list_a_document_that_was_never_resolved_needs_a_resolve() {
+    let mut doc = EngineDocument::from_html(
+        "<body><div style='background:red;width:5px;height:5px'></div></body>",
+        EngineOptions::default(),
+    )
+    .expect("parses");
+    assert!(matches!(
+        doc.build_display_list(),
+        Err(EngineError::NeedsResolve {
+            operation: "build_display_list"
+        })
+    ));
+    doc.resolve(0.0).expect("resolves");
+    assert!(doc.build_display_list().is_ok());
+}
+
+#[test]
+fn display_list_the_finite_check_sees_nan_and_infinity() {
+    use crate::domain::geometry::{Point, Px};
+    let mut run = crate::domain::text::GlyphRunItem {
+        node: crate::domain::ids::NodeId(1),
+        font: crate::domain::ids::ResourceId(0),
+        synthesis: crate::domain::font::FontSynthesis::NONE,
+        variations: std::sync::Arc::from([]),
+        size: Px(12.0),
+        origin: Point::default(),
+        glyphs: Vec::new(),
+        color: crate::domain::color::Rgba::BLACK,
+        decorations: Vec::new(),
+        shadows: std::sync::Arc::from([]),
+    };
+    assert!(all_finite(&DisplayItem::GlyphRun(run.clone())));
+    run.size = Px(f32::NAN);
+    assert!(!all_finite(&DisplayItem::GlyphRun(run.clone())));
+    run.size = Px(f32::NEG_INFINITY);
+    assert!(!all_finite(&DisplayItem::GlyphRun(run)));
 }

@@ -192,3 +192,57 @@ fn display_none_and_visibility_hidden_paint_nothing_of_their_own() {
     );
     assert_eq!(built_fills(&page, &["gone", "ghost", "kid"]), ["kid"]);
 }
+
+#[test]
+fn a_static_flex_item_with_a_z_index_is_a_stacking_context() {
+    // `#neg` has a negative z-index inside `#item`. It can only paint above the item's own
+    // background if the item is a context of its own; without that, `#neg` would be sorted
+    // into the root context and paint below `#item`.
+    let page = built(
+        "<body><div id=flex><div id=item><div id=neg></div></div></div></body>",
+        &css("#flex{display:flex}\
+             #item{z-index:1;background:red}\
+             #neg{position:relative;z-index:-1;background:blue}"),
+    );
+    let tags = page.tags(&["item", "neg"]);
+    assert_eq!(
+        tags,
+        [
+            "push-sc:item",
+            "fill:item",
+            "push-sc:neg",
+            "fill:neg",
+            "pop-sc:neg",
+            "pop-sc:item"
+        ],
+        "{tags:?}"
+    );
+}
+
+#[test]
+fn a_static_grid_item_with_a_z_index_is_a_stacking_context() {
+    let page = built(
+        "<body><div id=grid><div id=item></div></div></body>",
+        &css("#grid{display:grid}#item{z-index:2;background:red}"),
+    );
+    assert_eq!(
+        page.tags(&["item"]),
+        ["push-sc:item", "fill:item", "pop-sc:item"]
+    );
+}
+
+#[test]
+fn floats_paint_after_the_inline_text_of_their_block() {
+    // CSS 2.1 Appendix E paints floats before the inline content of the same block. Blitz lists
+    // the floats after it, and the builder keeps Blitz's order; the difference shows only when a
+    // float and text overlap (a negative margin). This test pins the current order.
+    let page = built(
+        "<body><p id=p>text<span id=f style='float:left;width:10px;height:10px;background:red'></span></p></body>",
+        &css("p{margin:0}"),
+    );
+    let tags = page.tags(&["p", "f"]);
+    let text = tags.iter().position(|t| t.starts_with("text:"));
+    let float = tags.iter().position(|t| t == "fill:f");
+    assert!(text.is_some() && float.is_some(), "{tags:?}");
+    assert!(text < float, "{tags:?}");
+}

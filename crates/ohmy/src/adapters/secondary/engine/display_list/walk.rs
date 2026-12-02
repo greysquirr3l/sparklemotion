@@ -163,7 +163,7 @@ fn visit(ctx: &mut Ctx<'_>, stack: &mut Vec<Task>, id: NodeId, base: Point, flex
                         Px(finite(content_base.x.0 + at.x)),
                         Px(finite(content_base.y.0 + at.y)),
                     ),
-                    flex_item: false,
+                    flex_item: in_flex_container(ctx, child.node_id),
                 }
             })
             .collect()
@@ -186,6 +186,23 @@ fn visit(ctx: &mut Ctx<'_>, stack: &mut Vec<Task>, id: NodeId, base: Point, flex
     let mut negative = hoisted(ctx, HoistedRange::Negative);
     negative.reverse();
     stack.extend(negative);
+}
+
+/// True when the parent of `id` lays its children out as a flex or grid container. A static item
+/// of one with a non-zero `z-index` forms a stacking context, and a hoisted item is visited far
+/// from its parent in the walk, so the parent is looked up here.
+fn in_flex_container(ctx: &Ctx<'_>, id: NodeId) -> bool {
+    ctx.doc
+        .get_node(id)
+        .and_then(|n| n.parent)
+        .and_then(|p| ctx.doc.get_node(p))
+        .and_then(|p| p.primary_styles())
+        .is_some_and(|s| {
+            matches!(
+                s.clone_display().inside(),
+                DisplayInside::Flex | DisplayInside::Grid
+            )
+        })
 }
 
 #[derive(Clone, Copy)]
