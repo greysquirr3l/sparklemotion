@@ -394,6 +394,16 @@ fn rows() -> Vec<Row> {
             r(RasterReason::TextShadow),
         ),
         row(
+            "text-shadow without blur",
+            one(glyphs(vec![TextShadow {
+                offset_x: Px(1.0),
+                offset_y: Px(1.0),
+                blur: Px(0.0),
+                color: Rgba::BLACK,
+            }])),
+            NATIVE,
+        ),
+        row(
             "drop-shadow() filter",
             context(
                 |c| {
@@ -495,7 +505,7 @@ fn rows() -> Vec<Row> {
                 |c| c.opacity = Opacity::new(0.5),
                 one(image(CornerRadii::ZERO)),
             ),
-            NATIVE,
+            r(RasterReason::ImageOpacity),
         ),
         row(
             "opacity on an empty context",

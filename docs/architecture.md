@@ -230,3 +230,90 @@ matched exhaustively so that a new item kind forces every backend and the classi
 it, and the paint task requires a fallback path for every `RasterReason` the classifier can
 return. This belongs to the crates.io release task, which owns the public API and runs the semver
 check.
+
+## Paint backend
+
+`adapters/primary/paint` paints a `DisplayList` with stock GPUI. `Painter` walks the list in
+order; `DisplayListElement` is the GPUI element a view embeds (it fills its parent, puts the
+document origin at its top-left corner and clips to its bounds). The painter lives as long as the
+view, shared as `Rc<RefCell<Painter>>`, because it holds what must survive between frames.
+
+**Routing.** `domain::classifier::classify_list` decides each item. Native items map to
+`paint_quad` (fills, borders, two-stop linear gradients in sRGB or Oklab, with circular corner
+radii), `paint_drop_shadows` and `paint_inset_shadows`, `paint_glyph` and `paint_emoji`,
+`paint_image`, and `paint_path`. A rectangular clip is a content mask. Opacity is carried down as a
+multiplier and folded into each primitive's colours. What GPUI cannot draw goes, whole, to a
+`RasterPort` when one is attached: one primitive, or a clip or stacking context from push to pop.
+The port speaks domain types only (it is implemented by the `raster-effects` adapter, T10), so it
+returns straight-alpha RGBA pixels and a rectangle in document pixels.
+
+**Without a rasteriser.** Every raster reason has a native approximation, reported once per kind
+for the painter's lifetime through `Painter::take_report` (`DegradedKind::Approximated`): a
+multi-stop linear gradient keeps its first and last stops, a radial or conic gradient becomes the
+average of its stops, a border with different side colours becomes one quad per side, other
+border styles are drawn solid, elliptical radii use the shorter axis, a rounded or path clip
+becomes its bounding box, group opacity fades each primitive, and filters, blend modes, masks and
+transforms are ignored. A port that returns nothing gets the same approximation, reported as
+`RasterFailed`.
+
+**Classifier changes from T09.** Opacity on a context whose only primitive is an image is raster
+(`RasterReason::ImageOpacity`): `paint_image` has no opacity argument and the element opacity it
+reads is crate-private to GPUI. A text shadow without blur is native: it is the run again, offset
+and recoloured.
+
+**Caches.** Resource ids are per table, so the caches key on the identity of the bytes (the
+`Arc` the engine keeps between builds) and hold a clone so the address cannot be reused. Images
+are decoded once (BGRA, the file's orientation applied, failures cached too) and an image no
+frame used is released with `Window::drop_image` at the end of the next frame. Raster output is
+released at the start of the next frame; caching it is T10's job. `Painter::stats` counts frames,
+font registrations, image decodes and raster images, which is how the tests prove that an
+unchanged frame creates nothing.
+
+**Fonts.** A glyph run carries Parley's glyph ids for one exact face (bytes and index), and GPUI
+finds a face only by family, weight and style. Measured on macOS: two faces can share all three
+(Hoefler Text and Hoefler Text Ornaments, both typographic family "Hoefler Text"); GPUI's
+`load_family` skips faces without an `m` glyph (Geeza Pro, Apple Color Emoji); `resolve_font`
+falls back to a default font instead of failing; `add_fonts` loads only face 0 of an in-memory
+collection; and some installed families (Times) resolve without being in `all_font_names`. So a
+face is trusted only after a check: GPUI must shape each probe character (Latin, Arabic-Indic
+digits, Hebrew, kana, Han, emoji, whichever the face maps) to the glyph id the face's own `cmap`
+gives (`read-fonts`, now a regular dependency). The registry tries the face's own weight and style,
+then the family's other weights and styles, then the face GPUI's font fallback draws the probes
+with, looks the family up in place before copying any bytes, and registers the bytes only when the
+family is unknown. A face that matches nowhere is `UnresolvedFont` and its runs are not drawn,
+because ids of one face drawn in another are the wrong glyphs. Synthetic bold and oblique
+(`FontSynthesisDropped`) and variable-font axis values (`FontVariationsDropped`) cannot be applied
+when GPUI paints a glyph by id, so the glyphs are drawn without them and reported.
+
+**What the tests prove (macOS).** The paint tests run GPUI's `HeadlessAppContext` with the real
+CoreText text system (`gpui-pre-apple`'s `AppleTextSystem`, built directly because the Mac
+platform must be created on the main thread) and the headless Metal renderer, and read real
+pixels back: fills with radii, the CSS gradient angle, Oklab against sRGB interpolation, borders
+(dashed with round corners included), shadows, clips, opacity, wide-gamut colours, images by
+`object-fit`, the raster port, missing resources, frames at 1x and 2x, and an unchanged second
+frame. With `document`, Parley's glyph ids and pen positions are compared with GPUI's shaping of
+the same text for Helvetica, Times, Georgia, Menlo, Helvetica bold and oblique, a Baskerville
+ligature and Geeza Pro Arabic (ids identical; Arabic positions within 1 px, Latin within 0.5 px),
+and emoji are checked to paint in colour. Other platforms compile the backend and run its unit
+tests only.
+
+**Known gaps.** Images and colour emoji cannot be faded natively. A document font that shares its
+family with an installed font is checked against the installed one and stays unresolved if they
+differ, and a document font that is a later face of a collection cannot be registered. When the
+engine picks a face GPUI cannot match, the run is reported and not drawn.
+
+## Font context
+
+fontique 0.12 (Parley's font collection; 0.13 is the same) gathers macOS font files into a
+`HashSet<PathBuf>`, so a family whose faces come from several files lists them in a new order
+each time a collection is built, and a tie on width, style and weight across files was decided at
+random: `font-family: Hoefler Text` laid out with Hoefler Text in one run and Hoefler Text
+Ornaments in the next. `engine/fonts.rs` builds each document's `FontContext` itself (Blitz takes
+one through `DocumentConfig::font_ctx`): system fonts and Blitz's bullet font, as Blitz's default
+does, plus the files of every family that ties across files registered again in a fixed order,
+which hides the randomly ordered system family. The order is the file whose face has the most
+glyphs first (a text face before an ornament or symbol companion), then the path. The families
+are found once per process; on a stock macOS install they are Hoefler Text, `.SF NS Mono` and
+Apple Braille (about 3 MB of font files, held for the life of the process). Families whose tied
+files are byte-identical copies are skipped, and so is a family whose file also holds another
+family's faces. Ties inside one `.ttc` were already stable.

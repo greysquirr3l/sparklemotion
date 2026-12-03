@@ -12,11 +12,13 @@
 //! | border, one colour and one style over the visible sides, solid or dashed | native |
 //! | per-side border colours, dotted/double/groove/ridge/inset/outset, elliptical radii | raster |
 //! | box shadows (any number, inset or outset) | native |
-//! | text shadow | raster |
+//! | text shadow with a blur | raster |
+//! | text shadow without a blur | native (the glyphs again, offset and recoloured) |
 //! | glyph run, image, path fill or stroke | native (paint of a path follows its fill) |
 //! | rectangular clip | native |
 //! | rounded clip, path clip | raster |
-//! | opacity below 1 on a context with at most one primitive | native (per-primitive) |
+//! | opacity below 1 on a context with at most one primitive that is not an image | native (per-primitive) |
+//! | opacity below 1 on a context whose only primitive is an image | raster (GPUI fades images only through its private element opacity, found in T09) |
 //! | opacity below 1 on a context with several items | raster (no group opacity) |
 //! | filter, backdrop-filter, blend mode, mask, transform on a subtree | raster |
 //!
@@ -72,7 +74,7 @@ pub enum RasterReason {
     UnsupportedBorderStyle,
     /// A corner radius with different horizontal and vertical axes.
     EllipticalRadii,
-    /// A `text-shadow` on a glyph run.
+    /// A blurred `text-shadow` on a glyph run.
     TextShadow,
     /// A clip with rounded corners.
     RoundedClip,
@@ -80,6 +82,9 @@ pub enum RasterReason {
     PathClip,
     /// Opacity below 1 on a context holding more than one item.
     GroupOpacity,
+    /// Opacity below 1 on a context whose only primitive is an image. GPUI's `paint_image` has
+    /// no opacity argument, and the element opacity it reads is crate-private.
+    ImageOpacity,
     /// A `filter` list.
     Filter,
     /// A `backdrop-filter` list.
@@ -99,8 +104,11 @@ pub enum RasterReason {
 pub enum ContextContent {
     /// Nothing paints inside the context.
     Empty,
-    /// Exactly one primitive (quad, image, glyph run, ...) and no nested scope.
+    /// Exactly one primitive other than an image (quad, glyph run, path, ...) and no nested
+    /// scope.
     SinglePrimitive,
+    /// Exactly one image and no nested scope.
+    SingleImage,
     /// Several primitives or a nested clip or stacking context.
     Multiple,
 }
@@ -183,11 +191,11 @@ pub fn classify_box_shadow(shadow: &BoxShadowItem) -> Decision {
     radii_decision(&shadow.shape.radii)
 }
 
-/// Classifies a glyph run: native unless it carries text shadows. Whether externally shaped
-/// glyph ids paint correctly is the open T04 check, not a classifier concern.
+/// Classifies a glyph run: native unless a text shadow is blurred. An unblurred shadow is the
+/// same glyphs painted again at an offset in the shadow colour.
 #[must_use]
 pub fn classify_glyph_run(run: &GlyphRunItem) -> Decision {
-    if run.shadows.is_empty() {
+    if run.shadows.iter().all(|shadow| shadow.blur.is_zero()) {
         Decision::Native
     } else {
         raster(RasterReason::TextShadow)
@@ -224,7 +232,7 @@ pub fn classify_clip(shape: &ClipShape) -> Decision {
 ///
 /// Filters, backdrop filters, blend modes, masks, and non-identity transforms always need the
 /// raster layer. Opacity below 1 is native only when at most one primitive is inside, because
-/// GPUI fades each primitive on its own.
+/// GPUI fades each primitive on its own. An image cannot be faded at all.
 #[must_use]
 pub fn classify_stacking_context(
     ctx: &PushStackingContextItem,
@@ -242,6 +250,8 @@ pub fn classify_stacking_context(
         raster(RasterReason::Transform)
     } else if !ctx.opacity.is_opaque() && content == ContextContent::Multiple {
         raster(RasterReason::GroupOpacity)
+    } else if !ctx.opacity.is_opaque() && content == ContextContent::SingleImage {
+        raster(RasterReason::ImageOpacity)
     } else {
         Decision::Native
     }
@@ -273,6 +283,7 @@ pub fn classify_item(item: &DisplayItem) -> Decision {
 struct Open {
     push_index: usize,
     primitives: usize,
+    images: usize,
     nested: bool,
 }
 
@@ -289,6 +300,7 @@ fn context_contents(list: &DisplayList) -> Vec<Option<ContextContent>> {
                 open.push(Open {
                     push_index: index,
                     primitives: 0,
+                    images: 0,
                     nested: false,
                 });
             }
@@ -296,6 +308,7 @@ fn context_contents(list: &DisplayList) -> Vec<Option<ContextContent>> {
                 if let Some(scope) = open.pop() {
                     let content = match (scope.nested, scope.primitives) {
                         (false, 0) => ContextContent::Empty,
+                        (false, 1) if scope.images == 1 => ContextContent::SingleImage,
                         (false, 1) => ContextContent::SinglePrimitive,
                         (true | false, _) => ContextContent::Multiple,
                     };
@@ -312,6 +325,9 @@ fn context_contents(list: &DisplayList) -> Vec<Option<ContextContent>> {
             | DisplayItem::Path(_) => {
                 if let Some(scope) = open.last_mut() {
                     scope.primitives += 1;
+                    if matches!(item, DisplayItem::Image(_)) {
+                        scope.images += 1;
+                    }
                 }
             }
         }

@@ -107,3 +107,23 @@ impl Default for FontMetadata {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn axis_tags_spell_their_opentype_names() {
+        let tags = [
+            FontTag::WEIGHT,
+            FontTag::WIDTH,
+            FontTag::SLANT,
+            FontTag::ITALIC,
+            FontTag::OPTICAL_SIZE,
+        ];
+        assert_eq!(
+            tags.map(|t| t.0),
+            [*b"wght", *b"wdth", *b"slnt", *b"ital", *b"opsz"]
+        );
+    }
+}
