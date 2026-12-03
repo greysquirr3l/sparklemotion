@@ -9,13 +9,15 @@ use gpui::{
     PathStyle, Pixels, Point, StrokeOptions, Window, px, transparent_black,
 };
 
-use crate::domain::border::{BorderItem, BorderSide};
-use crate::domain::fill::FillItem;
+use crate::domain::border::{BorderItem, BorderSide, mitre_trapezoids};
+use crate::domain::classifier;
+use crate::domain::fill::{Fill, FillItem};
 use crate::domain::geometry::{Point as DomainPoint, Px, Rect, Size};
 use crate::domain::image::ImageItem;
 use crate::domain::path::{FillRule, LineCap, LineJoin, PathCommand, PathItem, PathPaint};
 use crate::domain::resources::ResourceTable;
 use crate::domain::shadow::{BoxShadowItem, ShadowKind, ShadowLayer};
+use crate::domain::split;
 use crate::domain::text::{DecorationLine, DecorationStyle, GlyphRunItem, TextDecoration};
 
 use super::convert::{self, Place};
@@ -35,6 +37,22 @@ pub(super) struct Scope<'a> {
 }
 
 pub(super) fn fill(window: &mut Window, scope: &Scope<'_>, item: &FillItem) {
+    if let Fill::Linear(gradient) = &item.fill
+        && gradient.stops.len() > 2
+        && let Some(pieces) = split::linear_pieces(gradient, &item.shape)
+    {
+        for piece in pieces {
+            window.paint_quad(PaintQuad {
+                bounds: scope.place.bounds(piece.shape.rect),
+                corner_radii: convert::corners(piece.shape.radii),
+                background: convert::piece_background(gradient, &piece, scope.alpha),
+                border_widths: convert::edges(0.0, 0.0, 0.0, 0.0),
+                border_color: transparent_black(),
+                border_style: GpuiBorderStyle::Solid,
+            });
+        }
+        return;
+    }
     window.paint_quad(PaintQuad {
         bounds: scope.place.bounds(item.shape.rect),
         corner_radii: convert::corners(item.shape.radii),
@@ -46,8 +64,8 @@ pub(super) fn fill(window: &mut Window, scope: &Scope<'_>, item: &FillItem) {
 }
 
 /// A border is a quad with a transparent background. GPUI gives a quad one border colour, so
-/// sides of different colours are drawn as one quad per side (CSS mitres the corners between
-/// them; these quads do not).
+/// sides of different colours are drawn on their own: as the four mitred trapezoids CSS uses
+/// when the border has square corners, and as one quad per side otherwise.
 pub(super) fn border(window: &mut Window, scope: &Scope<'_>, item: &BorderItem) {
     let width = |side: &BorderSide| {
         if side.is_visible() {
@@ -72,6 +90,17 @@ pub(super) fn border(window: &mut Window, scope: &Scope<'_>, item: &BorderItem) 
         window.paint_quad(quad(widths, first));
         return;
     }
+    if classifier::trapezoids(item) {
+        for trapezoid in mitre_trapezoids(item) {
+            polygon(
+                window,
+                scope,
+                trapezoid.corners,
+                convert::hsla(trapezoid.side.color, scope.alpha),
+            );
+        }
+        return;
+    }
     let sides = [&item.top, &item.right, &item.bottom, &item.left];
     for (index, side) in sides.into_iter().enumerate() {
         if !side.is_visible() {
@@ -82,6 +111,27 @@ pub(super) fn border(window: &mut Window, scope: &Scope<'_>, item: &BorderItem) 
             *slot = side.width.get();
         }
         window.paint_quad(quad(widths, side));
+    }
+}
+
+/// A filled quadrilateral, used for the mitred sides of a border.
+fn polygon(
+    window: &mut Window,
+    scope: &Scope<'_>,
+    corners: [DomainPoint; 4],
+    color: gpui::Hsla,
+) {
+    let mut builder = PathBuilder::fill();
+    builder.move_to(scope.place.point(corners[0]));
+    for corner in corners.iter().skip(1) {
+        builder.line_to(scope.place.point(*corner));
+    }
+    builder.close();
+    match builder.build() {
+        Ok(path) => {
+            window.paint_path(path, gpui::solid_background(color));
+        }
+        Err(_) => {}
     }
 }
 

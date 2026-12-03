@@ -257,7 +257,7 @@ fn paint_dashed_border_with_round_corners_has_gaps_and_rounded_corners() {
 }
 
 #[test]
-fn paint_per_side_colours_without_a_rasteriser_draws_each_side_and_reports_it() {
+fn paint_per_side_colours_are_mitred_at_the_corners() {
     let sides = [
         side(4.0, RED, BorderStyle::Solid),
         side(4.0, GREEN, BorderStyle::Solid),
@@ -277,12 +277,75 @@ fn paint_per_side_colours_without_a_rasteriser_draws_each_side_and_reports_it() 
     assert!(near(shot.at(32.0, 9.0), [255, 0, 0], 2), "top");
     assert!(near(shot.at(32.0, 54.0), [0, 0, 255], 2), "bottom");
     assert!(near(shot.at(9.0, 32.0), [0, 255, 0], 2), "left");
+    // The corner is split along the mitre line from the outer corner to the inner one.
+    assert!(
+        near(shot.at(10.0, 9.0), [255, 0, 0], 2),
+        "the top side owns the corner above the mitre"
+    );
+    assert!(
+        near(shot.at(9.0, 10.0), [0, 255, 0], 2),
+        "the left side owns the corner below the mitre"
+    );
+    assert_eq!(
+        shot.report,
+        Vec::new(),
+        "a border with square corners is drawn natively"
+    );
+}
+
+#[test]
+fn paint_per_side_colours_over_rounded_corners_falls_back_and_reports_it() {
+    let shape = RoundedRect::new(
+        rect(8.0, 8.0, 48.0, 48.0),
+        CornerRadii::uniform(Radius::circular(Px(6.0))),
+    );
+    let sides = [
+        side(4.0, RED, BorderStyle::Solid),
+        side(4.0, GREEN, BorderStyle::Solid),
+        side(4.0, BLUE, BorderStyle::Solid),
+        side(4.0, GREEN, BorderStyle::Solid),
+    ];
+    let shot = Scene::new(
+        vec![border(shape, sides)],
+        ResourceTable::new(),
+        64.0,
+        64.0,
+    )
+    .shot();
+    assert!(near(shot.at(32.0, 9.0), [255, 0, 0], 2), "top");
     assert_eq!(
         kinds(&shot.report),
         vec![DegradedKind::Approximated(
             RasterReason::PerSideBorderColors
         )]
     );
+}
+
+#[test]
+fn paint_a_multi_stop_gradient_runs_down_the_box() {
+    let shape = RoundedRect::square(rect(10.0, 10.0, 40.0, 40.0));
+    let shot = Scene::new(
+        vec![fill(shape, linear(180.0, &[RED, GREEN, BLUE], ColorSpace::Srgb))],
+        ResourceTable::new(),
+        64.0,
+        64.0,
+    )
+    .shot();
+    assert!(near(shot.at(30.0, 10.0), [255, 0, 0], 16), "the first stop");
+    assert!(
+        near(shot.at(30.0, 30.0), [0, 255, 0], 8),
+        "the middle stop is in the middle"
+    );
+    assert!(near(shot.at(30.0, 49.0), [0, 0, 255], 16), "the last stop");
+    assert!(
+        near(shot.at(30.0, 20.0), [128, 128, 0], 8),
+        "the first span blends red into green"
+    );
+    assert!(
+        near(shot.at(30.0, 40.0), [0, 128, 128], 8),
+        "the second span blends green into blue"
+    );
+    assert_eq!(shot.report, Vec::new(), "no rasteriser was needed");
 }
 
 #[test]

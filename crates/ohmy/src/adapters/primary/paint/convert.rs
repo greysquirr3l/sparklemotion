@@ -13,6 +13,7 @@ use crate::domain::border::BorderStyle;
 use crate::domain::color::{ColorSpace, Rgba};
 use crate::domain::fill::{ColorStop, Fill, LinearGradient, Repeat};
 use crate::domain::geometry::{CornerRadii, Point as DomainPoint, Radius, Rect};
+use crate::domain::split::LinearPiece;
 
 /// Where document coordinates land in the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,6 +142,28 @@ pub(super) fn approximate_background(fill: &Fill, alpha: f32) -> Background {
         Fill::Radial(gradient) => average(gradient.stops.as_slice()),
         Fill::Conic(gradient) => average(gradient.stops.as_slice()),
     }
+}
+
+/// The background of one piece of a split gradient: a two-stop gradient running in the
+/// gradient's own direction, in its own colour space.
+#[must_use]
+pub(super) fn piece_background(
+    gradient: &LinearGradient,
+    piece: &LinearPiece,
+    alpha: f32,
+) -> Background {
+    linear(
+        gradient,
+        ColorStop {
+            offset: 0.0,
+            color: piece.from,
+        },
+        ColorStop {
+            offset: 1.0,
+            color: piece.to,
+        },
+        alpha,
+    )
 }
 
 /// The mean of the stop colours in sRGB.

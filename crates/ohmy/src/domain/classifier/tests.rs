@@ -70,6 +70,15 @@ fn linear(n: usize, space: ColorSpace, repeat: Repeat) -> Fill {
     })
 }
 
+fn linear_at(angle_degrees: f32, n: usize, space: ColorSpace, repeat: Repeat) -> Fill {
+    Fill::Linear(LinearGradient {
+        angle_degrees,
+        stops: stops(n),
+        space,
+        repeat,
+    })
+}
+
 fn radial(repeat: Repeat) -> Fill {
     Fill::Radial(RadialGradient {
         center: Point::default(),
@@ -322,6 +331,15 @@ fn rows() -> Vec<Row> {
                 side(BorderStyle::Solid, red()),
                 side(BorderStyle::Solid, Rgba::BLACK),
             )),
+            NATIVE,
+        ),
+        row(
+            "border, per-side colours over rounded corners",
+            one(border(
+                per_corner_circular(),
+                side(BorderStyle::Solid, red()),
+                side(BorderStyle::Solid, Rgba::BLACK),
+            )),
             r(RasterReason::PerSideBorderColors),
         ),
         row(
@@ -437,11 +455,16 @@ fn rows() -> Vec<Row> {
         row(
             "linear-gradient, three stops",
             one(fill_item(square(), linear(3, Srgb, Clamp))),
-            r(RasterReason::MultiStopGradient),
+            NATIVE,
         ),
         row(
             "linear-gradient, five stops in Oklab",
             one(fill_item(square(), linear(5, Oklab, Clamp))),
+            NATIVE,
+        ),
+        row(
+            "linear-gradient, three stops across the box",
+            one(fill_item(square(), linear_at(45.0, 3, Srgb, Clamp))),
             r(RasterReason::MultiStopGradient),
         ),
         row(
@@ -733,7 +756,7 @@ fn a_native_context_leaves_its_children_to_their_own_rules() {
     let list = DisplayList::new(items).expect("balanced");
     assert_eq!(
         classify_list(&list),
-        vec![NATIVE, r(RasterReason::MultiStopGradient), NATIVE, NATIVE]
+        vec![NATIVE, NATIVE, NATIVE, NATIVE]
     );
 }
 

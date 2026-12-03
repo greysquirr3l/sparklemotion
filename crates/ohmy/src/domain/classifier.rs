@@ -8,9 +8,11 @@
 //! |---|---|
 //! | solid fill, per-corner circular radii | native |
 //! | linear gradient, two stops, sRGB or Oklab, not repeating | native |
-//! | multi-stop, radial, conic, repeating gradient | raster |
+//! | multi-stop linear gradient running along an axis, sRGB or Oklab, ends long enough for the radii | native (split into two-stop quads, `domain::split`) |
+//! | other multi-stop, radial, conic, repeating gradient | raster |
 //! | border, one colour and one style over the visible sides, solid or dashed | native |
-//! | per-side border colours, dotted/double/groove/ridge/inset/outset, elliptical radii | raster |
+//! | solid border with per-side colours and square corners | native (four trapezoids) |
+//! | per-side colours with radii or a non-solid style, dotted/double/groove/ridge/inset/outset, elliptical radii | raster |
 //! | box shadows (any number, inset or outset) | native |
 //! | text shadow with a blur | raster |
 //! | text shadow without a blur | native (the glyphs again, offset and recoloured) |
@@ -29,10 +31,11 @@ use super::border::{BorderItem, BorderStyle};
 use super::clip::ClipShape;
 use super::color::ColorSpace;
 use super::display_list::DisplayList;
-use super::fill::{Fill, LinearGradient, Repeat};
+use super::fill::{Fill, FillItem, LinearGradient, Repeat};
 use super::geometry::CornerRadii;
 use super::item::DisplayItem;
 use super::path::PathPaint;
+use super::split::linear_pieces;
 use super::stacking::{BlendMode, PushStackingContextItem};
 use super::{image::ImageItem, shadow::BoxShadowItem, text::GlyphRunItem};
 
@@ -158,6 +161,17 @@ pub fn classify_fill(fill: &Fill) -> Decision {
     }
 }
 
+/// Classifies a fill item. Like [`classify_fill`], except that a multi-stop linear gradient the
+/// paint backend can split into two-stop quads ([`linear_pieces`]) is native.
+#[must_use]
+pub fn classify_fill_item(item: &FillItem) -> Decision {
+    let own = match &item.fill {
+        Fill::Linear(g) if linear_pieces(g, &item.shape).is_some() => Decision::Native,
+        fill => classify_fill(fill),
+    };
+    first_raster([radii_decision(&item.shape.radii), own])
+}
+
 /// Classifies a border: one colour and one style over the visible sides, solid or dashed,
 /// circular radii.
 #[must_use]
@@ -177,12 +191,19 @@ pub fn classify_border(border: &BorderItem) -> Decision {
         } else {
             raster(RasterReason::MixedBorderStyles)
         },
-        if border.has_uniform_color() {
+        if border.has_uniform_color() || trapezoids(border) {
             Decision::Native
         } else {
             raster(RasterReason::PerSideBorderColors)
         },
     ])
+}
+
+/// True when a border can be drawn as four trapezoids, one per side: square corners and every
+/// visible side solid.
+#[must_use]
+pub fn trapezoids(border: &BorderItem) -> bool {
+    border.shape.radii.is_zero() && border.visible_sides().all(|s| s.style == BorderStyle::Solid)
 }
 
 /// Classifies box shadows: native for any number of layers, inset or outset.
@@ -262,9 +283,7 @@ pub fn classify_stacking_context(
 #[must_use]
 pub fn classify_item(item: &DisplayItem) -> Decision {
     match item {
-        DisplayItem::Fill(i) => {
-            first_raster([radii_decision(&i.shape.radii), classify_fill(&i.fill)])
-        }
+        DisplayItem::Fill(i) => classify_fill_item(i),
         DisplayItem::Border(i) => classify_border(i),
         DisplayItem::BoxShadow(i) => classify_box_shadow(i),
         DisplayItem::GlyphRun(i) => classify_glyph_run(i),
