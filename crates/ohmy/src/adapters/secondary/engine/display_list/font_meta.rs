@@ -103,19 +103,36 @@ fn read_axes(font: &FontRef<'_>) -> Vec<Axis> {
         .collect()
 }
 
-/// The typographic family (name id 16) when the file has one, else the family (id 1), from a
-/// Windows or Unicode record.
+/// The typographic family (name id 16) when the file has one, else the family (id 1).
+///
+/// Records are tried English first: Windows US English, then Unicode, then Macintosh English,
+/// then any other Windows or Macintosh Roman record. Older Apple faces (Helvetica, Times, Skia)
+/// carry Macintosh records only, which is the name the system and GPUI know them by.
 fn family_name(font: &FontRef<'_>) -> Option<String> {
+    const WINDOWS_US_ENGLISH: u16 = 0x0409;
+    const MAC_ROMAN: u16 = 0;
+    const MAC_ENGLISH: u16 = 0;
     let name = font.name().ok()?;
     let data = name.string_data();
+    let rank = |platform: u16, encoding: u16, language: u16| match (platform, encoding, language) {
+        (3, _, WINDOWS_US_ENGLISH) => Some(0),
+        (0, _, _) => Some(1),
+        (1, MAC_ROMAN, MAC_ENGLISH) => Some(2),
+        (3, _, _) => Some(3),
+        (1, MAC_ROMAN, _) => Some(4),
+        _ => None,
+    };
     let find = |id: u16| {
         name.name_record()
             .iter()
-            .filter(|r| r.name_id().to_u16() == id && matches!(r.platform_id(), 0 | 3))
-            .find_map(|r| {
+            .filter(|r| r.name_id().to_u16() == id)
+            .filter_map(|r| {
+                let order = rank(r.platform_id(), r.encoding_id(), r.language_id())?;
                 let s = r.string(data).ok()?.to_string();
-                (!s.trim().is_empty()).then_some(s)
+                (!s.trim().is_empty()).then_some((order, s))
             })
+            .min_by_key(|(order, _)| *order)
+            .map(|(_, s)| s)
     };
     find(16).or_else(|| find(1))
 }
@@ -224,6 +241,17 @@ mod tests {
         assert_eq!(facts.metadata, FontMetadata::default());
         assert_eq!(facts.variations(&[0, 0]), Some(Vec::new()));
         assert_eq!(facts.variations(&[8192]), None);
+    }
+
+    /// Helvetica and Skia ship with Macintosh name records only; Hoefler Text has Windows ones.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn family_names_come_from_macintosh_records_too() {
+        let read_file = |path: &str| std::fs::read(path).expect("a macOS system font");
+        let helvetica = read(&read_file("/System/Library/Fonts/Helvetica.ttc"), 0);
+        assert_eq!(helvetica.metadata.family_name.as_deref(), Some("Helvetica"));
+        let skia = read(&read_file("/System/Library/Fonts/Supplemental/Skia.ttf"), 0);
+        assert_eq!(skia.metadata.family_name.as_deref(), Some("Skia"));
     }
 
     #[test]

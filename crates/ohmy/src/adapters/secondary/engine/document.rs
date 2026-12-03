@@ -254,6 +254,7 @@ impl EngineDocument {
             viewport: Some(blitz_viewport(&options.media)),
             base_url: Some(String::from(base.clone())),
             net_provider: Some(Arc::new(provider)),
+            font_ctx: Some(super::fonts::font_context()),
             ..DocumentConfig::default()
         };
         let (doc, size) = contain("parse", || {

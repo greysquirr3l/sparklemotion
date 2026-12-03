@@ -25,6 +25,8 @@
 //! - `provider`, `admission`, `sniff`, `data_url`: how a document's fetches are answered,
 //!   budgeted and checked
 //! - [`ports`]: implementations of the application handlers' port traits
+//! - `fonts`: the font context documents are built with, so a font family whose faces tie
+//!   across files resolves to the same face every run
 
 mod admission;
 mod attr_text;
@@ -38,6 +40,7 @@ mod document;
 mod dom_check;
 mod edit;
 mod error;
+mod fonts;
 mod guard;
 mod html_lengths;
 mod html_scan;
