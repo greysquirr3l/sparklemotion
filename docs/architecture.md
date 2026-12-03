@@ -165,7 +165,7 @@ blob the image budget cannot hold is refused before it is copied. The budget is
 **Fonts.** `FontData` carries, besides its bytes and face index, `family_name` (the typographic
 family from the `name` table, else the family; the name a backend registers the face under),
 `weight` (OS/2 weight class, 400 when absent), `style` (`Normal`, `Italic`, or `Oblique { degrees
-}`), `is_color` (the file has a `COLR`, `sbix`, `CBDT` or `SVG ` table) and `variations` (the
+}`), `is_color` (the file has a `COLR`, `sbix`, `CBDT` or `SVG` table) and `variations` (the
 default instance, one entry per `fvar` axis). A `GlyphRunItem` carries `synthesis`
 (`embolden`, `skew_degrees`, from Parley's synthesis for the run) and `variations`, the axis
 values the run was shaped with in the axis's user units (`wght` 700, `wdth` 87.5): Parley
