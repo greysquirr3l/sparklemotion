@@ -145,6 +145,62 @@ The lockfile therefore moved 0.2.18 to 0.2.19. Two things make this safe here:
 The bump moves a transitive dependency only. It does not touch the `gpui-pre`
 pin, and it is not a gpui-pre bump under the policy above.
 
+### Audit of the yanked release
+
+A mass yank on crates.io is also a known way to ship a malicious version, so 0.2.19 was
+audited rather than trusted. What was checked, and what it showed:
+
+- **The bytes are what were published.** The `.crate` tarball downloaded from
+  `static.crates.io` hashes to `f120c8d5…480ffe`, which is the checksum in `Cargo.lock`
+  and the checksum in the registry index. The copy cargo extracted and compiled is
+  byte-identical to that tarball.
+- **The bytes are the upstream's.** The published `src/` is byte-identical to the
+  `v0.2.19` GitHub tag, and the published `Cargo.toml.orig` matches the tag's manifest.
+  The crate's own `.cargo_vcs_info.json` records commit
+  `84b4841c36fc562b54b8c4be8f31d741cf20dc83`, which is the commit the `v0.2.19` tag
+  points at.
+- **The source is inert.** `pin-project-lite` is a `macro_rules!` crate: no build script,
+  no dependencies at all (the two dependency entries are dev-only), and no filesystem,
+  network, process or environment access in `src/`. Its code is expanded in the consumer
+  at compile time, so the whole 1 846 lines were read. The 0.2.18 to 0.2.19 diff is
+  271 lines, all of it `macro_rules!` plumbing that makes the macro *reject* more code:
+  no added line does anything but tighten a compile-time check.
+- **The three new `unsafe` items are the detection mechanism, and they are sound.** The
+  version adds `unsafe trait GeneratedDrop<Marker> {}`, `unsafe impl GeneratedDrop<()> for
+  () {}`, and a generated `unsafe impl GeneratedDrop<Marker> for $self_ty`. This is the
+  usual autoref-specialization trick for asking at compile time whether a type has a
+  handwritten `Drop`: `DetectDrop<T>` resolves to `PhantomData<T>` when `T: Drop` and to
+  `PhantomData<()>` otherwise, so `verify_drop` only type-checks for a type whose
+  `Drop` came from the macro. The trait has no methods, so its impls cannot cause
+  undefined behaviour by themselves, and the unit fallback carries its safety comment.
+  This is the same shape `pin-project` itself uses.
+- **The mass yank is the crate's documented policy, not a new behaviour.** The changelog
+  states "Releases may yanked if there is a security bug, a soundness bug, or a
+  regression", and 0.2.18's own entry reads "This release has been yanked due to a bug
+  fixed in 0.2.19". The same maintainer did exactly this in 2021: 0.2.5 and 0.1.12 were
+  published on 2021-03-02 and every earlier version was yanked the same day, each with
+  its own changelog note. The trigger here was issue #100, "Unsoundness:
+  `project_replace` and `PinnedDrop` are accepted at the same time", opened by an outside
+  reporter and labelled `I-unsound`.
+- **The release path is sound.** The release workflow is `workflow_dispatch` only, gated on
+  `github.repository_owner == 'taiki-e'`, calls a reusable workflow pinned by commit SHA
+  (`taiki-e/github-actions@6808e76c…`), and publishes with crates.io OIDC trusted
+  publishing rather than a long-lived token. The commit history leading to the release is
+  eight focused commits by the maintainer, one per fix.
+- **No account anomaly.** The crates.io owner is `taiki-e` (Taiki Endo) with
+  `github_username_matches: true`, the only owner. The GitHub account dates from 2018 and
+  has 271 public repositories. The repository's contributors are long-standing members of
+  the Rust community, with no new contributor in the release window, and the branch list
+  holds only long-lived branches.
+
+Two gaps are worth naming rather than glossing over: 0.2.19 has **no crates.io
+provenance attestation** (`/provenance` returns 404), and the release commit is
+**unsigned**. Neither is new: no version of this crate has ever carried an attestation,
+and the last fifteen commits are equally unsigned. So provenance cannot be checked here,
+and the audit above is what stands in for it. Every other crate in the tree is covered by
+`cargo deny`, which rejects yanked versions — CI would have failed on the stale lockfile
+rather than let it ship.
+
 ## Provenance
 
 `gpui-pre` is a third-party snapshot of Zed's GPUI published to crates.io by a
