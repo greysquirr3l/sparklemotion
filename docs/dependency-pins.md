@@ -108,6 +108,43 @@ Windows these pins sit in `Cargo.lock` but are not compiled.
 `zerocopy` (`zerocopy-derive =0.8.66`). Dev-dependencies of dependencies are
 not resolved into a downstream build.
 
+## `pin-project-lite` 0.2.19 (yanked upstream, taken out of cooldown)
+
+`pin-project-lite` is a transitive dependency of `gpui-pre` (through
+`async-channel`, `tokio`, `futures-util`, `zbus` and others). It is not a
+direct dependency of ohmy and no workspace manifest names it.
+
+On 2026-12-02 the upstream maintainer published 0.2.19 and, in the same hour,
+yanked every published version from 0.1.0 up to and including 0.2.18. The
+release notes say 0.2.19 fixes parsing bugs that made `pin-project-lite`
+accept syntaxes `pin-project` rejects, one of which allows a drop-guarantee
+violation. The yanked versions are not advisories: `cargo deny` reports
+`error[yanked]`, and OSV and the RustSec advisory database list nothing for
+them. The mass yank is the upstream's way of steering every consumer onto the
+fixed release.
+
+The lockfile therefore moved 0.2.18 to 0.2.19. Two things make this safe here:
+
+- 0.2.19 is stricter than 0.2.18, so it can reject code 0.2.18 accepted. The
+  rejection patterns are `project_replace` together with `PinnedDrop` in one
+  `pin_project!` block, a handwritten `Drop` where `PinnedDrop` is disabled by
+  `cfg`, `PinnedDrop` on mismatched types, and unsupported trait names in
+  `#[project(!Unpin)]`. No crate in the resolved tree uses any of them:
+  `tokio`, `async-lock`, `async-channel`, `event-listener` and `tracing` use
+  `PinnedDrop` or `project_replace` but never both in one block, and the
+  Linux-only crates (`zbus`, `oo7`, `ashpd`, `notify-rust`) do not use the
+  macro at all. All twelve crates that depend on `pin-project-lite` were
+  compiled against 0.2.19 to confirm this.
+- 0.2.19 was published nine hours before the bump, so it was inside the seven
+  day cooldown in `.cargo/config.toml` and the resolve needed
+  `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`. The cooldown exists to keep
+  fresh releases out of a fresh resolve; a yanked release is not a fresh
+  release but a withdrawn one, and the only versions the cooldown would allow
+  are the withdrawn ones. Taking the fix early is the lesser risk.
+
+The bump moves a transitive dependency only. It does not touch the `gpui-pre`
+pin, and it is not a gpui-pre bump under the policy above.
+
 ## Provenance
 
 `gpui-pre` is a third-party snapshot of Zed's GPUI published to crates.io by a
