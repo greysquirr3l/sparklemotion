@@ -216,3 +216,17 @@ bidi-override` (see the known gaps above).
 for a document that was never resolved, the same as for one whose tree changed since the last
 resolve. Geometry queries on a fresh document still answer with empty boxes. CSS background images are not critical
 resources in Blitz, so they appear after the resolve that follows their load.
+
+**Public API shape.** The domain types are the crate's public surface, and `ohmy` is not on
+crates.io yet, so the shape is still free to fix. `#[non_exhaustive]` belongs on the public
+structs, so a later field can be added without a breaking change. It is not applied yet, because
+it is not a uniform change: `Rgba` is built only through its constructors and would take the
+attribute unchanged, but `ColorStop`, `BorderSide`, `FillItem`, `ShadowLayer` and `FontMetadata`
+are built with struct literals in `crates/ohmy/tests/domain_serde.rs`, which stops compiling with
+`E0639` once they carry it. The attribute rejects every struct expression from outside the
+crate, including functional update (`..Default::default()`), so each of those needs a constructor
+function before the attribute can go on. The enum types stay closed by design: `DisplayItem` is
+matched exhaustively so that a new item kind forces every backend and the classifier to handle
+it, and the paint task requires a fallback path for every `RasterReason` the classifier can
+return. This belongs to the crates.io release task, which owns the public API and runs the semver
+check.
