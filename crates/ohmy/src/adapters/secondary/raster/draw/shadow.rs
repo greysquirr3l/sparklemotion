@@ -5,7 +5,9 @@
 //! except that box moved and shrunk by the spread, blurred, and shown only inside it. The blur
 //! is a gaussian with a deviation of half the blur radius.
 
-use tiny_skia::{FillRule as SkFillRule, Mask, Path as SkPath, PathBuilder, Pixmap, PixmapPaint, Transform};
+use tiny_skia::{
+    FillRule as SkFillRule, Mask, Path as SkPath, PathBuilder, Pixmap, PixmapPaint, Transform,
+};
 
 use super::{Canvas, multiply, shapes};
 use crate::adapters::secondary::raster::filter::{self, Similarity};
@@ -35,7 +37,10 @@ impl Canvas<'_> {
     /// Paints `shape` in the layer's colour, blurred, then shows it outside `owner` for an
     /// outset shadow and inside it for an inset one.
     fn shadow(&mut self, shape: &SkPath, owner: &SkPath, layer: &ShadowLayer) {
-        let (width, height) = self.layers.last().map_or((0, 0), |p| (p.width(), p.height()));
+        let (width, height) = self
+            .layers
+            .last()
+            .map_or((0, 0), |p| (p.width(), p.height()));
         let sigma = layer.blur.get().max(0.0) / 2.0;
         let space = if sigma > 0.0 {
             Similarity::of(self.transform)
@@ -50,7 +55,12 @@ impl Canvas<'_> {
         };
         self.layers.push(pixmap);
         let clip = self.mask.take();
-        self.paint_path(shape, &Fill::Solid(layer.color), Rect::default(), SkFillRule::EvenOdd);
+        self.paint_path(
+            shape,
+            &Fill::Solid(layer.color),
+            Rect::default(),
+            SkFillRule::EvenOdd,
+        );
         self.mask = clip;
         let Some(mut painted) = self.layers.pop() else {
             return;
@@ -148,11 +158,20 @@ mod tests {
 
     #[test]
     fn spread_grows_round_corners_and_keeps_square_ones() {
-        assert!(spread_radius(0.0, 10.0).abs() < f32::EPSILON, "square stays square");
-        assert!((spread_radius(20.0, 10.0) - 30.0).abs() < 1e-5, "large radii grow by the spread");
+        assert!(
+            spread_radius(0.0, 10.0).abs() < f32::EPSILON,
+            "square stays square"
+        );
+        assert!(
+            (spread_radius(20.0, 10.0) - 30.0).abs() < 1e-5,
+            "large radii grow by the spread"
+        );
         // r = 5, s = 10: 5 + 10 * (1 - 0.125) = 13.75.
         assert!((spread_radius(5.0, 10.0) - 13.75).abs() < 1e-4);
-        assert!((spread_radius(5.0, -10.0)).abs() < f32::EPSILON, "shrinking stops at zero");
+        assert!(
+            (spread_radius(5.0, -10.0)).abs() < f32::EPSILON,
+            "shrinking stops at zero"
+        );
         assert!((spread_radius(15.0, -10.0) - 5.0).abs() < 1e-5);
     }
 }

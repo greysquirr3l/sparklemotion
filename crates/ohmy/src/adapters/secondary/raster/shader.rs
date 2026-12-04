@@ -14,9 +14,7 @@ use tiny_skia::{
 };
 
 use crate::domain::color::{ColorSpace, Rgba, mix_colors};
-use crate::domain::fill::{
-    ColorStop, ConicGradient, Fill, LinearGradient, RadialGradient, Repeat,
-};
+use crate::domain::fill::{ColorStop, ConicGradient, Fill, LinearGradient, RadialGradient, Repeat};
 use crate::domain::geometry::Rect;
 
 /// Samples per stop-to-stop segment. 16 keeps a two-stop sRGB ramp exact and an Oklab ramp
@@ -26,7 +24,13 @@ const SAMPLES: u16 = 16;
 /// A domain colour as tiny-skia colour: gamut-mapped to sRGB, straight alpha.
 pub(super) fn color(c: Rgba) -> Color {
     let s = c.gamut_mapped_srgb();
-    let unit = |v: f32| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+    let unit = |v: f32| {
+        if v.is_finite() {
+            v.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    };
     Color::from_rgba(unit(s.r), unit(s.g), unit(s.b), unit(s.a)).unwrap_or(Color::TRANSPARENT)
 }
 
@@ -49,7 +53,11 @@ fn span(stops: &[ColorStop], repeat: Repeat, floor: Option<f32>) -> (f32, f32, S
         Repeat::Repeating => (first, last, SpreadMode::Repeat),
         Repeat::Clamp => {
             let lo = first.min(0.0);
-            (floor.map_or(lo, |f| lo.max(f)), last.max(1.0), SpreadMode::Pad)
+            (
+                floor.map_or(lo, |f| lo.max(f)),
+                last.max(1.0),
+                SpreadMode::Pad,
+            )
         }
     }
 }
@@ -61,7 +69,11 @@ fn color_at(stops: &[ColorStop], t: f32, space: ColorSpace) -> Rgba {
         if t < stop.offset {
             return previous.map_or(stop.color, |p| {
                 let length = stop.offset - p.offset;
-                let f = if length > 0.0 { (t - p.offset) / length } else { 1.0 };
+                let f = if length > 0.0 {
+                    (t - p.offset) / length
+                } else {
+                    1.0
+                };
                 mix_colors(p.color, stop.color, f, space)
             });
         }
@@ -119,7 +131,10 @@ fn ramp(stops: &[ColorStop], lo: f32, hi: f32, space: ColorSpace) -> Vec<Gradien
         for k in 0..=SAMPLES {
             let f = f32::from(k) / f32::from(SAMPLES);
             let pos = (p1 - p0).mul_add(f, *p0);
-            out.push(GradientStop::new(at(pos), color(mix_colors(c0, c1, f, space))));
+            out.push(GradientStop::new(
+                at(pos),
+                color(mix_colors(c0, c1, f, space)),
+            ));
         }
     }
     out

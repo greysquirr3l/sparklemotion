@@ -97,7 +97,8 @@ impl Projection {
 
     /// Maps the context's coordinates to the flat layer's pixels.
     pub(super) fn flat(&self) -> Transform {
-        Transform::from_scale(self.density, self.density).pre_translate(-self.origin.0, -self.origin.1)
+        Transform::from_scale(self.density, self.density)
+            .pre_translate(-self.origin.0, -self.origin.1)
     }
 
     /// The flat layer resampled into a device pixmap of `canvas` pixels.
@@ -179,13 +180,28 @@ fn bilinear(flat: &Pixmap, u: f32, v: f32) -> Option<[u8; 4]> {
 }
 
 /// The inverse of a 3x3 matrix, by its adjugate. `None` when it is singular.
-#[expect(clippy::many_single_char_names, reason = "the entries as the cofactor formula names them")]
+#[expect(
+    clippy::many_single_char_names,
+    reason = "the entries as the cofactor formula names them"
+)]
 fn invert(m: [[f32; 3]; 3]) -> Option<[[f32; 3]; 3]> {
     let [[a, b, c], [d, e, f], [g, h, i]] = m;
     let co = [
-        [e.mul_add(i, -(f * h)), c.mul_add(h, -(b * i)), b.mul_add(f, -(c * e))],
-        [f.mul_add(g, -(d * i)), a.mul_add(i, -(c * g)), c.mul_add(d, -(a * f))],
-        [d.mul_add(h, -(e * g)), b.mul_add(g, -(a * h)), a.mul_add(e, -(b * d))],
+        [
+            e.mul_add(i, -(f * h)),
+            c.mul_add(h, -(b * i)),
+            b.mul_add(f, -(c * e)),
+        ],
+        [
+            f.mul_add(g, -(d * i)),
+            a.mul_add(i, -(c * g)),
+            c.mul_add(d, -(a * f)),
+        ],
+        [
+            d.mul_add(h, -(e * g)),
+            b.mul_add(g, -(a * h)),
+            a.mul_add(e, -(b * d)),
+        ],
     ];
     let det = a.mul_add(co[0][0], b.mul_add(co[1][0], c * co[2][0]));
     if !(det.abs() > f32::EPSILON && det.is_finite()) {
@@ -199,7 +215,11 @@ fn whole(v: f32) -> Option<u32> {
     if !(v.is_finite() && (0.0..=65_536.0).contains(&v)) {
         return None;
     }
-    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "range checked just above")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "range checked just above"
+    )]
     let n = v as u32;
     (n >= 1).then_some(n)
 }
@@ -207,7 +227,10 @@ fn whole(v: f32) -> Option<u32> {
 /// A pixel index as a float. `None` past 2^24, where f32 stops being exact; rasters are capped
 /// far below that.
 fn f32_of(v: u32) -> Option<f32> {
-    #[expect(clippy::cast_precision_loss, reason = "checked to be below 2^24, which f32 holds exactly")]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "checked to be below 2^24, which f32 holds exactly"
+    )]
     (v < 1 << 24).then_some(v as f32)
 }
 
@@ -216,7 +239,10 @@ fn signed(v: f32) -> Option<i64> {
     if !(v.is_finite() && v.abs() < 1.0e6) {
         return None;
     }
-    #[expect(clippy::cast_possible_truncation, reason = "magnitude checked just above")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "magnitude checked just above"
+    )]
     let n = v as i64;
     Some(n)
 }
@@ -224,7 +250,11 @@ fn signed(v: f32) -> Option<i64> {
 /// A channel in 0..=255, rounded.
 const fn byte(v: f32) -> u8 {
     let v = v.round().clamp(0.0, 255.0);
-    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to 0..=255")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to 0..=255"
+    )]
     let b = v as u8;
     b
 }
@@ -241,7 +271,11 @@ mod tests {
         };
         for (r, row) in m.iter().enumerate() {
             for c in 0..3 {
-                let v: f32 = row.iter().zip(&inv).map(|(x, inv_row)| x * inv_row[c]).sum();
+                let v: f32 = row
+                    .iter()
+                    .zip(&inv)
+                    .map(|(x, inv_row)| x * inv_row[c])
+                    .sum();
                 let want = if r == c { 1.0 } else { 0.0 };
                 assert!((v - want).abs() < 1e-4, "({r}, {c}) = {v}");
             }

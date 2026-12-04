@@ -470,12 +470,7 @@ pub fn classify_list(list: &DisplayList) -> Vec<Decision> {
                     Some(reason) if own.is_native() => raster(reason),
                     Some(_) | None => own,
                 };
-                open_scope(
-                    own,
-                    inside,
-                    &mut scopes,
-                    &mut raster_depth,
-                )
+                open_scope(own, inside, &mut scopes, &mut raster_depth)
             }
             DisplayItem::PushClip(clip) => open_scope(
                 classify_clip(&clip.shape),
