@@ -5,12 +5,13 @@
 //! part paints. The painter owns the cache, so this adapter is a pure function of the request.
 //!
 //! A part holding something this rasteriser does not draw yet (text, box shadows, images,
-//! blend modes, masks, backdrop filters, 3D transforms with perspective, a filter under a skew
+//! blend modes, backdrop filters, 3D transforms with perspective, a filter under a skew
 //! or uneven scale) is refused with `None`, so the painter falls back to its native approximation for the whole part instead
 //! of showing it with pieces missing.
 
 mod draw;
 mod filter;
+mod image;
 mod shader;
 mod shapes;
 
@@ -68,7 +69,12 @@ impl TinySkiaRasterizer {
 
 impl RasterPort for TinySkiaRasterizer {
     fn rasterize(&mut self, request: &RasterRequest<'_>) -> Option<RasterOutput> {
-        draw::part(request.items.items(), request.scale.get(), MAX_PIXELS)
+        draw::part(
+            request.items.items(),
+            request.resources,
+            request.scale.get(),
+            MAX_PIXELS,
+        )
     }
 }
 

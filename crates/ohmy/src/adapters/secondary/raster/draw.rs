@@ -20,14 +20,20 @@ use crate::domain::geometry::{CornerRadii, Px, Radius, Rect, RoundedRect};
 use crate::domain::item::DisplayItem;
 use crate::domain::path::{FillRule, LineCap, LineJoin, PathItem, PathPaint};
 use crate::domain::region::drawn_area;
-use crate::domain::resources::ImageData;
+use crate::domain::resources::{ImageData, ResourceTable};
 use crate::domain::stacking::{
-    BlendMode, Filter, PushStackingContextItem, Transform as CssTransform,
+    BlendMode, Filter, Mask as CssMask, MaskMode, MaskSource, PushStackingContextItem,
+    Transform as CssTransform,
 };
 
 /// Rasterises `items` at `scale` device pixels per CSS pixel. `None` when the part holds
 /// something not drawn here, paints nothing, or needs more than `max_pixels`.
-pub(super) fn part(items: &[DisplayItem], scale: f32, max_pixels: u64) -> Option<RasterOutput> {
+pub(super) fn part(
+    items: &[DisplayItem],
+    resources: &ResourceTable,
+    scale: f32,
+    max_pixels: u64,
+) -> Option<RasterOutput> {
     if !(scale.is_finite() && scale > 0.0 && items.iter().all(supported)) {
         return None;
     }
@@ -42,7 +48,7 @@ pub(super) fn part(items: &[DisplayItem], scale: f32, max_pixels: u64) -> Option
         return None;
     }
     let base = Transform::from_scale(scale, scale).post_translate(-left, -top);
-    let mut canvas = Canvas::new(width, height, base)?;
+    let mut canvas = Canvas::new(width, height, base, resources)?;
     for item in items {
         canvas.item(item);
     }
@@ -86,7 +92,6 @@ fn supported(item: &DisplayItem) -> bool {
         DisplayItem::PushStackingContext(context) => {
             context.backdrop_filters.is_empty()
                 && context.blend_mode == BlendMode::Normal
-                && context.mask.is_none()
                 && match context.transform {
                     CssTransform::Identity | CssTransform::Affine(_) => true,
                     CssTransform::Matrix(m) => m.as_affine().is_some(),
@@ -110,15 +115,19 @@ enum Scope {
 }
 
 /// What happens to a context's offscreen layer when it is composited back: its filters run
-/// first, then its opacity (Filter Effects 1, 3: filter, clipping, masking, opacity).
+/// first, then its mask, then its opacity (Filter Effects 1, 3: filter, clipping, masking,
+/// opacity).
 struct Layer {
     opacity: f32,
     filters: Vec<Filter>,
     /// How the filters' coordinate space maps to device pixels.
     space: Similarity,
+    /// The `mask-image` coverage, in device pixels.
+    mask: Option<Mask>,
 }
 
-struct Canvas {
+struct Canvas<'a> {
+    resources: &'a ResourceTable,
     /// The target and every open layer; drawing goes to the last.
     layers: Vec<Pixmap>,
     mask: Option<Mask>,
@@ -129,9 +138,15 @@ struct Canvas {
     refused: bool,
 }
 
-impl Canvas {
-    fn new(width: u32, height: u32, transform: Transform) -> Option<Self> {
+impl<'a> Canvas<'a> {
+    fn new(
+        width: u32,
+        height: u32,
+        transform: Transform,
+        resources: &'a ResourceTable,
+    ) -> Option<Self> {
         Some(Self {
+            resources,
             layers: vec![Pixmap::new(width, height)?],
             mask: None,
             transform,
@@ -330,7 +345,8 @@ impl Canvas {
         let inner = local.map_or(outer, |t| {
             outer.pre_concat(Transform::from_row(t.a, t.b, t.c, t.d, t.e, t.f))
         });
-        let layer = if context.opacity.is_opaque() && context.filters.is_empty() {
+        let plain = context.opacity.is_opaque() && context.filters.is_empty();
+        let layer = if plain && context.mask.is_none() {
             None
         } else {
             let (width, height) = self.layers.last().map_or((0, 0), |p| (p.width(), p.height()));
@@ -339,12 +355,20 @@ impl Canvas {
             } else {
                 Similarity::of(inner)
             };
-            if let (Some(space), Some(pixmap)) = (space, Pixmap::new(width, height)) {
+            // The mask belongs to the element, so it moves with the element's transform.
+            // Outer `None`: the mask could not be built. Inner `None`: there is no mask.
+            let mask = context.mask.as_ref().map_or(Some(None), |css| {
+                self.css_mask(css, inner, width, height).map(Some)
+            });
+            if let (Some(space), Some(mask), Some(pixmap)) =
+                (space, mask, Pixmap::new(width, height))
+            {
                 self.layers.push(pixmap);
                 Some(Layer {
                     opacity: context.opacity.get(),
                     filters: context.filters.clone(),
                     space,
+                    mask,
                 })
             } else {
                 self.refused = true;
@@ -384,7 +408,14 @@ impl Canvas {
                         opacity: layer.opacity,
                         ..PixmapPaint::default()
                     };
-                    let mask = self.mask.take();
+                    let combined = match (layer.mask, &self.mask) {
+                        (Some(mut own), Some(clip)) => {
+                            multiply(&mut own, clip);
+                            Some(own)
+                        }
+                        (Some(own), None) => Some(own),
+                        (None, clip) => clip.clone(),
+                    };
                     if let Some(target) = self.target() {
                         target.draw_pixmap(
                             0,
@@ -392,14 +423,89 @@ impl Canvas {
                             group.as_ref(),
                             &paint,
                             Transform::identity(),
-                            mask.as_ref(),
+                            combined.as_ref(),
                         );
                     }
-                    self.mask = mask;
                 }
             }
             None => {}
         }
+    }
+
+    /// The coverage of a `mask-image` layer over the device canvas: the source painted into
+    /// the mask's area, nothing outside it (`mask-clip: border-box`).
+    ///
+    /// An image that is missing or does not decode is a transparent black layer (CSS Masking
+    /// 1, 6.1), which hides the element; it is not the same as no mask.
+    fn css_mask(
+        &self,
+        css: &CssMask,
+        transform: Transform,
+        width: u32,
+        height: u32,
+    ) -> Option<Mask> {
+        let mut coverage = Pixmap::new(width, height)?;
+        let area = css.rect;
+        let rect = tiny_skia::Rect::from_xywh(
+            area.origin.x.get(),
+            area.origin.y.get(),
+            area.size.width.get(),
+            area.size.height.get(),
+        );
+        let picture = match &css.source {
+            MaskSource::Image(id) => self.resources.image(*id).and_then(super::image::pixmap),
+            MaskSource::Gradient(_) => None,
+        };
+        let shader = match &css.source {
+            MaskSource::Gradient(fill) => shader::shader(fill, area),
+            MaskSource::Image(_) => picture.as_ref().and_then(|p| stretched(p, area)),
+        };
+        if let (Some(rect), Some(shader)) = (rect, shader) {
+            let paint = Paint {
+                shader,
+                anti_alias: true,
+                ..Paint::default()
+            };
+            coverage.fill_rect(rect, &paint, transform, None);
+        }
+        let kind = match css.mode {
+            MaskMode::Alpha => tiny_skia::MaskType::Alpha,
+            MaskMode::Luminance => tiny_skia::MaskType::Luminance,
+        };
+        Some(Mask::from_pixmap(coverage.as_ref(), kind))
+    }
+}
+
+/// A shader that stretches `picture` over `area`.
+fn stretched(picture: &Pixmap, area: Rect) -> Option<tiny_skia::Shader<'_>> {
+    let (w, h) = (f32_of(picture.width())?, f32_of(picture.height())?);
+    let fit = Transform::from_row(
+        area.size.width.get() / w,
+        0.0,
+        0.0,
+        area.size.height.get() / h,
+        area.origin.x.get(),
+        area.origin.y.get(),
+    );
+    Some(tiny_skia::Pattern::new(
+        picture.as_ref(),
+        tiny_skia::SpreadMode::Pad,
+        tiny_skia::FilterQuality::Bilinear,
+        1.0,
+        fit,
+    ))
+}
+
+/// An image side as a float, exact. `None` past 65535 pixels, which no mask needs.
+fn f32_of(side: u32) -> Option<f32> {
+    u16::try_from(side).ok().map(f32::from)
+}
+
+/// `mask` scaled by `by`, pixel by pixel.
+fn multiply(mask: &mut Mask, by: &Mask) {
+    for (a, b) in mask.data_mut().iter_mut().zip(by.data()) {
+        let product = (u16::from(*a) * u16::from(*b) + 127) / 255;
+        *a = u8::try_from(product).unwrap_or(u8::MAX);
     }
 }
 

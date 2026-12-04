@@ -1,7 +1,8 @@
 //! Pixels from the tiny-skia rasteriser.
 
-use super::draw::part;
 use crate::adapters::primary::paint::RasterOutput;
+use crate::domain::resources::{Resource, ResourceTable};
+use crate::domain::stacking::{Mask, MaskMode, MaskSource};
 use crate::domain::border::{BorderItem, BorderSide, BorderStyle};
 use crate::domain::clip::{ClipShape, PopClipItem, PushClipItem};
 use crate::domain::color::{ColorSpace, Rgba};
@@ -34,6 +35,10 @@ fn context(item: PushStackingContextItem, inside: Vec<DisplayItem>) -> Vec<Displ
         node: NodeId(1),
     }));
     items
+}
+
+fn part(items: &[DisplayItem], scale: f32, max_pixels: u64) -> Option<RasterOutput> {
+    super::draw::part(items, &ResourceTable::new(), scale, max_pixels)
 }
 
 fn draw(items: &[DisplayItem], scale: f32) -> RasterOutput {
@@ -329,4 +334,70 @@ fn a_raster_over_the_pixel_budget_is_refused() {
     assert!(part(&items, 1.0, 99 * 99).is_none());
     assert!(part(&items, 1.0, 100 * 100).is_some());
     assert!(part(&items, f32::NAN, LIMIT).is_none());
+}
+
+fn masked(mask: Mask, rect: Rect, resources: &ResourceTable) -> RasterOutput {
+    let mut group = PushStackingContextItem::plain(NodeId(1), rect);
+    group.mask = Some(mask);
+    let items = context(group, vec![fill(rect, RED)]);
+    let Some(output) = super::draw::part(&items, resources, 1.0, LIMIT) else {
+        panic!("the part rasterises");
+    };
+    output
+}
+
+#[test]
+fn a_gradient_mask_fades_the_content_by_its_alpha() {
+    let rect = Rect::from_xywh(0.0, 0.0, 100.0, 1.0);
+    let fade = Fill::two_stop_linear(90.0, Rgba::TRANSPARENT, Rgba::BLACK);
+    let mask = Mask {
+        source: MaskSource::Gradient(fade),
+        rect,
+        mode: MaskMode::Alpha,
+    };
+    let output = masked(mask, rect, &ResourceTable::new());
+    assert!(pixel(&output, 0, 0)[3] < 5);
+    assert!(pixel(&output, 99, 0)[3] > 250);
+    let middle = pixel(&output, 50, 0);
+    assert!((120..=135).contains(&middle[3]), "middle {middle:?}");
+    assert_eq!(middle[0], 255, "the mask fades, it does not darken");
+}
+
+#[test]
+fn a_luminance_mask_reads_brightness_and_hides_outside_its_area() {
+    let rect = Rect::from_xywh(0.0, 0.0, 10.0, 10.0);
+    let luminance = |color: Rgba, area: Rect| Mask {
+        source: MaskSource::Gradient(Fill::Solid(color)),
+        rect: area,
+        mode: MaskMode::Luminance,
+    };
+    let white = masked(luminance(Rgba::srgb(1.0, 1.0, 1.0, 1.0), rect), rect, &ResourceTable::new());
+    assert_eq!(pixel(&white, 5, 5), [255, 0, 0, 255]);
+    let black = masked(luminance(Rgba::BLACK, rect), rect, &ResourceTable::new());
+    assert_eq!(pixel(&black, 5, 5)[3], 0, "black has no luminance");
+    let half = Rect::from_xywh(0.0, 0.0, 5.0, 10.0);
+    let clipped = masked(luminance(Rgba::srgb(1.0, 1.0, 1.0, 1.0), half), rect, &ResourceTable::new());
+    assert_eq!(pixel(&clipped, 2, 5)[3], 255);
+    assert_eq!(pixel(&clipped, 7, 5)[3], 0, "outside the mask area nothing shows");
+}
+
+#[test]
+fn an_image_mask_is_stretched_over_its_area_and_a_missing_one_hides_everything() {
+    let rect = Rect::from_xywh(0.0, 0.0, 10.0, 4.0);
+    let mut resources = ResourceTable::new();
+    let Ok(halves) = ImageData::rgba8(2, 1, vec![0, 0, 0, 255, 0, 0, 0, 0].into()) else {
+        panic!("valid pixels");
+    };
+    let id = resources.insert(Resource::Image(halves));
+    let image = |id| Mask {
+        source: MaskSource::Image(id),
+        rect,
+        mode: MaskMode::Alpha,
+    };
+    let output = masked(image(id), rect, &resources);
+    assert_eq!(pixel(&output, 1, 2)[3], 255, "the opaque half shows");
+    assert_eq!(pixel(&output, 8, 2)[3], 0, "the transparent half hides");
+
+    let missing = masked(image(crate::domain::ids::ResourceId(99)), rect, &resources);
+    assert_eq!(pixel(&missing, 1, 2)[3], 0);
 }
