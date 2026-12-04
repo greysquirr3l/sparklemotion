@@ -112,6 +112,9 @@ impl Painter {
 
     /// Paints `list` with its document origin at `origin` in the window. Call it from an
     /// element's paint phase.
+    ///
+    /// The spatial tree is resolved here, so a list whose scroll offsets changed paints at the
+    /// new offsets without being built again.
     pub fn paint(
         &mut self,
         window: &mut Window,
@@ -119,6 +122,8 @@ impl Painter {
         list: &DisplayList,
         resources: &ResourceTable,
     ) {
+        let resolved = list.resolved();
+        let list: &DisplayList = &resolved;
         self.frames = self.frames.saturating_add(1);
         for image in self.rasters.begin_frame() {
             self.release(window, image);
@@ -369,7 +374,6 @@ mod tests {
             DisplayItem::PushClip(PushClipItem {
                 node: NodeId(n),
                 shape: ClipShape::Rect(Rect::default()),
-                scroll: None,
             })
         };
         let pop = |n| DisplayItem::PopClip(PopClipItem { node: NodeId(n) });

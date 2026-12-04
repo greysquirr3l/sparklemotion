@@ -55,6 +55,7 @@ mod ports;
 mod prefs;
 mod provider;
 mod query;
+mod scroll;
 mod selector_work;
 mod shim;
 mod snapshot;

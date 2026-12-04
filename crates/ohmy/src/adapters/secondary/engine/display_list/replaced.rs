@@ -6,7 +6,7 @@ use style::properties::ComputedValues;
 use style::properties::generated::longhands::object_fit::computed_value::T as ObjectFit;
 use style::values::computed::Length;
 
-use crate::domain::clip::{ClipShape, PopClipItem, PushClipItem};
+use crate::domain::clip::ClipShape;
 use crate::domain::geometry::{Point, Px, Rect, RoundedRect, Size};
 use crate::domain::ids::NodeId;
 use crate::domain::image::{ImageFit, ImageItem};
@@ -127,15 +127,14 @@ pub(super) fn image(
         ),
         Size::new(Px(painted.0), Px(painted.1)),
     );
-    ctx.emit(DisplayItem::PushClip(PushClipItem {
-        node: id,
-        shape: if content.radii.is_zero() {
+    ctx.push_clip(
+        id,
+        if content.radii.is_zero() {
             ClipShape::Rect(content.rect)
         } else {
             ClipShape::Rounded(content)
         },
-        scroll: None,
-    }));
+    );
     ctx.emit(DisplayItem::Image(ImageItem {
         node: id,
         resource,
@@ -143,11 +142,11 @@ pub(super) fn image(
         fit: ImageFit::Fill,
         radii: RoundedRect::default().radii,
     }));
-    ctx.emit(DisplayItem::PopClip(PopClipItem { node: id }));
+    ctx.pop_clip();
 }
 
 /// Text inside a text input, and the outside marker of a list item. `content` is the
-/// document position of the element's content box, scroll applied.
+/// unscrolled document position of the element's content box.
 pub(super) fn special_text(ctx: &mut Ctx<'_>, node: &Node, content: Point) {
     let Some(element) = node.element_data() else {
         return;

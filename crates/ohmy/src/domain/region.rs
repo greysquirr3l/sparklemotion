@@ -497,7 +497,6 @@ mod tests {
         let clip = DisplayItem::PushClip(PushClipItem {
             node: NodeId(1),
             shape: ClipShape::Rect(Rect::from_xywh(0.0, 0.0, 5.0, 5.0)),
-            scroll: None,
         });
         let pop = DisplayItem::PopClip(PopClipItem { node: NodeId(1) });
         let part = [clip, square(0.0, 0.0, 10.0), pop];
@@ -526,7 +525,12 @@ mod tests {
             pop.clone(),
         ];
         let area = drawn_area(&part).map(|r| {
-            [r.origin.x.get(), r.origin.y.get(), r.size.width.get(), r.size.height.get()]
+            [
+                r.origin.x.get(),
+                r.origin.y.get(),
+                r.size.width.get(),
+                r.size.height.get(),
+            ]
         });
         let Some([x, y, w, h]) = area else {
             panic!("an area");
@@ -544,7 +548,10 @@ mod tests {
         let Some(blurred) = drawn_area(&part) else {
             panic!("an area");
         };
-        assert!((blurred.size.width.get() - 36.0).abs() < 1e-3, "(24 + 2 * 3) * 1.2");
+        assert!(
+            (blurred.size.width.get() - 36.0).abs() < 1e-3,
+            "(24 + 2 * 3) * 1.2"
+        );
     }
 
     #[test]

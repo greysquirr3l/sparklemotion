@@ -11,6 +11,7 @@
 //! [`Admission`].
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request, Url};
@@ -111,6 +112,9 @@ pub(super) struct LoaderNetProvider {
     loader: Option<Arc<dyn ResourceLoader>>,
     admission: Admission,
     errors: ErrorSink,
+    /// Fetches answered so far. Blitz takes an answer in on its next resolve, so a count that
+    /// moved since a resolve started means another resolve has work.
+    fetches: Arc<AtomicU64>,
 }
 
 impl LoaderNetProvider {
@@ -122,11 +126,13 @@ impl LoaderNetProvider {
         errors: ErrorSink,
         work: Arc<WorkTally>,
         shim: Option<(ShimEnvironment, SharedLog)>,
+        fetches: Arc<AtomicU64>,
     ) -> Self {
         Self {
             loader,
             admission: Admission::new(limits, work, shim),
             errors,
+            fetches,
         }
     }
 
@@ -178,6 +184,7 @@ impl LoaderNetProvider {
 
 impl NetProvider for LoaderNetProvider {
     fn fetch(&self, _doc_id: usize, request: Request, handler: Box<dyn NetHandler>) {
+        self.fetches.fetch_add(1, Ordering::Relaxed);
         let url = request.url.to_string();
         match self.load(&request.url) {
             Ok(Admitted { bytes, refused }) => {

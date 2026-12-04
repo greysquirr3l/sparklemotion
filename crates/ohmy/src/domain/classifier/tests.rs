@@ -217,11 +217,7 @@ fn path_stroke(fill: Fill) -> DisplayItem {
 
 fn clip(shape: ClipShape) -> Vec<DisplayItem> {
     vec![
-        DisplayItem::PushClip(PushClipItem {
-            node: N,
-            shape,
-            scroll: None,
-        }),
+        DisplayItem::PushClip(PushClipItem { node: N, shape }),
         DisplayItem::PopClip(PopClipItem { node: N }),
     ]
 }
@@ -724,7 +720,6 @@ fn everything_inside_a_raster_scope_is_rasterised_and_the_scope_ends_at_its_pop(
         DisplayItem::PushClip(PushClipItem {
             node: NodeId(2),
             shape: ClipShape::Rect(rect()),
-            scroll: None,
         }),
     );
     items.insert(3, DisplayItem::PopClip(PopClipItem { node: NodeId(2) }));
@@ -820,11 +815,21 @@ fn a_backdrop_filter_reads_up_to_the_nearest_backdrop_root() {
         one(fill_item(square(), Fill::Solid(red()))),
     );
     // A transformed context is not a backdrop root, so the faded one around it is the group.
-    let moved = context(|c| c.transform = Transform::Affine(Affine2::translate(1.0, 0.0)), frosted);
-    let items = context(|c| c.opacity = Opacity::new(1.0), context(|c| c.opacity = Opacity::new(0.99), moved));
+    let moved = context(
+        |c| c.transform = Transform::Affine(Affine2::translate(1.0, 0.0)),
+        frosted,
+    );
+    let items = context(
+        |c| c.opacity = Opacity::new(1.0),
+        context(|c| c.opacity = Opacity::new(0.99), moved),
+    );
     let list = DisplayList::new(items).expect("balanced");
     let decisions = classify_list(&list);
-    assert_eq!(decisions.first(), Some(&Decision::Native), "the outer context is not needed");
+    assert_eq!(
+        decisions.first(),
+        Some(&Decision::Native),
+        "the outer context is not needed"
+    );
     assert_eq!(decisions.get(1), Some(&r(RasterReason::GroupOpacity)));
     assert_eq!(decisions.get(2), Some(&r(RasterReason::InsideRasterGroup)));
 }
@@ -836,5 +841,8 @@ fn a_blend_with_no_enclosing_context_keeps_its_own_decision() {
         one(fill_item(square(), Fill::Solid(red()))),
     );
     let list = DisplayList::new(items).expect("balanced");
-    assert_eq!(classify_list(&list).first(), Some(&r(RasterReason::BlendMode)));
+    assert_eq!(
+        classify_list(&list).first(),
+        Some(&r(RasterReason::BlendMode))
+    );
 }

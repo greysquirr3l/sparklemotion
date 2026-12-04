@@ -1,0 +1,138 @@
+//! The GPUI element that lays a document out and paints its frame.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::{
+    App, AvailableSpace, Bounds, ContentMask, Element, ElementId, Entity, GlobalElementId,
+    InspectorElementId, LayoutId, Pixels, Size, Style, Window, px, relative,
+};
+
+use crate::adapters::primary::paint::Painter;
+use crate::application::present_frame::Frame;
+
+use super::Sizing;
+use super::media;
+use super::model::DocumentModel;
+
+/// Lays out and paints one document. [`HtmlDocument`](super::HtmlDocument) renders one each
+/// frame; the model and the painter it holds outlive it.
+pub struct DocumentElement {
+    model: Entity<DocumentModel>,
+    painter: Rc<RefCell<Painter>>,
+    sizing: Sizing,
+}
+
+impl std::fmt::Debug for DocumentElement {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DocumentElement")
+            .field("sizing", &self.sizing)
+            .finish_non_exhaustive()
+    }
+}
+
+impl DocumentElement {
+    pub(super) const fn new(
+        model: Entity<DocumentModel>,
+        painter: Rc<RefCell<Painter>>,
+        sizing: Sizing,
+    ) -> Self {
+        Self {
+            model,
+            painter,
+            sizing,
+        }
+    }
+}
+
+/// A definite width from what layout knows or offers.
+fn width_of(known: Size<Option<Pixels>>, available: Size<AvailableSpace>) -> Pixels {
+    known.width.unwrap_or(match available.width {
+        AvailableSpace::Definite(width) => width,
+        AvailableSpace::MinContent | AvailableSpace::MaxContent => px(0.0),
+    })
+}
+
+impl Element for DocumentElement {
+    type RequestLayoutState = ();
+    type PrepaintState = Option<Arc<Frame>>;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let mut style = Style::default();
+        style.size.width = relative(1.0).into();
+        match self.sizing {
+            Sizing::Fill => {
+                style.size.height = relative(1.0).into();
+                (window.request_layout(style, [], cx), ())
+            }
+            Sizing::ContentHeight => {
+                let model = self.model.clone();
+                let id =
+                    window.request_measured_layout(style, move |known, available, window, cx| {
+                        let width = width_of(known, available);
+                        let height = media::for_content(width, window).map_or(0.0, |media| {
+                            model.update(cx, |model, cx| model.content_height(media, cx))
+                        });
+                        Size {
+                            width,
+                            height: px(height),
+                        }
+                    });
+                (id, ())
+            }
+        }
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        let media = match self.sizing {
+            Sizing::Fill => media::for_bounds(bounds.size, window),
+            Sizing::ContentHeight => media::for_content(bounds.size.width, window),
+        }?;
+        self.model.update(cx, |model, cx| model.frame(media, cx))
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        frame: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(frame) = frame.as_ref()
+            && let Ok(mut painter) = self.painter.try_borrow_mut()
+        {
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                painter.paint(window, bounds.origin, &frame.flat, &frame.resources);
+            });
+        }
+        if self.model.read(cx).wants_frame() {
+            window.request_animation_frame();
+        }
+    }
+}

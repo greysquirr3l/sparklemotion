@@ -80,7 +80,6 @@ fn cell(cx: f32, cy: f32, color: Rgba) -> Vec<DisplayItem> {
         DisplayItem::PushClip(PushClipItem {
             node: N,
             shape: ClipShape::Path(hexagon(cx, cy, r)),
-            scroll: None,
         }),
         DisplayItem::Fill(FillItem {
             node: N,

@@ -18,7 +18,7 @@ use style::values::generics::image::GenericImage;
 use style::values::generics::length::GenericLengthPercentageOrAuto as Lpa;
 use style::values::specified::background::BackgroundRepeatKeyword as Repeat;
 
-use crate::domain::clip::{ClipShape, PopClipItem, PushClipItem};
+use crate::domain::clip::ClipShape;
 use crate::domain::fill::{Fill, FillItem};
 use crate::domain::geometry::{Point, Px, Rect, RoundedRect, Size};
 use crate::domain::ids::NodeId;
@@ -362,15 +362,14 @@ fn emit_tiles(
     let exact = tiles.len() == 1 && tiles.first().is_some_and(|r| *r == clip.rect);
     // A single tile that is the clip box takes its corner radii and needs no clip item.
     if needs_clip && !exact {
-        ctx.emit(DisplayItem::PushClip(PushClipItem {
-            node: id,
-            shape: if clip.radii.is_zero() {
+        ctx.push_clip(
+            id,
+            if clip.radii.is_zero() {
                 ClipShape::Rect(clip.rect)
             } else {
                 ClipShape::Rounded(clip)
             },
-            scroll: None,
-        }));
+        );
     }
     for rect in &tiles {
         let shape = if exact {
@@ -394,6 +393,6 @@ fn emit_tiles(
         }
     }
     if needs_clip && !exact {
-        ctx.emit(DisplayItem::PopClip(PopClipItem { node: id }));
+        ctx.pop_clip();
     }
 }

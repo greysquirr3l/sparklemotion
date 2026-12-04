@@ -5,6 +5,7 @@ use crate::application::build_display_list::DisplayListSource;
 use crate::application::build_frame::FrameSource;
 use crate::application::hit_test::NodeLookup;
 use crate::application::load_document::{DocumentParser, StylesheetSink};
+use crate::application::present_frame::FrameEngine;
 use crate::application::set_environment::EnvironmentSink;
 use crate::domain::build_report::DisplayListBuild;
 use crate::domain::element_state::ElementState;
@@ -117,6 +118,23 @@ impl EnvironmentSink for EngineDocument {
 
 impl DisplayListSource for EngineDocument {
     type Error = EngineError;
+
+    fn build_display_list(&self) -> Result<DisplayListBuild, EngineError> {
+        Self::build_display_list(self)
+    }
+}
+
+impl FrameEngine for EngineDocument {
+    type Error = EngineError;
+
+    fn set_media(&mut self, media: MediaFeatures) -> Result<(), EngineError> {
+        Self::set_media(self, media)
+    }
+
+    fn resolve(&mut self, now_seconds: f64) -> Result<bool, EngineError> {
+        Self::resolve(self, now_seconds)?;
+        Ok(self.is_animating() || self.has_pending_resources())
+    }
 
     fn build_display_list(&self) -> Result<DisplayListBuild, EngineError> {
         Self::build_display_list(self)

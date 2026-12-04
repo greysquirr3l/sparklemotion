@@ -93,7 +93,6 @@ fn a_rounded_clip_cuts_the_corners() {
                 square,
                 CornerRadii::uniform(Radius::circular(Px(10.0))),
             )),
-            scroll: None,
         }),
         fill(square, RED),
         DisplayItem::PopClip(PopClipItem { node: NodeId(1) }),
@@ -130,7 +129,6 @@ fn a_clip_outside_a_faded_group_is_applied_once() {
     let mut items = vec![DisplayItem::PushClip(PushClipItem {
         node: NodeId(1),
         shape: ClipShape::Rect(Rect::from_xywh(0.0, 0.0, 10.0, 20.0)),
-        scroll: None,
     })];
     items.extend(context(group, vec![fill(square, RED)]));
     items.push(DisplayItem::PopClip(PopClipItem { node: NodeId(1) }));

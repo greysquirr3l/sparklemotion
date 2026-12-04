@@ -91,11 +91,7 @@ fn border(shape: RoundedRect, sides: [BorderSide; 4]) -> DisplayItem {
 }
 
 fn clip(shape: ClipShape) -> DisplayItem {
-    DisplayItem::PushClip(PushClipItem {
-        node: N,
-        shape,
-        scroll: None,
-    })
+    DisplayItem::PushClip(PushClipItem { node: N, shape })
 }
 
 fn pop_clip() -> DisplayItem {

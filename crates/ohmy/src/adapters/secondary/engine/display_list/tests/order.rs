@@ -1,6 +1,9 @@
 //! Painting order and stacking contexts (CSS 2.1 Appendix E).
 
 use super::support::built;
+use crate::domain::geometry::{Point, Px};
+use crate::domain::item::DisplayItem;
+use crate::domain::spatial::SpatialId;
 
 const RESET: &str = "html,body{margin:0}div{height:10px;width:10px}";
 
@@ -147,7 +150,7 @@ fn every_context_trigger_makes_one_and_plain_boxes_make_none() {
 }
 
 #[test]
-fn a_positive_context_escapes_a_plain_ancestor_and_a_blitz_gap_with_contexts() {
+fn a_positive_context_escapes_a_plain_ancestor_but_not_a_context() {
     let page = built(
         "<body><div id=wrap><div id=hi></div></div><div id=after></div></body>",
         &css("div{background:red}\
@@ -165,19 +168,18 @@ fn a_positive_context_escapes_a_plain_ancestor_and_a_blitz_gap_with_contexts() {
               #hi{position:absolute;z-index:5}\
               #wrap{height:20px;opacity:.9}"),
     );
-    // Known gap: CSS keeps `hi` inside `wrap`'s group, because `wrap` is a context. Blitz hoists
-    // an out-of-flow box to the nearest ancestor that contains it, here the root, so the group
-    // closes first. The test pins that behaviour; `docs/architecture.md` lists it.
+    // CSS keeps `hi` inside `wrap`'s group, because `wrap` is a context. Blitz lists it with the
+    // root, its containing block; the builder moves it back into the group.
     assert_eq!(
         page.tags(&["wrap", "hi", "after"]),
         [
             "push-sc:wrap",
             "fill:wrap",
-            "pop-sc:wrap",
-            "fill:after",
             "push-sc:hi",
             "fill:hi",
-            "pop-sc:hi"
+            "pop-sc:hi",
+            "pop-sc:wrap",
+            "fill:after",
         ]
     );
 }
@@ -245,4 +247,133 @@ fn floats_paint_after_the_inline_text_of_their_block() {
     let float = tags.iter().position(|t| t == "fill:f");
     assert!(text.is_some() && float.is_some(), "{tags:?}");
     assert!(text < float, "{tags:?}");
+}
+
+#[test]
+fn fixed_and_absolute_boxes_paint_inside_an_opacity_ancestor() {
+    let page = built(
+        "<body><div id=wrap><div id=fixed></div><div id=tip></div></div><div id=after></div></body>",
+        &css("div{background:red}\
+              #wrap{opacity:.5;height:20px}\
+              #fixed{position:fixed;top:50px;left:50px}\
+              #tip{position:absolute;top:80px;left:80px}"),
+    );
+    assert_eq!(
+        page.tags(&["wrap", "fixed", "tip", "after"]),
+        [
+            "push-sc:wrap",
+            "fill:wrap",
+            "push-sc:fixed",
+            "fill:fixed",
+            "pop-sc:fixed",
+            "fill:tip",
+            "pop-sc:wrap",
+            "fill:after",
+        ]
+    );
+    let group = page
+        .build
+        .list
+        .items()
+        .iter()
+        .find_map(|i| match i {
+            DisplayItem::PushStackingContext(g) if g.node == page.node("wrap") => Some(g),
+            _ => None,
+        })
+        .expect("the wrapper's group");
+    assert!((group.opacity.get() - 0.5).abs() < f32::EPSILON);
+    // The fixed box sits on the viewport, the tooltip on the document's scroll frame.
+    let place = |name: &str| {
+        let index = page
+            .placed
+            .items()
+            .iter()
+            .position(|i| matches!(i, DisplayItem::Fill(_)) && i.node() == page.node(name))
+            .expect("painted");
+        page.placed.places()[index].spatial
+    };
+    assert_eq!(place("fixed"), SpatialId::ROOT);
+    assert_ne!(place("tip"), SpatialId::ROOT);
+}
+
+#[test]
+fn a_blend_mode_keeps_its_z_indexed_descendants_in_its_group() {
+    // Blitz does not treat a blend mode as a context and sorts `#hi` into the root context.
+    let page = built(
+        "<body><div id=blend><div id=hi></div></div><div id=after></div></body>",
+        &css("div{background:red}\
+              #blend{mix-blend-mode:multiply;height:20px}\
+              #hi{position:relative;z-index:2}"),
+    );
+    let tags = page.tags(&["blend", "hi", "after"]);
+    let close = tags.iter().position(|t| t == "pop-sc:blend");
+    let hi = tags.iter().position(|t| t == "fill:hi");
+    assert!(hi < close, "{tags:?}");
+}
+
+#[test]
+fn scrolling_a_container_changes_its_scroll_frame_and_no_item() {
+    let mut page = built(
+        "<body><div id=s><div id=a></div><div id=b></div></div></body>",
+        &css("#s{height:50px;width:50px;overflow:auto}\
+              #a,#b{height:100px;background:red}#b{background:blue}"),
+    );
+    let before = page.placed.clone();
+    let s = page.node("s");
+    let at = page
+        .doc
+        .scroll_to(s, Point::new(Px(0.0), Px(70.0)))
+        .expect("scrolls");
+    assert_eq!(at.y, Px(70.0));
+    let after = page.doc.build_display_list().expect("builds").list;
+    assert_eq!(after.items(), before.items());
+    assert_eq!(after.places(), before.places());
+    assert_eq!(after.clips(), before.clips());
+    let frame = after.scroll_frame(s).expect("a scroll frame");
+    let changed: Vec<usize> = (0..after.spatial().len())
+        .filter(|&i| after.spatial()[i] != before.spatial()[i])
+        .collect();
+    assert_eq!(changed, [frame.0 as usize]);
+    // Resolved, the content moved up by the offset.
+    let flat = after.resolved();
+    let b = flat
+        .items()
+        .iter()
+        .find_map(|i| match i {
+            DisplayItem::Fill(f) if f.node == page.node("b") => Some(f.shape.rect.origin.y.0),
+            _ => None,
+        })
+        .expect("b paints");
+    assert_eq!(b, 100.0 - 70.0);
+    page.doc
+        .scroll_to(s, Point::default())
+        .expect("scrolls back");
+}
+
+#[test]
+fn a_sticky_header_stays_at_the_top_of_its_scrollport() {
+    let mut page = built(
+        "<body><div id=s><div id=head></div><div id=body></div></div></body>",
+        &css("#s{height:50px;width:50px;overflow:auto}\
+              #head{position:sticky;top:0;height:10px;background:red}\
+              #body{height:200px;background:blue}"),
+    );
+    let s = page.node("s");
+    page.doc
+        .scroll_to(s, Point::new(Px(0.0), Px(80.0)))
+        .expect("scrolls");
+    let list = page.doc.build_display_list().expect("builds").list;
+    let flat = list.resolved();
+    let top = flat
+        .items()
+        .iter()
+        .find_map(|i| match i {
+            DisplayItem::Fill(f) if f.node == page.node("head") => Some(f.shape.rect.origin.y.0),
+            _ => None,
+        })
+        .expect("the header paints");
+    assert_eq!(
+        top, 0.0,
+        "the header holds `top: 0` while its container scrolls"
+    );
 }

@@ -1,0 +1,175 @@
+//! The document model: the engine document, the stylesheets it was given, and the presenter that
+//! keeps its last frame.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use gpui::{Context, EventEmitter};
+
+use crate::adapters::secondary::engine::{EngineDocument, EngineError, EngineOptions};
+use crate::application::build_display_list::BuildListError;
+use crate::application::present_frame::{Frame, FrameInput, PresentStats, Presenter};
+use crate::domain::viewport::MediaFeatures;
+
+use super::DocumentEvent;
+
+/// The engine document behind an [`HtmlDocument`](super::HtmlDocument), in its own entity so a
+/// [`DocumentHandle`](super::DocumentHandle) can read and edit it without the view.
+pub struct DocumentModel {
+    engine: EngineDocument,
+    options: EngineOptions,
+    stylesheets: Vec<String>,
+    presenter: Presenter,
+    /// Changed by every edit, so the presenter knows the last frame is stale.
+    revision: u64,
+    epoch: Instant,
+}
+
+impl EventEmitter<DocumentEvent> for DocumentModel {}
+
+impl std::fmt::Debug for DocumentModel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DocumentModel")
+            .field("revision", &self.revision)
+            .field("stats", &self.presenter.stats())
+            .finish_non_exhaustive()
+    }
+}
+
+fn parse(
+    html: &str,
+    stylesheets: &[String],
+    options: &EngineOptions,
+) -> Result<EngineDocument, EngineError> {
+    let mut engine = EngineDocument::from_html(html, options.clone())?;
+    for css in stylesheets {
+        engine.add_stylesheet(css)?;
+    }
+    Ok(engine)
+}
+
+impl DocumentModel {
+    /// Parses `html` and adds `css` (when not empty) as an author stylesheet.
+    pub(super) fn new(html: &str, css: &str, options: EngineOptions) -> Result<Self, EngineError> {
+        let stylesheets: Vec<String> = if css.is_empty() {
+            Vec::new()
+        } else {
+            vec![css.to_owned()]
+        };
+        Ok(Self {
+            engine: parse(html, &stylesheets, &options)?,
+            options,
+            stylesheets,
+            presenter: Presenter::default(),
+            revision: 0,
+            epoch: Instant::now(),
+        })
+    }
+
+    /// The engine document.
+    pub(super) const fn engine(&self) -> &EngineDocument {
+        &self.engine
+    }
+
+    /// Runs `f` on the engine document and marks the last frame stale.
+    pub(super) fn edit<R>(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+        f: impl FnOnce(&mut EngineDocument) -> R,
+    ) -> R {
+        let result = f(&mut self.engine);
+        self.revision = self.revision.wrapping_add(1);
+        cx.notify();
+        result
+    }
+
+    /// Replaces the document, keeping the stylesheets added so far.
+    pub(super) fn set_html(
+        &mut self,
+        html: &str,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), EngineError> {
+        self.engine = parse(html, &self.stylesheets, &self.options)?;
+        self.presenter.reset();
+        self.revision = self.revision.wrapping_add(1);
+        cx.notify();
+        Ok(())
+    }
+
+    /// Adds an author stylesheet after the others, and keeps it for [`set_html`](Self::set_html).
+    pub(super) fn add_stylesheet(
+        &mut self,
+        css: &str,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), EngineError> {
+        self.edit(cx, |engine| engine.add_stylesheet(css))?;
+        self.stylesheets.push(css.to_owned());
+        Ok(())
+    }
+
+    /// The frame for `media`: the last one when nothing changed. A failure is reported as an
+    /// event and the last good frame, if any, is returned.
+    pub(super) fn frame(
+        &mut self,
+        media: MediaFeatures,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Arc<Frame>> {
+        let input = FrameInput {
+            media,
+            now_seconds: self.epoch.elapsed().as_secs_f64(),
+            revision: self.revision,
+        };
+        let before = self.presenter.stats().builds;
+        let result = self.presenter.present(&mut self.engine, input);
+        let built = self.presenter.stats().builds != before;
+        match result {
+            Ok(frame) => {
+                if built {
+                    self.report_loads(cx);
+                    cx.emit(DocumentEvent::Presented {
+                        revision: frame.revision,
+                    });
+                }
+                Some(frame)
+            }
+            Err(error) => {
+                cx.emit(DocumentEvent::Failed(match error {
+                    BuildListError::Source(e) => e.to_string(),
+                    BuildListError::Invalid(e) => e.to_string(),
+                }));
+                self.presenter.current()
+            }
+        }
+    }
+
+    fn report_loads(&self, cx: &mut Context<'_, Self>) {
+        for error in self.engine.take_resource_errors() {
+            cx.emit(DocumentEvent::ResourceFailed(error));
+        }
+    }
+
+    /// The height of the document laid out for `media`, in CSS pixels.
+    pub(super) fn content_height(
+        &mut self,
+        media: MediaFeatures,
+        cx: &mut Context<'_, Self>,
+    ) -> f32 {
+        if self.frame(media, cx).is_none() {
+            return 0.0;
+        }
+        self.engine
+            .root()
+            .and_then(|root| self.engine.rect_of(root).ok())
+            .map_or(0.0, |rect| rect.size.height.0.max(0.0))
+    }
+
+    /// True while an animation runs or a resource is still to be taken in.
+    pub(super) const fn wants_frame(&self) -> bool {
+        self.presenter.wants_frame()
+    }
+
+    /// Work done so far.
+    pub(super) const fn stats(&self) -> PresentStats {
+        self.presenter.stats()
+    }
+}
