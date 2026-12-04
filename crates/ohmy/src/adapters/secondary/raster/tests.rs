@@ -401,3 +401,77 @@ fn an_image_mask_is_stretched_over_its_area_and_a_missing_one_hides_everything()
     let missing = masked(image(crate::domain::ids::ResourceId(99)), rect, &resources);
     assert_eq!(pixel(&missing, 1, 2)[3], 0);
 }
+
+fn blended(mode: crate::domain::stacking::BlendMode, rect: Rect, color: Rgba) -> Vec<DisplayItem> {
+    let mut group = PushStackingContextItem::plain(NodeId(2), rect);
+    group.blend_mode = mode;
+    context(group, vec![fill(rect, color)])
+}
+
+#[test]
+fn a_blend_mode_mixes_with_what_its_group_painted_before_it() {
+    use crate::domain::stacking::BlendMode;
+    let square = Rect::from_xywh(0.0, 0.0, 10.0, 10.0);
+    let yellow = Rgba::srgb(1.0, 1.0, 0.0, 1.0);
+    let cyan = Rgba::srgb(0.0, 1.0, 1.0, 1.0);
+    let mut inside = vec![fill(square, yellow)];
+    inside.extend(blended(BlendMode::Multiply, square, cyan));
+    let items = context(PushStackingContextItem::plain(NodeId(1), square), inside);
+    assert_eq!(pixel(&draw(&items, 1.0), 5, 5), [0, 255, 0, 255]);
+}
+
+#[test]
+fn a_blend_sees_only_its_own_group() {
+    use crate::domain::stacking::BlendMode;
+    let square = Rect::from_xywh(0.0, 0.0, 10.0, 10.0);
+    let white = Rgba::srgb(1.0, 1.0, 1.0, 1.0);
+    // The inner context isolates: its blend has nothing behind it, so white stays white.
+    let inner = context(
+        PushStackingContextItem::plain(NodeId(3), square),
+        blended(BlendMode::Difference, square, white),
+    );
+    let mut outer = vec![fill(square, RED)];
+    outer.extend(inner);
+    let items = context(PushStackingContextItem::plain(NodeId(1), square), outer);
+    assert_eq!(pixel(&draw(&items, 1.0), 5, 5), [255, 255, 255, 255]);
+}
+
+#[test]
+fn a_blend_or_backdrop_filter_with_its_backdrop_outside_the_part_is_refused() {
+    use crate::domain::stacking::BlendMode;
+    let square = Rect::from_xywh(0.0, 0.0, 10.0, 10.0);
+    assert!(part(&blended(BlendMode::Screen, square, RED), 1.0, LIMIT).is_none());
+
+    let mut frosted = PushStackingContextItem::plain(NodeId(2), square);
+    frosted.backdrop_filters = vec![Filter::Grayscale(1.0)];
+    // A plain context is not a backdrop root, so the backdrop is still outside.
+    let items = context(
+        PushStackingContextItem::plain(NodeId(1), square),
+        context(frosted, vec![fill(square, RED)]),
+    );
+    assert!(part(&items, 1.0, LIMIT).is_none());
+}
+
+#[test]
+fn a_backdrop_filter_filters_what_is_behind_its_border_box() {
+    let wide = Rect::from_xywh(0.0, 0.0, 20.0, 4.0);
+    let mut frosted = PushStackingContextItem::plain(NodeId(2), Rect::from_xywh(5.0, 0.0, 10.0, 4.0));
+    frosted.backdrop_filters = vec![Filter::Grayscale(1.0)];
+    let mut root = PushStackingContextItem::plain(NodeId(1), wide);
+    // Faded a hair, which makes it a backdrop root.
+    root.opacity = Opacity::new(0.999);
+    let mut inside = vec![
+        fill(Rect::from_xywh(0.0, 0.0, 10.0, 4.0), RED),
+        fill(Rect::from_xywh(10.0, 0.0, 10.0, 4.0), BLUE),
+    ];
+    inside.extend(context(frosted, Vec::new()));
+    let output = draw(&context(root, inside), 1.0);
+    let rgb = |x: u32| {
+        let [r, g, b, _] = pixel(&output, x, 2);
+        [r, g, b]
+    };
+    assert_eq!(rgb(2), [255, 0, 0], "left of the box is untouched");
+    assert_eq!(rgb(7), [54, 54, 54], "red behind the box turns grey");
+    assert_eq!(rgb(12), [18, 18, 18], "blue behind the box turns grey");
+    assert_eq!(rgb(17), [0, 0, 255], "right of the box is untouched");
+}

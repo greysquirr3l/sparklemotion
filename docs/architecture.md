@@ -285,6 +285,18 @@ part, and leaving the cell rasterises none. Ten simulated seconds of an animated
 raster every frame) keep the cache within its budget, leave at most the budget in GPUI's atlas
 (checked with `has_image_atlas_entry`), and show the element in every sampled frame.
 
+**Backdrops (T10).** GPUI cannot read back what it has drawn, so a blend mode or backdrop
+filter can only see a backdrop that is inside its own raster. The classifier therefore
+rasterises the group the effect reads from: the nearest enclosing stacking context for
+`mix-blend-mode` (every stacking context is an isolated group, CSS Compositing 1, 3.1), the
+nearest backdrop root for `backdrop-filter` (filter, opacity below 1, mask, blend mode or
+backdrop filter, Filter Effects 2, 4). With no such ancestor the backdrop is the page, which no
+part holds: the rasteriser refuses it and the painter draws the native approximation (normal
+blending, no backdrop filter) and reports `RasterFailed`. Rasterising the whole page in that case
+was rejected: it would redraw and re-key the page on the CPU whenever anything on it changed.
+`PushStackingContextItem::border_box` carries the element's border box and radii, which clip the
+filtered backdrop.
+
 **Fonts.** A glyph run carries Parley's glyph ids for one exact face (bytes and index), and GPUI
 finds a face only by family, weight and style. Measured on macOS: two faces can share all three
 (Hoefler Text and Hoefler Text Ornaments, both typographic family "Hoefler Text"); GPUI's

@@ -49,8 +49,9 @@ pub(super) fn part(
     }
     let base = Transform::from_scale(scale, scale).post_translate(-left, -top);
     let mut canvas = Canvas::new(width, height, base, resources)?;
-    for item in items {
-        canvas.item(item);
+    let isolated = blend_groups(items);
+    for (index, item) in items.iter().enumerate() {
+        canvas.item(item, isolated.get(index).copied().unwrap_or(false));
     }
     if canvas.refused {
         return None;
@@ -90,8 +91,8 @@ fn supported(item: &DisplayItem) -> bool {
         | DisplayItem::PopClip(_)
         | DisplayItem::PopStackingContext(_) => true,
         DisplayItem::PushStackingContext(context) => {
-            context.backdrop_filters.is_empty()
-                && context.blend_mode == BlendMode::Normal
+            // The element's own filter would also filter the backdrop drawn into its layer.
+            (context.filters.is_empty() || context.backdrop_filters.is_empty())
                 && match context.transform {
                     CssTransform::Identity | CssTransform::Affine(_) => true,
                     CssTransform::Matrix(m) => m.as_affine().is_some(),
@@ -99,6 +100,71 @@ fn supported(item: &DisplayItem) -> bool {
         }
         DisplayItem::BoxShadow(_) | DisplayItem::GlyphRun(_) | DisplayItem::Image(_) => false,
     }
+}
+
+/// For each item, true when it is a stacking context that a child blends into. Such a context
+/// gets a layer of its own even when nothing else needs one, so the blend sees the group's
+/// content and nothing painted outside it (CSS Compositing 1, 3.1).
+fn blend_groups(items: &[DisplayItem]) -> Vec<bool> {
+    let mut groups = vec![false; items.len()];
+    let mut open: Vec<usize> = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        match item {
+            DisplayItem::PushStackingContext(context) => {
+                if context.blend_mode != BlendMode::Normal
+                    && let Some(parent) = open.last()
+                    && let Some(slot) = groups.get_mut(*parent)
+                {
+                    *slot = true;
+                }
+                open.push(index);
+            }
+            DisplayItem::PopStackingContext(_) => {
+                open.pop();
+            }
+            DisplayItem::Fill(_)
+            | DisplayItem::Border(_)
+            | DisplayItem::BoxShadow(_)
+            | DisplayItem::GlyphRun(_)
+            | DisplayItem::Image(_)
+            | DisplayItem::Path(_)
+            | DisplayItem::PushClip(_)
+            | DisplayItem::PopClip(_) => {}
+        }
+    }
+    groups
+}
+
+/// CSS blend modes are the W3C compositing formulas tiny-skia implements under the same names.
+const fn blend(mode: BlendMode) -> tiny_skia::BlendMode {
+    use tiny_skia::BlendMode as Sk;
+    match mode {
+        BlendMode::Normal => Sk::SourceOver,
+        BlendMode::Multiply => Sk::Multiply,
+        BlendMode::Screen => Sk::Screen,
+        BlendMode::Overlay => Sk::Overlay,
+        BlendMode::Darken => Sk::Darken,
+        BlendMode::Lighten => Sk::Lighten,
+        BlendMode::ColorDodge => Sk::ColorDodge,
+        BlendMode::ColorBurn => Sk::ColorBurn,
+        BlendMode::HardLight => Sk::HardLight,
+        BlendMode::SoftLight => Sk::SoftLight,
+        BlendMode::Difference => Sk::Difference,
+        BlendMode::Exclusion => Sk::Exclusion,
+        BlendMode::Hue => Sk::Hue,
+        BlendMode::Saturation => Sk::Saturation,
+        BlendMode::Color => Sk::Color,
+        BlendMode::Luminosity => Sk::Luminosity,
+    }
+}
+
+/// True when the context bounds what a backdrop filter inside it reads (Filter Effects 2, 4).
+fn is_backdrop_root(context: &PushStackingContextItem) -> bool {
+    !context.filters.is_empty()
+        || !context.opacity.is_opaque()
+        || context.mask.is_some()
+        || context.blend_mode != BlendMode::Normal
+        || !context.backdrop_filters.is_empty()
 }
 
 /// What a pop restores.
@@ -111,6 +177,8 @@ enum Scope {
         transform: Transform,
         /// `None` when the context draws straight into its parent.
         layer: Option<Layer>,
+        /// True for a backdrop root, which bounds what a backdrop filter inside it reads.
+        backdrop_root: bool,
     },
 }
 
@@ -119,6 +187,7 @@ enum Scope {
 /// opacity).
 struct Layer {
     opacity: f32,
+    blend: BlendMode,
     filters: Vec<Filter>,
     /// How the filters' coordinate space maps to device pixels.
     space: Similarity,
@@ -167,13 +236,14 @@ impl<'a> Canvas<'a> {
         self.layers.last_mut()
     }
 
-    fn item(&mut self, item: &DisplayItem) {
+    /// Draws one item. `isolated` marks a context that a child blends into.
+    fn item(&mut self, item: &DisplayItem, isolated: bool) {
         match item {
             DisplayItem::Fill(fill) => self.fill(fill),
             DisplayItem::Border(border) => self.border(border),
             DisplayItem::Path(path) => self.path(path),
             DisplayItem::PushClip(clip) => self.push_clip(&clip.shape),
-            DisplayItem::PushStackingContext(context) => self.push_context(context),
+            DisplayItem::PushStackingContext(context) => self.push_context(context, isolated),
             DisplayItem::PopClip(_) | DisplayItem::PopStackingContext(_) => self.pop(),
             DisplayItem::BoxShadow(_) | DisplayItem::GlyphRun(_) | DisplayItem::Image(_) => {}
         }
@@ -333,7 +403,7 @@ impl<'a> Canvas<'a> {
         self.scopes.push(Scope::Clip { mask: saved });
     }
 
-    fn push_context(&mut self, context: &PushStackingContextItem) {
+    fn push_context(&mut self, context: &PushStackingContextItem, isolated: bool) {
         let outer = self.transform;
         let local = match context.transform {
             CssTransform::Identity => None,
@@ -345,8 +415,18 @@ impl<'a> Canvas<'a> {
         let inner = local.map_or(outer, |t| {
             outer.pre_concat(Transform::from_row(t.a, t.b, t.c, t.d, t.e, t.f))
         });
-        let plain = context.opacity.is_opaque() && context.filters.is_empty();
-        let layer = if plain && context.mask.is_none() {
+        let reads_backdrop =
+            context.blend_mode != BlendMode::Normal || !context.backdrop_filters.is_empty();
+        if reads_backdrop && !self.has_backdrop(context) {
+            // The backdrop lies outside this part, so this raster cannot show it.
+            self.refused = true;
+        }
+        let plain = context.opacity.is_opaque()
+            && context.filters.is_empty()
+            && context.mask.is_none()
+            && !reads_backdrop
+            && !isolated;
+        let layer = if plain {
             None
         } else {
             let (width, height) = self.layers.last().map_or((0, 0), |p| (p.width(), p.height()));
@@ -360,12 +440,12 @@ impl<'a> Canvas<'a> {
             let mask = context.mask.as_ref().map_or(Some(None), |css| {
                 self.css_mask(css, inner, width, height).map(Some)
             });
-            if let (Some(space), Some(mask), Some(pixmap)) =
-                (space, mask, Pixmap::new(width, height))
-            {
+            let pixmap = self.backdrop_layer(context, inner, width, height);
+            if let (Some(space), Some(mask), Some(pixmap)) = (space, mask, pixmap) {
                 self.layers.push(pixmap);
                 Some(Layer {
                     opacity: context.opacity.get(),
+                    blend: context.blend_mode,
                     filters: context.filters.clone(),
                     space,
                     mask,
@@ -384,8 +464,57 @@ impl<'a> Canvas<'a> {
             mask,
             transform: outer,
             layer,
+            backdrop_root: is_backdrop_root(context),
         });
         self.transform = inner;
+    }
+
+    /// True when what `context` reads lies inside this part: an enclosing stacking context
+    /// for a blend, an enclosing backdrop root for a backdrop filter.
+    fn has_backdrop(&self, context: &PushStackingContextItem) -> bool {
+        let mut enclosing = self.scopes.iter().filter_map(|scope| match scope {
+            Scope::Context { backdrop_root, .. } => Some(*backdrop_root),
+            Scope::Clip { .. } => None,
+        });
+        if context.backdrop_filters.is_empty() {
+            enclosing.next().is_some()
+        } else {
+            enclosing.any(|root| root)
+        }
+    }
+
+    /// A fresh layer for `context`. With a backdrop filter, it starts with what has been drawn
+    /// behind the element, filtered and cut to its border box, so the element's content and
+    /// its opacity and blending apply over it (Filter Effects 2, 3).
+    fn backdrop_layer(
+        &self,
+        context: &PushStackingContextItem,
+        inner: Transform,
+        width: u32,
+        height: u32,
+    ) -> Option<Pixmap> {
+        let mut layer = Pixmap::new(width, height)?;
+        if context.backdrop_filters.is_empty() {
+            return Some(layer);
+        }
+        let mut backdrop = self.layers.last()?.clone();
+        filter::apply(&mut backdrop, &context.backdrop_filters, Similarity::of(inner)?)?;
+        let mut region = Mask::new(width, height)?;
+        region.fill_path(
+            &shapes::rounded_rect(&context.border_box)?,
+            SkFillRule::Winding,
+            true,
+            inner,
+        );
+        layer.draw_pixmap(
+            0,
+            0,
+            backdrop.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            Some(&region),
+        );
+        Some(layer)
     }
 
     fn pop(&mut self) {
@@ -395,6 +524,7 @@ impl<'a> Canvas<'a> {
                 mask,
                 transform,
                 layer,
+                ..
             }) => {
                 self.transform = transform;
                 self.mask = mask;
@@ -406,6 +536,7 @@ impl<'a> Canvas<'a> {
                     }
                     let paint = PixmapPaint {
                         opacity: layer.opacity,
+                        blend_mode: blend(layer.blend),
                         ..PixmapPaint::default()
                     };
                     let combined = match (layer.mask, &self.mask) {

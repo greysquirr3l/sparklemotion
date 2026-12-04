@@ -204,6 +204,7 @@ pub(super) fn stacking_context(
     Some(PushStackingContextItem {
         node: id,
         bounds: content_bounds(ctx, node, geom, reach),
+        border_box: geom.border,
         opacity: Opacity::new(if effects.opacity.is_finite() {
             effects.opacity
         } else {

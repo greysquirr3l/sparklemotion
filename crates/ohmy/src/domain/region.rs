@@ -398,6 +398,7 @@ fn translated_context(
 ) -> PushStackingContextItem {
     let mut i = item.clone();
     i.bounds = rect(i.bounds);
+    i.border_box = RoundedRect::new(rect(i.border_box.rect), i.border_box.radii);
     if let Some(mask) = &mut i.mask {
         mask.rect = rect(mask.rect);
     }

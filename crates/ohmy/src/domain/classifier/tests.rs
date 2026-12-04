@@ -792,3 +792,49 @@ fn unverified_by_the_spike_dashed_circular_border_and_display_p3_fill() {
         NATIVE
     );
 }
+
+#[test]
+fn a_blend_mode_rasterises_its_enclosing_stacking_context() {
+    let blended = context(
+        |c| c.blend_mode = BlendMode::Multiply,
+        one(fill_item(square(), Fill::Solid(red()))),
+    );
+    let mut children = one(fill_item(square(), Fill::Solid(red())));
+    children.extend(blended);
+    // A plain z-index context: native on its own, but it is the blend's backdrop.
+    let items = context(|_| {}, children);
+    let list = DisplayList::new(items).expect("balanced");
+    let decisions = classify_list(&list);
+    assert_eq!(decisions.first(), Some(&r(RasterReason::BlendMode)));
+    assert_eq!(
+        decisions.get(2),
+        Some(&r(RasterReason::InsideRasterGroup)),
+        "the blending context is drawn inside its group"
+    );
+}
+
+#[test]
+fn a_backdrop_filter_reads_up_to_the_nearest_backdrop_root() {
+    let frosted = context(
+        |c| c.backdrop_filters = vec![Filter::Blur(Px(4.0))],
+        one(fill_item(square(), Fill::Solid(red()))),
+    );
+    // A transformed context is not a backdrop root, so the faded one around it is the group.
+    let moved = context(|c| c.transform = Transform::Affine(Affine2::translate(1.0, 0.0)), frosted);
+    let items = context(|c| c.opacity = Opacity::new(1.0), context(|c| c.opacity = Opacity::new(0.99), moved));
+    let list = DisplayList::new(items).expect("balanced");
+    let decisions = classify_list(&list);
+    assert_eq!(decisions.first(), Some(&Decision::Native), "the outer context is not needed");
+    assert_eq!(decisions.get(1), Some(&r(RasterReason::GroupOpacity)));
+    assert_eq!(decisions.get(2), Some(&r(RasterReason::InsideRasterGroup)));
+}
+
+#[test]
+fn a_blend_with_no_enclosing_context_keeps_its_own_decision() {
+    let items = context(
+        |c| c.blend_mode = BlendMode::Screen,
+        one(fill_item(square(), Fill::Solid(red()))),
+    );
+    let list = DisplayList::new(items).expect("balanced");
+    assert_eq!(classify_list(&list).first(), Some(&r(RasterReason::BlendMode)));
+}

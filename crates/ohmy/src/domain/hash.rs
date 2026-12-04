@@ -477,6 +477,14 @@ fn mix_context_item(
 ) {
     integer(state, 8);
     mix_rect(state, value.bounds, origin);
+    mix_rounded_rect(state, value.border_box, origin);
+    integer(
+        state,
+        match value.isolation {
+            super::stacking::Isolation::Auto => 0,
+            super::stacking::Isolation::Isolate => 1,
+        },
+    );
     number(state, value.opacity.get());
     mix_transform(state, &value.transform);
     integer(state, value.filters.len() as u64);
