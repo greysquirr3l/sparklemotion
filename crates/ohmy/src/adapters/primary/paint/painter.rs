@@ -6,16 +6,19 @@ use std::sync::Arc;
 use gpui::{ContentMask, Pixels, Point, RenderImage, Window};
 
 use crate::domain::classifier::{self, Decision, RasterReason};
-use crate::domain::clip::ClipShape;
 use crate::domain::display_list::DisplayList;
-use crate::domain::geometry::{Rect, Scale};
+use crate::domain::geometry::Scale;
 use crate::domain::item::DisplayItem;
+use crate::domain::region;
 use crate::domain::resources::ResourceTable;
 
 use super::convert::{self, Place};
 use super::fonts::FontRegistry;
 use super::images::{self, ImageCache};
 use super::item::{self, Scope};
+#[cfg(all(test, target_os = "macos"))]
+use super::rasters::Budget;
+use super::rasters::{self, RasterCache};
 use super::report::{Degraded, DegradedKind, Report};
 use super::{RasterKey, RasterOutput, RasterPort, RasterRequest};
 
@@ -28,8 +31,15 @@ pub struct PaintStats {
     pub font_registrations: u64,
     /// Images decoded (or found undecodable) over the painter's lifetime.
     pub image_decodes: u64,
-    /// GPUI images made from raster output over the painter's lifetime.
+    /// GPUI images made from raster output over the painter's lifetime: one per rasterisation.
     pub raster_images: u64,
+    /// Raster requests answered from the cache over the painter's lifetime, with no
+    /// rasterisation and no new GPUI image.
+    pub raster_hits: u64,
+    /// Rasters held now.
+    pub cached_rasters: usize,
+    /// Pixel bytes of the rasters held now.
+    pub cached_raster_bytes: usize,
     /// Decoded images held now.
     pub cached_images: usize,
     /// `Window::drop_image` calls that failed. The tile stays in GPUI's atlas until the window
@@ -53,8 +63,7 @@ pub struct Painter {
     images: ImageCache,
     report: Report,
     raster: Option<Box<dyn RasterPort>>,
-    // Raster output of the previous frame, released at the start of the next one.
-    rasters: Vec<Arc<RenderImage>>,
+    rasters: RasterCache,
     raster_images: u64,
     release_failures: u64,
     frames: u64,
@@ -85,6 +94,22 @@ impl Painter {
         }
     }
 
+    /// A painter whose raster cache keeps at most `budget`, for tests that make it evict.
+    #[cfg(all(test, target_os = "macos"))]
+    pub(super) fn with_raster_budget(port: Box<dyn RasterPort>, budget: Budget) -> Self {
+        Self {
+            raster: Some(port),
+            rasters: RasterCache::new(budget),
+            ..Self::default()
+        }
+    }
+
+    /// The rasters held now, for tests that look them up in GPUI's atlas.
+    #[cfg(all(test, target_os = "macos"))]
+    pub(super) fn raster_images(&self) -> Vec<Arc<RenderImage>> {
+        self.rasters.images()
+    }
+
     /// Paints `list` with its document origin at `origin` in the window. Call it from an
     /// element's paint phase.
     pub fn paint(
@@ -95,8 +120,7 @@ impl Painter {
         resources: &ResourceTable,
     ) {
         self.frames = self.frames.saturating_add(1);
-        // TODO(T10): cache raster output instead of rebuilding it every frame.
-        for image in std::mem::take(&mut self.rasters) {
+        for image in self.rasters.begin_frame() {
             self.release(window, image);
         }
         let items = list.items();
@@ -109,6 +133,7 @@ impl Painter {
             scale: Scale::new(window.scale_factor()).unwrap_or(Scale::IDENTITY),
         };
         self.walk(window, &walk, 0, items.len(), 1.0);
+        self.rasters.end_frame();
         for image in self.images.retire_unused() {
             self.release(window, image);
         }
@@ -127,6 +152,9 @@ impl Painter {
             font_registrations: self.fonts.registrations(),
             image_decodes: self.images.decodes(),
             raster_images: self.raster_images,
+            raster_hits: self.rasters.hits(),
+            cached_rasters: self.rasters.len(),
+            cached_raster_bytes: self.rasters.bytes(),
             cached_images: self.images.len(),
             release_failures: self.release_failures,
         }
@@ -161,12 +189,7 @@ impl Painter {
             }
             match item {
                 DisplayItem::PushClip(clip) => {
-                    let area = match &clip.shape {
-                        ClipShape::Rect(rect) => Some(*rect),
-                        ClipShape::Rounded(rounded) => Some(rounded.rect),
-                        ClipShape::Path(path) => item::path_bounds(&path.commands),
-                    };
-                    let mask = area.map(|rect| ContentMask {
+                    let mask = region::clip_bounds(&clip.shape).map(|rect| ContentMask {
                         bounds: walk.place.bounds(rect),
                     });
                     window.with_content_mask(mask, |window| {
@@ -234,40 +257,42 @@ impl Painter {
         let Some(part) = walk.items.get(start..=close) else {
             return false;
         };
-        let Ok(items) = DisplayList::new(part.to_vec()) else {
+        let Some(bounds) = region::part_area(part) else {
             return false;
         };
-        let Some(bounds) = covered(part) else {
-            return false;
+        let key = RasterKey::new(part, walk.resources, bounds.origin, walk.scale, reason);
+        let placed = if let Some(hit) = self.rasters.get(key, bounds.origin) {
+            hit
+        } else {
+            let Ok(items) = DisplayList::new(part.to_vec()) else {
+                return false;
+            };
+            let request = RasterRequest {
+                items: &items,
+                resources: walk.resources,
+                reason,
+                bounds,
+                scale: walk.scale,
+                key,
+            };
+            let Some(RasterOutput { image, rect }) = rasterizer.rasterize(&request) else {
+                return false;
+            };
+            let Some(decoded) = images::decode(&image) else {
+                return false;
+            };
+            self.raster_images = self.raster_images.saturating_add(1);
+            let pins = rasters::pins(part, walk.resources);
+            self.rasters
+                .insert(key, decoded.image, rect, bounds.origin, pins)
         };
-        let key = RasterKey::new(part, bounds.origin, walk.scale, reason);
-        let request = RasterRequest {
-            items: &items,
-            resources: walk.resources,
-            reason,
-            bounds,
-            scale: walk.scale,
-            key,
-        };
-        let Some(RasterOutput { image, rect }) = rasterizer.rasterize(&request) else {
-            return false;
-        };
-        let Some(decoded) = images::decode(&image) else {
-            return false;
-        };
-        let bounds = walk.place.bounds(rect);
+        // GPUI snaps image bounds to device pixels itself, so a raster sized in whole device
+        // pixels lands 1:1 even when the content sits at a fractional CSS position.
+        let bounds = walk.place.bounds(placed.rect);
         let corners = convert::corners(crate::domain::geometry::CornerRadii::ZERO);
-        let drawn = window.paint_image(
-            bounds,
-            bounds,
-            corners,
-            Arc::clone(&decoded.image),
-            0,
-            false,
-        );
-        self.raster_images = self.raster_images.saturating_add(1);
-        self.rasters.push(decoded.image);
-        drawn.is_ok()
+        window
+            .paint_image(bounds, bounds, corners, placed.image, 0, false)
+            .is_ok()
     }
 }
 
@@ -321,71 +346,13 @@ fn scope_ends(items: &[DisplayItem]) -> Vec<Option<usize>> {
     ends
 }
 
-/// The area a part of a list covers, before effects grow it. A clip bounds what is inside it.
-fn covered(part: &[DisplayItem]) -> Option<Rect> {
-    if let Some(DisplayItem::PushClip(clip)) = part.first() {
-        return match &clip.shape {
-            ClipShape::Rect(rect) => Some(*rect),
-            ClipShape::Rounded(rounded) => Some(rounded.rect),
-            ClipShape::Path(path) => item::path_bounds(&path.commands),
-        };
-    }
-    part.iter().filter_map(area).reduce(union)
-}
-
-fn area(item: &DisplayItem) -> Option<Rect> {
-    match item {
-        DisplayItem::Fill(fill) => Some(fill.shape.rect),
-        DisplayItem::Border(border) => Some(border.shape.rect),
-        DisplayItem::BoxShadow(shadow) => {
-            let reach = shadow.layers.iter().fold(0.0_f32, |reach, layer| {
-                let offset = layer.offset_x.get().abs().max(layer.offset_y.get().abs());
-                reach.max(layer.blur.get().max(0.0) + layer.spread.get().max(0.0) + offset)
-            });
-            let r = shadow.shape.rect;
-            Some(Rect::from_xywh(
-                r.origin.x.get() - reach,
-                r.origin.y.get() - reach,
-                reach.mul_add(2.0, r.size.width.get()),
-                reach.mul_add(2.0, r.size.height.get()),
-            ))
-        }
-        DisplayItem::GlyphRun(run) => {
-            let size = run.size.get();
-            let xs = run.glyphs.iter().map(|g| g.x.get());
-            let left = xs.clone().fold(f32::INFINITY, f32::min).min(0.0);
-            let right = xs.fold(f32::NEG_INFINITY, f32::max).max(0.0) + size;
-            Some(Rect::from_xywh(
-                run.origin.x.get() + left,
-                run.origin.y.get() - size,
-                right - left,
-                size * 1.5,
-            ))
-        }
-        DisplayItem::Image(image) => Some(image.rect),
-        DisplayItem::Path(path) => item::path_bounds(&path.path.commands),
-        DisplayItem::PushClip(_)
-        | DisplayItem::PopClip(_)
-        | DisplayItem::PushStackingContext(_)
-        | DisplayItem::PopStackingContext(_) => None,
-    }
-}
-
-fn union(a: Rect, b: Rect) -> Rect {
-    let left = a.origin.x.get().min(b.origin.x.get());
-    let top = a.origin.y.get().min(b.origin.y.get());
-    let right = a.right().get().max(b.right().get());
-    let bottom = a.bottom().get().max(b.bottom().get());
-    Rect::from_xywh(left, top, right - left, bottom - top)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::clip::{PopClipItem, PushClipItem};
+    use crate::domain::clip::{ClipShape, PopClipItem, PushClipItem};
     use crate::domain::color::Rgba;
     use crate::domain::fill::{Fill, FillItem};
-    use crate::domain::geometry::RoundedRect;
+    use crate::domain::geometry::{Rect, RoundedRect};
     use crate::domain::ids::NodeId;
 
     fn fill(x: f32) -> DisplayItem {
@@ -408,11 +375,5 @@ mod tests {
         let pop = |n| DisplayItem::PopClip(PopClipItem { node: NodeId(n) });
         let items = [clip(1), clip(2), fill(0.0), pop(2), pop(1)];
         assert_eq!(scope_ends(&items), vec![Some(4), Some(3), None, None, None]);
-    }
-
-    #[test]
-    fn a_part_covers_the_union_of_its_primitives() {
-        let covered = covered(&[fill(0.0), fill(30.0)]);
-        assert_eq!(covered, Some(Rect::from_xywh(0.0, 0.0, 40.0, 10.0)));
     }
 }

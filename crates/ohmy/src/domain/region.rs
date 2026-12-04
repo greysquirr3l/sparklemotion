@@ -120,6 +120,193 @@ pub fn filter_outset(filters: &[Filter]) -> Outset {
         })
 }
 
+/// The area one primitive paints, in its own coordinate space, before any group effect.
+/// `None` for clip and stacking-context markers and for an empty path.
+///
+/// A box shadow reaches past its box by its blur, spread and offset; a glyph run is estimated
+/// from its font size, since the domain does not know the glyphs' outlines.
+///
+/// ```
+/// use ohmy::domain::color::Rgba;
+/// use ohmy::domain::fill::{Fill, FillItem};
+/// use ohmy::domain::geometry::{Rect, RoundedRect};
+/// use ohmy::domain::ids::NodeId;
+/// use ohmy::domain::item::DisplayItem;
+/// use ohmy::domain::region::item_area;
+///
+/// let fill = DisplayItem::Fill(FillItem {
+///     node: NodeId(1),
+///     shape: RoundedRect::square(Rect::from_xywh(1.0, 2.0, 3.0, 4.0)),
+///     fill: Fill::Solid(Rgba::BLACK),
+/// });
+/// assert_eq!(item_area(&fill), Some(Rect::from_xywh(1.0, 2.0, 3.0, 4.0)));
+/// ```
+#[must_use]
+pub fn item_area(item: &DisplayItem) -> Option<Rect> {
+    match item {
+        DisplayItem::Fill(fill) => Some(fill.shape.rect),
+        DisplayItem::Border(border) => Some(border.shape.rect),
+        DisplayItem::BoxShadow(shadow) => {
+            let reach = shadow.layers.iter().fold(0.0_f32, |reach, layer| {
+                let offset = layer.offset_x.get().abs().max(layer.offset_y.get().abs());
+                reach.max(layer.blur.get().max(0.0) + layer.spread.get().max(0.0) + offset)
+            });
+            Some(Outset::uniform(reach).grow(shadow.shape.rect))
+        }
+        DisplayItem::GlyphRun(run) => {
+            let size = run.size.get();
+            let xs = run.glyphs.iter().map(|g| g.x.get());
+            let left = xs.clone().fold(f32::INFINITY, f32::min).min(0.0);
+            let right = xs.fold(f32::NEG_INFINITY, f32::max).max(0.0) + size;
+            Some(Rect::from_xywh(
+                run.origin.x.get() + left,
+                run.origin.y.get() - size,
+                right - left,
+                size * 1.5,
+            ))
+        }
+        DisplayItem::Image(image) => Some(image.rect),
+        DisplayItem::Path(path) => path.path.bounds(),
+        DisplayItem::PushClip(_)
+        | DisplayItem::PopClip(_)
+        | DisplayItem::PushStackingContext(_)
+        | DisplayItem::PopStackingContext(_) => None,
+    }
+}
+
+/// The bounds of a clip shape.
+#[must_use]
+pub fn clip_bounds(shape: &ClipShape) -> Option<Rect> {
+    match shape {
+        ClipShape::Rect(rect) => Some(*rect),
+        ClipShape::Rounded(rounded) => Some(rounded.rect),
+        ClipShape::Path(path) => path.bounds(),
+    }
+}
+
+/// The area a part of a list covers before effects and transforms grow or move it: the clip's
+/// bounds when the part is a clip, otherwise the union of its primitives' areas.
+///
+/// This is the area a raster request is measured from, so it must not depend on anything a
+/// cache hit could skip.
+#[must_use]
+pub fn part_area(part: &[DisplayItem]) -> Option<Rect> {
+    if let Some(DisplayItem::PushClip(clip)) = part.first() {
+        return clip_bounds(&clip.shape);
+    }
+    part.iter().filter_map(item_area).reduce(union)
+}
+
+/// The area a part of a list paints once clips, filters and 2D transforms are applied, in the
+/// coordinate space of the part's first item: what a rasteriser must allocate so nothing is cut.
+///
+/// A clip bounds what is inside it. A stacking context grows its content by its filters' reach,
+/// then maps it through its transform. A 3D transform with perspective is not followed: its
+/// content keeps its untransformed area.
+///
+/// ```
+/// use ohmy::domain::color::Rgba;
+/// use ohmy::domain::fill::{Fill, FillItem};
+/// use ohmy::domain::geometry::{Px, Rect, RoundedRect};
+/// use ohmy::domain::ids::NodeId;
+/// use ohmy::domain::item::DisplayItem;
+/// use ohmy::domain::region::drawn_area;
+/// use ohmy::domain::stacking::{Filter, PopStackingContextItem, PushStackingContextItem};
+///
+/// let square = Rect::from_xywh(0.0, 0.0, 100.0, 100.0);
+/// let mut context = PushStackingContextItem::plain(NodeId(1), square);
+/// context.filters = vec![Filter::Blur(Px(8.0))];
+/// let part = [
+///     DisplayItem::PushStackingContext(context),
+///     DisplayItem::Fill(FillItem {
+///         node: NodeId(1),
+///         shape: RoundedRect::square(square),
+///         fill: Fill::Solid(Rgba::BLACK),
+///     }),
+///     DisplayItem::PopStackingContext(PopStackingContextItem { node: NodeId(1) }),
+/// ];
+/// assert_eq!(drawn_area(&part), Some(Rect::from_xywh(-24.0, -24.0, 148.0, 148.0)));
+/// ```
+#[must_use]
+pub fn drawn_area(part: &[DisplayItem]) -> Option<Rect> {
+    enum Scope {
+        Clip(Option<Rect>),
+        Context(Outset, Option<Affine2>),
+    }
+    let mut stack: Vec<(Scope, Option<Rect>)> = Vec::new();
+    let mut root: Option<Rect> = None;
+    let add = |acc: &mut Option<Rect>, area: Option<Rect>| {
+        if let Some(area) = area {
+            *acc = Some(acc.map_or(area, |a| union(a, area)));
+        }
+    };
+    for item in part {
+        match item {
+            DisplayItem::PushClip(clip) => {
+                stack.push((Scope::Clip(clip_bounds(&clip.shape)), None));
+            }
+            DisplayItem::PushStackingContext(context) => {
+                let outset = filter_outset(&context.filters);
+                let transform = match context.transform {
+                    Transform::Identity => None,
+                    Transform::Affine(t) => Some(t),
+                    Transform::Matrix(m) => m.as_affine(),
+                };
+                stack.push((Scope::Context(outset, transform), None));
+            }
+            DisplayItem::PopClip(_) | DisplayItem::PopStackingContext(_) => {
+                let Some((scope, inside)) = stack.pop() else {
+                    continue;
+                };
+                let area = match scope {
+                    Scope::Clip(bounds) => {
+                        inside.and_then(|a| bounds.map_or(Some(a), |b| a.intersect(b)))
+                    }
+                    Scope::Context(outset, transform) => inside.map(|a| {
+                        let grown = outset.grow(a);
+                        transform.map_or(grown, |t| mapped(t, grown))
+                    }),
+                };
+                let target = stack.last_mut().map_or(&mut root, |(_, acc)| acc);
+                add(target, area);
+            }
+            DisplayItem::Fill(_)
+            | DisplayItem::Border(_)
+            | DisplayItem::BoxShadow(_)
+            | DisplayItem::GlyphRun(_)
+            | DisplayItem::Image(_)
+            | DisplayItem::Path(_) => {
+                let target = stack.last_mut().map_or(&mut root, |(_, acc)| acc);
+                add(target, item_area(item));
+            }
+        }
+    }
+    root
+}
+
+/// The box around `rect` mapped through `t`.
+fn mapped(t: Affine2, rect: Rect) -> Rect {
+    let (x0, y0) = (rect.origin.x.get(), rect.origin.y.get());
+    let (x1, y1) = (rect.right().get(), rect.bottom().get());
+    let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        .map(|(x, y)| t.apply(Point::new(Px(x), Px(y))));
+    let xs = corners.map(|p| p.x.get());
+    let ys = corners.map(|p| p.y.get());
+    let min = |v: [f32; 4]| v.into_iter().fold(f32::INFINITY, f32::min);
+    let max = |v: [f32; 4]| v.into_iter().fold(f32::NEG_INFINITY, f32::max);
+    Rect::from_xywh(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
+}
+
+/// The smallest rectangle holding both.
+#[must_use]
+pub fn union(a: Rect, b: Rect) -> Rect {
+    let left = a.origin.x.get().min(b.origin.x.get());
+    let top = a.origin.y.get().min(b.origin.y.get());
+    let right = a.right().get().max(b.right().get());
+    let bottom = a.bottom().get().max(b.bottom().get());
+    Rect::from_xywh(left, top, right - left, bottom - top)
+}
+
 const fn finite(v: f32) -> f32 {
     if v.is_finite() { v } else { 0.0 }
 }
@@ -265,6 +452,81 @@ mod tests {
             filter_outset(&[Filter::Blur(Px(f32::NAN))]),
             Outset::default()
         );
+    }
+
+    fn square(x: f32, y: f32, side: f32) -> DisplayItem {
+        DisplayItem::Fill(FillItem {
+            node: NodeId(1),
+            shape: RoundedRect::square(Rect::from_xywh(x, y, side, side)),
+            fill: Fill::Solid(Rgba::BLACK),
+        })
+    }
+
+    #[test]
+    fn a_part_covers_the_union_of_its_primitives_or_its_clip() {
+        use crate::domain::clip::{PopClipItem, PushClipItem};
+
+        assert_eq!(
+            part_area(&[square(0.0, 0.0, 10.0), square(30.0, 0.0, 10.0)]),
+            Some(Rect::from_xywh(0.0, 0.0, 40.0, 10.0))
+        );
+        let clip = DisplayItem::PushClip(PushClipItem {
+            node: NodeId(1),
+            shape: ClipShape::Rect(Rect::from_xywh(0.0, 0.0, 5.0, 5.0)),
+            scroll: None,
+        });
+        let pop = DisplayItem::PopClip(PopClipItem { node: NodeId(1) });
+        let part = [clip, square(0.0, 0.0, 10.0), pop];
+        assert_eq!(part_area(&part), Some(Rect::from_xywh(0.0, 0.0, 5.0, 5.0)));
+        assert_eq!(drawn_area(&part), Some(Rect::from_xywh(0.0, 0.0, 5.0, 5.0)));
+    }
+
+    #[test]
+    fn the_drawn_area_follows_a_transform_and_its_filters() {
+        let pop = DisplayItem::PopStackingContext(super::super::stacking::PopStackingContextItem {
+            node: NodeId(2),
+        });
+        // A 1.2x scale about the centre of a 24 px square grows it by 2.4 px on each side.
+        let mut context =
+            PushStackingContextItem::plain(NodeId(2), Rect::from_xywh(0.0, 0.0, 24.0, 24.0));
+        context.transform = Transform::Affine(Affine2 {
+            a: 1.2,
+            d: 1.2,
+            e: -2.4,
+            f: -2.4,
+            ..Affine2::IDENTITY
+        });
+        let part = [
+            DisplayItem::PushStackingContext(context.clone()),
+            square(0.0, 0.0, 24.0),
+            pop.clone(),
+        ];
+        let area = drawn_area(&part).map(|r| {
+            [r.origin.x.get(), r.origin.y.get(), r.size.width.get(), r.size.height.get()]
+        });
+        let Some([x, y, w, h]) = area else {
+            panic!("an area");
+        };
+        assert!((x + 2.4).abs() < 1e-4 && (y + 2.4).abs() < 1e-4);
+        assert!((w - 28.8).abs() < 1e-4 && (h - 28.8).abs() < 1e-4);
+
+        // The blur grows the content first, then the scale maps the grown box.
+        context.filters = vec![Filter::Blur(Px(1.0))];
+        let part = [
+            DisplayItem::PushStackingContext(context),
+            square(0.0, 0.0, 24.0),
+            pop,
+        ];
+        let Some(blurred) = drawn_area(&part) else {
+            panic!("an area");
+        };
+        assert!((blurred.size.width.get() - 36.0).abs() < 1e-3, "(24 + 2 * 3) * 1.2");
+    }
+
+    #[test]
+    fn an_empty_part_draws_nothing() {
+        assert_eq!(drawn_area(&[]), None);
+        assert_eq!(part_area(&[]), None);
     }
 
     #[test]

@@ -532,14 +532,19 @@ fn paint_raster_port_paints_what_gpui_cannot() {
         near(shot.at(50.0, 10.0), [0, 255, 0], 6),
         "the filtered group did too"
     );
-    let per_frame = [(RasterReason::RadialGradient, 1), (RasterReason::Filter, 3)];
     let asked = requests.borrow();
-    assert!(!asked.is_empty());
-    for frame in asked.chunks(2) {
-        assert_eq!(frame, per_frame, "the group went whole, push to pop");
-    }
+    assert_eq!(
+        *asked,
+        [(RasterReason::RadialGradient, 1), (RasterReason::Filter, 3)],
+        "the group went whole, push to pop, and each part was rasterised once"
+    );
     assert_eq!(shot.report, Vec::new());
-    assert_eq!(shot.stats.raster_images, 2 * shot.stats.frames);
+    assert_eq!(shot.stats.raster_images, 2);
+    assert_eq!(
+        shot.stats.raster_hits,
+        2 * shot.stats.frames.saturating_sub(1),
+        "later frames reuse the rasters"
+    );
 }
 
 #[test]

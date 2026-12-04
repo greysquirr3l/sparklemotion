@@ -8,5 +8,7 @@
 mod harness;
 #[cfg(target_os = "macos")]
 mod pixels;
+#[cfg(target_os = "macos")]
+mod raster_cache;
 #[cfg(all(target_os = "macos", feature = "document"))]
 mod text;

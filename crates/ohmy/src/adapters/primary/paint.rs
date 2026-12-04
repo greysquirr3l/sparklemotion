@@ -8,7 +8,7 @@
 //! approximation and reports the loss once per kind through [`Painter::take_report`].
 //!
 //! A [`Painter`] lives as long as the view that shows the list, because it holds the caches that
-//! make a frame of unchanged content register no font and decode no image.
+//! make a frame of unchanged content register no font, decode no image and rasterise nothing.
 
 mod convert;
 mod element;
@@ -16,6 +16,7 @@ mod fonts;
 mod images;
 mod item;
 mod painter;
+mod rasters;
 mod report;
 
 pub use element::DisplayListElement;
@@ -26,7 +27,7 @@ use crate::domain::classifier::RasterReason;
 use crate::domain::display_list::DisplayList;
 use crate::domain::geometry::{Point, Rect, Scale};
 use crate::domain::item::DisplayItem;
-use crate::domain::resources::{ImageData, ResourceTable};
+use crate::domain::resources::{ImageData, Resource, ResourceTable};
 
 /// What the paint backend needs from a rasteriser: pixels for a part of a display list that GPUI
 /// cannot draw.
@@ -56,20 +57,64 @@ pub trait RasterPort {
 
 /// A key that identifies what a raster request draws.
 ///
-/// The paint side computes it from the content of the subtree, so a rasteriser can reuse the
-/// pixels it made for the same content instead of drawing them again. The content is hashed
-/// relative to the area the request covers, so a subtree that moves without changing shape
-/// keeps its key and the pixels can be moved rather than drawn again.
+/// The painter computes it from the content of the subtree and keeps the pixels made for it,
+/// so the same content is not drawn again. The content is hashed relative to the area the
+/// request covers, so a subtree that moves without changing shape keeps its key and the pixels
+/// are moved rather than drawn again.
+///
+/// Resource ids are assigned per table, so the key covers the fonts and images the items refer
+/// to by the identity of their bytes, not by id. Whoever keeps pixels under a key must also
+/// keep those bytes alive, or the address could be reused for other bytes.
+///
+/// ```
+/// use ohmy::adapters::primary::paint::RasterKey;
+/// use ohmy::domain::classifier::RasterReason;
+/// use ohmy::domain::fill::{Fill, FillItem};
+/// use ohmy::domain::geometry::{Point, Px, Rect, RoundedRect, Scale};
+/// use ohmy::domain::ids::NodeId;
+/// use ohmy::domain::item::DisplayItem;
+/// use ohmy::domain::resources::ResourceTable;
+///
+/// let at = |x: f32| {
+///     DisplayItem::Fill(FillItem {
+///         node: NodeId(1),
+///         shape: RoundedRect::square(Rect::from_xywh(x, 0.0, 10.0, 10.0)),
+///         fill: Fill::Solid(ohmy::domain::color::Rgba::BLACK),
+///     })
+/// };
+/// let table = ResourceTable::new();
+/// let key = |x: f32| {
+///     let origin = Point::new(Px(x), Px(0.0));
+///     RasterKey::new(&[at(x)], &table, origin, Scale::IDENTITY, RasterReason::Filter)
+/// };
+/// assert_eq!(key(0.0), key(40.0), "moving the content keeps its key");
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RasterKey(u64);
 
 impl RasterKey {
-    /// The key for the content of `items` at `scale`.
+    /// The key for the content of `items`, measured from `origin`, at `scale`.
     #[must_use]
-    pub fn new(items: &[DisplayItem], origin: Point, scale: Scale, reason: RasterReason) -> Self {
+    pub fn new(
+        items: &[DisplayItem],
+        resources: &ResourceTable,
+        origin: Point,
+        scale: Scale,
+        reason: RasterReason,
+    ) -> Self {
         let mut hash = crate::domain::hash::content_hash(items, origin);
-        hash ^= u64::from(reason.tag()) << 56;
-        hash ^= f64::from(scale.get()).to_bits();
+        for id in items.iter().filter_map(DisplayItem::resource) {
+            let identity = match resources.get(id) {
+                Some(Resource::Font(font)) => {
+                    mix(address(font.bytes()), u64::from(font.face_index))
+                }
+                Some(Resource::Image(image)) => address(images::bytes_of(image)),
+                None => u64::MAX,
+            };
+            hash = mix(hash, identity);
+        }
+        hash = mix(hash, u64::from(reason.tag()));
+        hash = mix(hash, f64::from(scale.get()).to_bits());
         Self(hash)
     }
 
@@ -78,6 +123,18 @@ impl RasterKey {
     pub const fn get(self) -> u64 {
         self.0
     }
+}
+
+/// The address of a resource's bytes, which names them while someone holds the `Arc`.
+fn address(bytes: &std::sync::Arc<[u8]>) -> u64 {
+    u64::try_from(std::sync::Arc::as_ptr(bytes).cast::<u8>().addr()).unwrap_or(u64::MAX)
+}
+
+/// One FNV-1a style step over a whole word, so each part moves every bit of the key.
+const fn mix(state: u64, value: u64) -> u64 {
+    (state ^ value)
+        .wrapping_mul(0x0000_0100_0000_01b3)
+        .rotate_left(31)
 }
 
 /// One part of a display list handed to the rasteriser.
