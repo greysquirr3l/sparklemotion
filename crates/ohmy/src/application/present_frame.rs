@@ -13,6 +13,7 @@ use crate::domain::geometry::Point;
 use crate::domain::ids::NodeId;
 use crate::domain::resources::ResourceTable;
 use crate::domain::scroll::{Scrolled, scroll_target};
+use crate::domain::spatial::SpatialId;
 use crate::domain::viewport::MediaFeatures;
 
 /// The engine side of presenting frames.
@@ -186,6 +187,19 @@ impl Presenter {
     pub fn scroll(&mut self, point: Point, by: Point) -> Option<(Scrolled, NodeId)> {
         let current = self.current.as_ref()?;
         let moved = scroll_target(current.placed.spatial(), point, by)?;
+        self.apply_scroll(moved)
+    }
+
+    /// Scrolls one frame by `by` in the last frame, as [`scroll`](Self::scroll) does for the
+    /// frame under a point: keyboard scrolling and scrolling an element into view.
+    pub fn scroll_frame(&mut self, frame: SpatialId, by: Point) -> Option<(Scrolled, NodeId)> {
+        let current = self.current.as_ref()?;
+        let moved = crate::domain::scroll::scroll_frame(current.placed.spatial(), frame, by)?;
+        self.apply_scroll(moved)
+    }
+
+    fn apply_scroll(&mut self, moved: Scrolled) -> Option<(Scrolled, NodeId)> {
+        let current = self.current.as_ref()?;
         let mut placed = current.placed.clone();
         let to = placed.set_scroll_offset(moved.frame, moved.to)?;
         let node = usize::try_from(moved.frame.0)

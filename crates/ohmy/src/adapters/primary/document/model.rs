@@ -17,11 +17,15 @@ use super::events::{DomEventKind, Handler, Handlers};
 
 mod drag;
 mod focus;
+mod observe;
 mod pointer;
 mod select;
+mod view;
 
 pub(super) use drag::Drag;
 pub(super) use focus::Focus;
+pub(super) use observe::Observers;
+pub use observe::{IntersectionEntry, IntersectionOptions, ObserverId};
 pub(super) use pointer::Pointer;
 
 /// The engine document behind an [`HtmlDocument`](super::HtmlDocument), in its own entity so a
@@ -37,6 +41,7 @@ pub struct DocumentModel {
     pointer: Pointer,
     focus: Focus,
     drag: Drag,
+    observers: Observers,
     handlers: Handlers,
     /// Where the document was painted last, in window pixels.
     origin: gpui::Point<gpui::Pixels>,
@@ -85,6 +90,7 @@ impl DocumentModel {
             pointer: Pointer::default(),
             focus: Focus::default(),
             drag: Drag::default(),
+            observers: Observers::default(),
             origin: gpui::Point::default(),
             shift: false,
             handlers: Handlers::default(),
@@ -151,6 +157,7 @@ impl DocumentModel {
             Ok(frame) => {
                 if built {
                     self.report_loads(cx);
+                    self.observe();
                     cx.emit(DocumentEvent::Presented {
                         revision: frame.revision,
                     });
@@ -180,6 +187,17 @@ impl DocumentModel {
         let Some((moved, node)) = self.presenter.scroll(point, by) else {
             return false;
         };
+        self.scrolled(moved, node, cx);
+        true
+    }
+
+    /// Tells the engine a frame moved, and schedules a repaint and the observers.
+    pub(super) fn scrolled(
+        &mut self,
+        moved: crate::domain::scroll::Scrolled,
+        node: crate::domain::ids::NodeId,
+        cx: &mut Context<'_, Self>,
+    ) {
         let synced = if self.engine.root() == Some(node) {
             self.engine.scroll_viewport_to(moved.to).map(drop)
         } else {
@@ -188,8 +206,8 @@ impl DocumentModel {
         if let Err(error) = synced {
             cx.emit(DocumentEvent::Failed(error.to_string()));
         }
+        self.observe();
         cx.notify();
-        true
     }
 
     /// The height of the document laid out for `media`, in CSS pixels.

@@ -414,12 +414,49 @@ dhat: no resolve, no build, and presenting allocates no more than an empty entit
 capability table, raw CSS), `set_html` (the stylesheets added so far are kept), `add_stylesheet`,
 `set_variable` (a custom property on the root), and `handle()`, a `DocumentHandle` that reads and
 edits the `EngineDocument` away from the view; an edit marks the next frame stale. The view
-emits `DocumentEvent`s: `Presented`, `ResourceFailed`, `Failed`. Pointer and keyboard events come
-with T12.
+emits `DocumentEvent`s: `Presented`, `ResourceFailed`, `Failed`. Input is described under
+"Document input".
 
 **Flex trap.** A document in a flex column needs `min_h_0().flex_1()` on its parent, or a tall
 document grows the column instead of being clipped to it; `examples/document_basic.rs` shows the
 layout.
+
+## Document input
+
+`adapters/primary/document` turns GPUI input into document state and typed DOM events (T12).
+
+**Scrolling without a rebuild.** A wheel or trackpad delta goes to the innermost scroll frame
+under the pointer and chains outwards at its ends (`domain::scroll::scroll_target`, which reads
+only the spatial table). `Presenter::scroll` moves that frame's offset in the last frame and
+resolves the flat list again: no resolve and no display list build, which the 2,000-node test
+counts. The engine's offsets follow (`EngineDocument::scroll_to`, `scroll_viewport_to`), so hit
+testing and the next build agree. Sticky offsets are computed when the tree is resolved
+(`domain::spatial::sticky_shift`, property-tested). Scroll state (offset and range) is exposed
+per element for scroll timelines, and overlay scrollbar thumbs (`domain::scrollbar`) are painted
+over each overflowing scroll container.
+
+**Pointer.** The element inserts a hitbox in prepaint and registers mouse listeners in paint.
+The engine's `node_at_point` finds the element; `:hover` and `:active` are set on it and its
+ancestors (`application::set_environment::move_pointer_state`), and the CSS `cursor` maps to
+GPUI's cursor. Handlers registered by selector (`on_click`, `on_submit`, `on_input`,
+`on_change`, `on_drag_start`, `on_drag_over`, `on_drop`) bubble from the target. A state change
+restyles only the element, plus the ancestors Stylo flagged as `:has()` anchors.
+
+**Keyboard and focus.** The view tracks a GPUI `FocusHandle` that is a tab stop, so focus moves
+between native views and documents. Inside, the tab order is HTML's (`domain::focus`). Keyboard
+focus sets `:focus` and `:focus-visible`, a click only `:focus`, and the shim's mirror gives
+`:focus-within` to every ancestor. Keys are GPUI actions in the `HtmlDocument` key context
+(`keys::bind_keys`): Tab, Shift-Tab, Enter and Space, arrows, Page Up and Down, Home, End, and
+copy. Keyboard focus scrolls the element into view below the document's `scroll-padding-top`.
+
+**Selection, drag and drop.** Blitz keeps the text selection; the builder paints its boxes behind
+the text. Drag and drop uses the wrapper's GPUI `on_drag` and `on_drop`: a press in a
+`draggable=true` element arms a drag with a `Render` preview, other drags are cancelled so text
+selection works, and `ExternalPaths` from the system arrive as drop events with paths.
+
+**Intersection observers.** `domain::intersection` gives the ratio and threshold band; observers
+are evaluated after a build and after a scroll, never on an idle frame, and their callbacks run
+after the frame.
 
 ## Font context
 

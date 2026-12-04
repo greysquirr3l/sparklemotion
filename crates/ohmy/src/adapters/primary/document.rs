@@ -50,7 +50,10 @@ pub mod keys;
 mod media;
 mod model;
 #[cfg(test)]
+mod observe_tests;
+#[cfg(test)]
 mod portable_tests;
+mod scrollbars;
 #[cfg(test)]
 mod tests;
 
@@ -65,15 +68,17 @@ use gpui::{
 };
 
 use crate::adapters::primary::paint::{PaintStats, Painter};
+use crate::adapters::secondary::css_shim::{Capabilities, Capability};
 use crate::adapters::secondary::engine::{EngineDocument, EngineError, EngineOptions, LoadError};
 use crate::application::present_frame::{Frame, PresentStats};
 use crate::domain::ids::NodeId;
+use crate::domain::scroll::ScrollState;
 use crate::domain::viewport::MediaFeatures;
 
 pub use drag::{DragPreview, DraggedElement};
 pub use element::DocumentElement;
 pub use events::{DomEvent, DomEventKind};
-pub use model::DocumentModel;
+pub use model::{DocumentModel, IntersectionEntry, IntersectionOptions, ObserverId};
 
 /// How the document is sized in its parent's layout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -141,6 +146,12 @@ impl DocumentHandle {
         self.model.read(cx).current()
     }
 
+    /// The scroll offset and range of `node`'s scroll container (the root element for the
+    /// document), as painted last: what scroll timelines read. `None` when it does not scroll.
+    pub fn scroll_state(&self, cx: &App, node: NodeId) -> Option<ScrollState> {
+        self.model.read(cx).scroll_state(node)
+    }
+
     /// The first element that matches `selector`.
     ///
     /// # Errors
@@ -199,13 +210,26 @@ fn painter() -> Painter {
 
 impl HtmlDocument {
     /// A document from `html` with `css` added as an author stylesheet (pass `""` for none),
-    /// with default options. Put it in an entity with `cx.new(|_| document)`.
+    /// with default options and the view's capabilities ([`capabilities`](Self::capabilities)).
+    /// Put it in an entity with `cx.new(|_| document)`.
     ///
     /// # Errors
     ///
     /// Returns the [`EngineError`] of a document or stylesheet the engine refuses.
     pub fn new(html: &str, css: &str, cx: &mut App) -> Result<Self, EngineError> {
-        Self::with_options(html, css, EngineOptions::default(), cx)
+        let options = EngineOptions::default().with_capabilities(Self::capabilities());
+        Self::with_options(html, css, options, cx)
+    }
+
+    /// What a document shown in this view supports beyond the engine alone, for the CSS shim
+    /// to answer `@supports` with: the engine's defaults, plus `position: sticky` (the view
+    /// positions sticky boxes as their scroller moves) and `scroll-padding` (focus scrolling keeps
+    /// the document's `scroll-padding-top` clear).
+    #[must_use]
+    pub fn capabilities() -> Capabilities {
+        Capabilities::default()
+            .with(Capability::PositionSticky, true)
+            .with(Capability::ScrollPadding, true)
     }
 
     /// [`new`](Self::new) with options: a base URL and resource loader, limits, the capability
@@ -386,6 +410,30 @@ impl HtmlDocument {
         cx: &mut Context<'_, Self>,
     ) -> Result<(), EngineError> {
         self.on(DomEventKind::DragOver, selector, handler, cx)
+    }
+
+    /// Watches how much of each of `targets` shows inside a root (the viewport, or an element
+    /// in `options`), and calls `callback` with the targets that crossed one of the thresholds:
+    /// every target once at first, then on crossings. It is evaluated after layout and after
+    /// scrolls, not every frame.
+    pub fn observe_intersection(
+        &mut self,
+        options: IntersectionOptions,
+        targets: &[NodeId],
+        callback: impl Fn(&[IntersectionEntry], &mut Window, &mut App) + 'static,
+        cx: &mut Context<'_, Self>,
+    ) -> ObserverId {
+        let id = self.model.update(cx, |model, _| {
+            model.add_observer(options, targets, Rc::new(callback))
+        });
+        cx.notify();
+        id
+    }
+
+    /// Stops an intersection observer.
+    pub fn unobserve(&mut self, observer: ObserverId, cx: &mut Context<'_, Self>) {
+        self.model
+            .update(cx, |model, _| model.remove_observer(observer));
     }
 
     /// The text selected in the document, if any.

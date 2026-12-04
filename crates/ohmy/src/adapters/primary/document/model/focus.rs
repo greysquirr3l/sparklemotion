@@ -102,6 +102,9 @@ impl DocumentModel {
         let order = tab_order(&self.focusable());
         let next = next_stop(&order, self.focus.node, backwards);
         self.set_focus(next, true, cx);
+        if let Some(node) = next {
+            self.scroll_into_view(node, cx);
+        }
         next.is_some()
     }
 

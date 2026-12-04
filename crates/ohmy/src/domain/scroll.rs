@@ -119,6 +119,51 @@ pub fn scroll_target(spatial: &[SpatialNode], point: Point, by: Point) -> Option
     None
 }
 
+/// Where a scroll container is and how far it can go: what scroll timelines read.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScrollState {
+    /// The current offset.
+    pub offset: Point,
+    /// The largest offset on each axis.
+    pub max: super::geometry::Size,
+}
+
+/// The scroll state of the frame made for `node`, if it scrolls.
+#[must_use]
+pub fn scroll_state(spatial: &[SpatialNode], node: super::ids::NodeId) -> Option<ScrollState> {
+    spatial.iter().find_map(|n| match n.kind {
+        SpatialKind::Scroll {
+            scrollport,
+            content_size,
+            offset,
+        } if n.node == node => Some(ScrollState {
+            offset,
+            max: spatial::scroll_range(scrollport, content_size),
+        }),
+        _ => None,
+    })
+}
+
+/// Scrolls `frame` by `by`, clamped to its range. `None` when it is not a scroll frame or
+/// cannot move that way.
+#[must_use]
+pub fn scroll_frame(spatial: &[SpatialNode], frame: SpatialId, by: Point) -> Option<Scrolled> {
+    let SpatialKind::Scroll {
+        scrollport,
+        content_size,
+        offset,
+    } = spatial.get(index(frame))?.kind
+    else {
+        return None;
+    };
+    let to = clamped(offset, by, spatial::scroll_range(scrollport, content_size));
+    (to != offset).then_some(Scrolled {
+        frame,
+        from: offset,
+        to,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,6 +214,21 @@ mod tests {
     fn outside_the_inner_frame_the_document_scrolls() {
         let got = scroll_target(&table(0.0), Point::new(Px(150.0), Px(60.0)), DOWN);
         assert_eq!(got.map(|s| s.frame), Some(SpatialId(1)));
+    }
+
+    #[test]
+    fn a_frame_reports_its_state_and_scrolls_by_id() {
+        let t = table(20.0);
+        let state = scroll_state(&t, NodeId(11)).expect("scrolls");
+        assert_eq!((state.offset.y, state.max.height), (Px(20.0), Px(100.0)));
+        assert_eq!(scroll_state(&t, NodeId(99)), None);
+        let moved = scroll_frame(&t, SpatialId(2), DOWN).expect("moves");
+        assert_eq!(moved.to.y, Px(60.0));
+        assert_eq!(
+            scroll_frame(&t, SpatialId::ROOT, DOWN),
+            None,
+            "the root does not scroll"
+        );
     }
 
     #[test]

@@ -169,6 +169,16 @@ impl Element for DocumentElement {
         {
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 painter.paint(window, bounds.origin, &frame.flat, &frame.resources);
+                super::scrollbars::paint(window, bounds.origin, frame.placed.spatial());
+            });
+        }
+        let reports = self.model.update(cx, |model, _| model.take_observations());
+        if !reports.is_empty() {
+            // Observers run after the frame, not inside paint.
+            window.defer(cx, move |window, cx| {
+                for (callback, entries) in reports {
+                    callback(&entries, window, cx);
+                }
             });
         }
         if self.model.read(cx).wants_frame() {
