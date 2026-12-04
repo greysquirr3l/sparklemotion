@@ -102,6 +102,35 @@ pub enum RasterReason {
     InsideRasterGroup,
 }
 
+impl RasterReason {
+    /// A number that tells the reasons apart, for a cache key.
+    #[must_use]
+    pub const fn tag(self) -> u8 {
+        match self {
+            Self::MultiStopGradient => 0,
+            Self::RadialGradient => 1,
+            Self::ConicGradient => 2,
+            Self::RepeatingGradient => 3,
+            Self::GradientInterpolationSpace => 4,
+            Self::PerSideBorderColors => 5,
+            Self::MixedBorderStyles => 6,
+            Self::UnsupportedBorderStyle => 7,
+            Self::EllipticalRadii => 8,
+            Self::TextShadow => 9,
+            Self::RoundedClip => 10,
+            Self::PathClip => 11,
+            Self::GroupOpacity => 12,
+            Self::ImageOpacity => 13,
+            Self::Filter => 14,
+            Self::BackdropFilter => 15,
+            Self::BlendMode => 16,
+            Self::Mask => 17,
+            Self::Transform => 18,
+            Self::InsideRasterGroup => 19,
+        }
+    }
+}
+
 /// What a stacking context holds, as far as opacity handling is concerned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ContextContent {
@@ -203,7 +232,10 @@ pub fn classify_border(border: &BorderItem) -> Decision {
 /// visible side solid.
 #[must_use]
 pub fn trapezoids(border: &BorderItem) -> bool {
-    border.shape.radii.is_zero() && border.visible_sides().all(|s| s.style == BorderStyle::Solid)
+    border.shape.radii.is_zero()
+        && border
+            .visible_sides()
+            .all(|s| s.style == BorderStyle::Solid)
 }
 
 /// Classifies box shadows: native for any number of layers, inset or outset.

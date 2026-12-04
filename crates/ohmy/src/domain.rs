@@ -30,6 +30,7 @@ pub mod fill;
 pub mod font;
 pub mod gamut;
 pub mod geometry;
+pub mod hash;
 pub mod ids;
 pub mod image;
 pub mod item;

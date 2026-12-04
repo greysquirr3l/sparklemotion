@@ -3968,7 +3968,9 @@ dependencies = [
  "stylo_dom",
  "stylo_static_prefs",
  "thiserror 2.0.21",
+ "tiny-skia",
  "trybuild",
+ "ttf-parser",
 ]
 
 [[package]]

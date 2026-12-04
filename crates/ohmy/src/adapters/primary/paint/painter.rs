@@ -17,7 +17,7 @@ use super::fonts::FontRegistry;
 use super::images::{self, ImageCache};
 use super::item::{self, Scope};
 use super::report::{Degraded, DegradedKind, Report};
-use super::{RasterOutput, RasterPort, RasterRequest};
+use super::{RasterKey, RasterOutput, RasterPort, RasterRequest};
 
 /// Counters that show whether painting created resources, for tests and diagnostics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -240,12 +240,14 @@ impl Painter {
         let Some(bounds) = covered(part) else {
             return false;
         };
+        let key = RasterKey::new(part, bounds.origin, walk.scale, reason);
         let request = RasterRequest {
             items: &items,
             resources: walk.resources,
             reason,
             bounds,
             scale: walk.scale,
+            key,
         };
         let Some(RasterOutput { image, rect }) = rasterizer.rasterize(&request) else {
             return false;

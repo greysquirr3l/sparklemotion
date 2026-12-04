@@ -14,7 +14,7 @@ authors.workspace = true
 [features]
 default = []
 document = ["dep:blitz-dom", "dep:blitz-html", "dep:blitz-traits", "dep:stylo_dom", "dep:stylo_static_prefs", "dep:libc", "dep:parley", "dep:cssparser", "dep:style"]
-raster-effects = []
+raster-effects = ["dep:tiny-skia", "dep:ttf-parser"]
 hot-reload = []
 serde = ["dep:serde"]
 
@@ -94,6 +94,13 @@ style = { package = "stylo", version = "=0.22.0", optional = true }
 # superset of these features are already in Cargo.lock through gpui-pre, so this adds no crate
 # to the tree.
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+# The CPU rasteriser for the paint GPUI cannot draw. tiny-skia is the version already in
+# Cargo.lock through resvg, so it adds no crate to the graph; the png-format feature it
+# enables by default is not wanted here, so it is off.
+tiny-skia = { version = "=0.12.0", optional = true, default-features = false, features = ["std", "simd"] }
+# Reads the outlines of the glyphs a rasterised text run needs. The version already in
+# Cargo.lock through gpui-pre, so it adds no crate to the graph.
+ttf-parser = { version = "0.25.1", optional = true, default-features = false, features = ["std"] }
 thiserror = "2.0.21"
 serde = { version = "1.0.229", optional = true, features = ["derive", "rc"] }
 

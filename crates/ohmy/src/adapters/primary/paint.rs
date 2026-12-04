@@ -24,7 +24,8 @@ pub use report::{Degraded, DegradedKind};
 
 use crate::domain::classifier::RasterReason;
 use crate::domain::display_list::DisplayList;
-use crate::domain::geometry::{Rect, Scale};
+use crate::domain::geometry::{Point, Rect, Scale};
+use crate::domain::item::DisplayItem;
 use crate::domain::resources::{ImageData, ResourceTable};
 
 /// What the paint backend needs from a rasteriser: pixels for a part of a display list that GPUI
@@ -53,6 +54,32 @@ pub trait RasterPort {
     fn rasterize(&mut self, request: &RasterRequest<'_>) -> Option<RasterOutput>;
 }
 
+/// A key that identifies what a raster request draws.
+///
+/// The paint side computes it from the content of the subtree, so a rasteriser can reuse the
+/// pixels it made for the same content instead of drawing them again. The content is hashed
+/// relative to the area the request covers, so a subtree that moves without changing shape
+/// keeps its key and the pixels can be moved rather than drawn again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RasterKey(u64);
+
+impl RasterKey {
+    /// The key for the content of `items` at `scale`.
+    #[must_use]
+    pub fn new(items: &[DisplayItem], origin: Point, scale: Scale, reason: RasterReason) -> Self {
+        let mut hash = crate::domain::hash::content_hash(items, origin);
+        hash ^= u64::from(reason.tag()) << 56;
+        hash ^= f64::from(scale.get()).to_bits();
+        Self(hash)
+    }
+
+    /// The key as a number, for a rasteriser that stores its cache in a map.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
 /// One part of a display list handed to the rasteriser.
 #[derive(Debug)]
 pub struct RasterRequest<'a> {
@@ -67,6 +94,8 @@ pub struct RasterRequest<'a> {
     pub bounds: Rect,
     /// Device pixels per CSS pixel.
     pub scale: Scale,
+    /// The key that identifies this content, for a rasteriser that caches.
+    pub key: RasterKey,
 }
 
 /// Pixels produced by the rasteriser.
