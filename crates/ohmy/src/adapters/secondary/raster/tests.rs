@@ -475,3 +475,176 @@ fn a_backdrop_filter_filters_what_is_behind_its_border_box() {
     assert_eq!(rgb(12), [18, 18, 18], "blue behind the box turns grey");
     assert_eq!(rgb(17), [0, 0, 255], "right of the box is untouched");
 }
+
+mod text {
+    use super::{BLUE, LIMIT, RED};
+    use crate::adapters::primary::paint::RasterOutput;
+    use crate::domain::color::Rgba;
+    use crate::domain::font::FontSynthesis;
+    use crate::domain::geometry::{Point, Px};
+    use crate::domain::ids::{GlyphId, NodeId, ResourceId};
+    use crate::domain::item::DisplayItem;
+    use crate::domain::resources::{FontData, ImageData, Resource, ResourceTable};
+    use crate::domain::shadow::TextShadow;
+    use crate::domain::text::{
+        DecorationLine, DecorationStyle, GlyphRunItem, PositionedGlyph, TextDecoration,
+    };
+
+    /// A run of one box glyph at size 50 with its baseline at (10, 40). The box covers x
+    /// 15..35 and y 5..40 (100..500 and 0..700 units at 0.05 px per unit).
+    fn run(font: ResourceId) -> GlyphRunItem {
+        GlyphRunItem {
+            node: NodeId(1),
+            font,
+            synthesis: FontSynthesis::NONE,
+            variations: std::sync::Arc::from([]),
+            size: Px(50.0),
+            origin: Point::new(Px(10.0), Px(40.0)),
+            glyphs: vec![PositionedGlyph {
+                id: GlyphId(34),
+                x: Px(0.0),
+                y: Px(0.0),
+            }],
+            color: RED,
+            decorations: Vec::new(),
+            shadows: std::sync::Arc::from([]),
+        }
+    }
+
+    fn fonts(color: bool) -> (ResourceTable, ResourceId) {
+        let bytes = crate::adapters::secondary::test_font::ttf_boxes("Ohmy Box");
+        let Ok(mut face) = FontData::new(bytes.into(), 0) else {
+            panic!("a font");
+        };
+        face.is_color = color;
+        let mut table = ResourceTable::new();
+        let id = table.insert(Resource::Font(face));
+        (table, id)
+    }
+
+    fn draw(run: GlyphRunItem, table: &ResourceTable) -> RasterOutput {
+        let items = [DisplayItem::GlyphRun(run)];
+        let Some(output) = super::super::draw::part(&items, table, 1.0, LIMIT) else {
+            panic!("the run rasterises");
+        };
+        output
+    }
+
+    /// The pixel under a document point.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "test points lie inside the raster, a few dozen pixels from its corner"
+    )]
+    fn at(output: &RasterOutput, x: f32, y: f32) -> [u8; 4] {
+        let ImageData::Rgba8 { width, pixels, .. } = &output.image else {
+            panic!("rgba pixels");
+        };
+        let col = (x - output.rect.origin.x.get()).floor() as u32;
+        let row = (y - output.rect.origin.y.get()).floor() as u32;
+        let i = ((row * width + col) * 4) as usize;
+        [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
+    }
+
+    #[test]
+    fn a_glyph_is_filled_from_its_outline() {
+        let (table, font) = fonts(false);
+        let output = draw(run(font), &table);
+        assert_eq!(at(&output, 25.5, 20.5), [255, 0, 0, 255]);
+        assert_eq!(at(&output, 12.5, 20.5)[3], 0, "left of the box");
+        assert_eq!(at(&output, 25.5, 2.5)[3], 0, "above the box");
+        assert_eq!(at(&output, 25.5, 42.5)[3], 0, "below the baseline");
+    }
+
+    #[test]
+    fn synthetic_italic_leans_and_synthetic_bold_thickens() {
+        let (table, font) = fonts(false);
+        let mut leaning = run(font);
+        leaning.synthesis = FontSynthesis {
+            embolden: false,
+            skew_degrees: Some(20.0),
+        };
+        let output = draw(leaning, &table);
+        // Near the top the box has moved right by about tan 20 x 33 = 12 px.
+        assert_eq!(at(&output, 17.5, 7.5)[3], 0, "the top-left corner has moved away");
+        assert_eq!(at(&output, 40.5, 7.5)[3], 255, "and reached past the upright box");
+        assert_eq!(at(&output, 17.5, 38.5)[3], 255, "the baseline stays put");
+
+        let mut heavy = run(font);
+        heavy.synthesis = FontSynthesis {
+            embolden: true,
+            skew_degrees: None,
+        };
+        let plain = draw(run(font), &table);
+        let bold = draw(heavy, &table);
+        assert_eq!(at(&plain, 35.5, 20.5)[3], 0);
+        assert!(at(&bold, 35.5, 20.5)[3] > 100, "the stroke grows the box by about 0.8 px");
+    }
+
+    #[test]
+    fn shadows_sit_under_the_text_and_the_first_listed_on_top() {
+        let (table, font) = fonts(false);
+        let shadow = |x: f32, color: Rgba| TextShadow {
+            offset_x: Px(x),
+            offset_y: Px(0.0),
+            blur: Px(0.0),
+            color,
+        };
+        let green = Rgba::srgb(0.0, 1.0, 0.0, 1.0);
+        let mut shadowed = run(font);
+        shadowed.shadows = std::sync::Arc::from([shadow(10.0, BLUE), shadow(15.0, green)]);
+        let output = draw(shadowed, &table);
+        assert_eq!(at(&output, 20.5, 20.5), [255, 0, 0, 255], "the text is on top");
+        assert_eq!(at(&output, 40.5, 20.5), [0, 0, 255, 255], "the first shadow over the second");
+        assert_eq!(at(&output, 48.5, 20.5), [0, 255, 0, 255], "the second shows past it");
+    }
+
+    #[test]
+    fn a_blurred_shadow_spreads_past_the_glyph() {
+        let (table, font) = fonts(false);
+        let mut soft = run(font);
+        soft.shadows = std::sync::Arc::from([TextShadow {
+            offset_x: Px(0.0),
+            offset_y: Px(0.0),
+            blur: Px(8.0),
+            color: BLUE,
+        }]);
+        let output = draw(soft, &table);
+        let edge = at(&output, 36.5, 20.5);
+        assert!(edge[3] > 40 && edge[2] == 255 && edge[0] == 0, "blue haze beside the box {edge:?}");
+        assert!(at(&output, 47.5, 20.5)[3] < 5, "gone by three deviations out (12 px)");
+        assert_eq!(at(&output, 25.5, 20.5), [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn decorations_go_under_the_glyphs_and_line_through_over_them() {
+        let (table, font) = fonts(false);
+        let line = |line, offset: f32| TextDecoration {
+            line,
+            style: DecorationStyle::Solid,
+            color: BLUE,
+            thickness: Px(2.0),
+            offset: Px(offset),
+            start: Px(0.0),
+            length: Px(30.0),
+        };
+        let mut decorated = run(font);
+        decorated.decorations = vec![
+            line(DecorationLine::Underline, -20.0),
+            line(DecorationLine::LineThrough, -10.0),
+        ];
+        let output = draw(decorated, &table);
+        assert_eq!(at(&output, 25.5, 20.5), [255, 0, 0, 255], "the underline is hidden by the glyph");
+        assert_eq!(at(&output, 12.5, 20.5), [0, 0, 255, 255], "and shows beside it");
+        assert_eq!(at(&output, 25.5, 30.5), [0, 0, 255, 255], "the line-through crosses the glyph");
+    }
+
+    #[test]
+    fn colour_fonts_and_missing_fonts_are_refused() {
+        let (colour, font) = fonts(true);
+        let items = [DisplayItem::GlyphRun(run(font))];
+        assert!(super::super::draw::part(&items, &colour, 1.0, LIMIT).is_none());
+        let empty = ResourceTable::new();
+        assert!(super::super::draw::part(&items, &empty, 1.0, LIMIT).is_none());
+    }
+}

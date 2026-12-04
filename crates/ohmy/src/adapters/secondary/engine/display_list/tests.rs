@@ -15,5 +15,4 @@ mod png;
 mod props;
 mod smoke;
 mod support;
-mod test_font;
 mod unsupported;

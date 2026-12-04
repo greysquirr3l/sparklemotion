@@ -21,7 +21,7 @@ use crate::domain::stacking::Filter;
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Similarity {
     /// Device pixels per filter-space pixel.
-    scale: f32,
+    pub(super) scale: f32,
     /// The linear part, for turning a shadow's offset.
     transform: Transform,
 }
@@ -239,7 +239,7 @@ fn boxes(sigma: f32) -> Option<[(usize, usize); 3]> {
 
 /// Blurs a premultiplied layer by a gaussian of deviation `sigma` device pixels, treating
 /// everything outside it as transparent.
-fn blur(layer: &mut Pixmap, sigma: f32) {
+pub(super) fn blur(layer: &mut Pixmap, sigma: f32) {
     let Some(boxes) = boxes(sigma) else {
         return;
     };

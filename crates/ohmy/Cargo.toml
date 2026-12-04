@@ -99,8 +99,9 @@ image = { version = "=0.25.10", default-features = false, features = ["png", "jp
 # enables by default is not wanted here, so it is off.
 tiny-skia = { version = "=0.12.0", optional = true, default-features = false, features = ["std", "simd"] }
 # Reads the outlines of the glyphs a rasterised text run needs. The version already in
-# Cargo.lock through gpui-pre, so it adds no crate to the graph.
-ttf-parser = { version = "0.25.1", optional = true, default-features = false, features = ["std"] }
+# Cargo.lock through gpui-pre, so it adds no crate to the graph. `variable-fonts` sets the axis
+# values a run was shaped with; it is code inside ttf-parser and pulls in no dependency.
+ttf-parser = { version = "0.25.1", optional = true, default-features = false, features = ["std", "variable-fonts"] }
 thiserror = "2.0.21"
 serde = { version = "1.0.229", optional = true, features = ["derive", "rc"] }
 

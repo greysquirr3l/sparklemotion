@@ -158,12 +158,25 @@ pub fn item_area(item: &DisplayItem) -> Option<Rect> {
             let xs = run.glyphs.iter().map(|g| g.x.get());
             let left = xs.clone().fold(f32::INFINITY, f32::min).min(0.0);
             let right = xs.fold(f32::NEG_INFINITY, f32::max).max(0.0) + size;
-            Some(Rect::from_xywh(
+            let text = Rect::from_xywh(
                 run.origin.x.get() + left,
                 run.origin.y.get() - size,
                 right - left,
                 size * 1.5,
-            ))
+            );
+            // A text shadow is the text moved by its offset and blurred with a deviation of
+            // half its blur radius, so it reaches three of those past the moved text.
+            let outset = run.shadows.iter().fold(Outset::default(), |acc, shadow| {
+                let reach = blur_reach(shadow.blur.get() / 2.0);
+                let (dx, dy) = (finite(shadow.offset_x.get()), finite(shadow.offset_y.get()));
+                Outset {
+                    left: acc.left.max(reach - dx),
+                    top: acc.top.max(reach - dy),
+                    right: acc.right.max(reach + dx),
+                    bottom: acc.bottom.max(reach + dy),
+                }
+            });
+            Some(outset.grow(text))
         }
         DisplayItem::Image(image) => Some(image.rect),
         DisplayItem::Path(path) => path.path.bounds(),

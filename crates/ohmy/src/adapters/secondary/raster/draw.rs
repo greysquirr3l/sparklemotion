@@ -11,7 +11,10 @@ use tiny_skia::{
 };
 
 use super::filter::{self, Similarity};
-use super::{shader, shapes};
+use super::{shader, shapes, text};
+use crate::domain::color::Rgba;
+use crate::domain::shadow::TextShadow;
+use crate::domain::text::GlyphRunItem;
 use crate::adapters::primary::paint::RasterOutput;
 use crate::domain::border::{BorderItem, BorderStyle, mitre_trapezoids};
 use crate::domain::clip::ClipShape;
@@ -87,6 +90,7 @@ fn supported(item: &DisplayItem) -> bool {
         DisplayItem::Fill(_)
         | DisplayItem::Border(_)
         | DisplayItem::Path(_)
+        | DisplayItem::GlyphRun(_)
         | DisplayItem::PushClip(_)
         | DisplayItem::PopClip(_)
         | DisplayItem::PopStackingContext(_) => true,
@@ -98,7 +102,7 @@ fn supported(item: &DisplayItem) -> bool {
                     CssTransform::Matrix(m) => m.as_affine().is_some(),
                 }
         }
-        DisplayItem::BoxShadow(_) | DisplayItem::GlyphRun(_) | DisplayItem::Image(_) => false,
+        DisplayItem::BoxShadow(_) | DisplayItem::Image(_) => false,
     }
 }
 
@@ -245,8 +249,114 @@ impl<'a> Canvas<'a> {
             DisplayItem::PushClip(clip) => self.push_clip(&clip.shape),
             DisplayItem::PushStackingContext(context) => self.push_context(context, isolated),
             DisplayItem::PopClip(_) | DisplayItem::PopStackingContext(_) => self.pop(),
-            DisplayItem::BoxShadow(_) | DisplayItem::GlyphRun(_) | DisplayItem::Image(_) => {}
+            DisplayItem::GlyphRun(run) => self.glyph_run(run),
+            DisplayItem::BoxShadow(_) | DisplayItem::Image(_) => {}
         }
+    }
+
+    /// A glyph run in CSS order: shadows (the first listed on top), underlines and overlines,
+    /// the glyphs, then line-throughs. Shadows copy the decorations too (CSS Text Decoration 3,
+    /// 4).
+    fn glyph_run(&mut self, run: &GlyphRunItem) {
+        let Some(paths) = text::paths(run, self.resources) else {
+            self.refused = true;
+            return;
+        };
+        for shadow in run.shadows.iter().rev() {
+            self.text_shadow(&paths, shadow);
+        }
+        self.run_paths(&paths, None, run.color);
+    }
+
+    /// Draws a run's paths; `tint` replaces every colour, for a shadow.
+    fn run_paths(&mut self, paths: &text::RunPaths, tint: Option<Rgba>, color: Rgba) {
+        let area = Rect::default();
+        for d in &paths.under {
+            self.decoration(d, tint);
+        }
+        if let Some(glyphs) = &paths.glyphs {
+            let fill = Fill::Solid(tint.unwrap_or(color));
+            self.paint_path(glyphs, &fill, area, SkFillRule::Winding);
+            if let Some(width) = paths.bold {
+                let line = SkStroke {
+                    width,
+                    line_join: SkJoin::Round,
+                    ..SkStroke::default()
+                };
+                self.stroke(glyphs, &fill, area, &line);
+            }
+        }
+        for d in &paths.through {
+            self.decoration(d, tint);
+        }
+    }
+
+    fn decoration(&mut self, d: &text::Decoration, tint: Option<Rgba>) {
+        let fill = Fill::Solid(tint.unwrap_or(d.color));
+        match &d.stroke {
+            Some(line) => self.stroke(&d.path, &fill, Rect::default(), line),
+            None => self.paint_path(&d.path, &fill, Rect::default(), SkFillRule::Winding),
+        }
+    }
+
+    /// One `text-shadow`: the run's paths moved and tinted, blurred with a deviation of half
+    /// the blur radius (CSS Text Decoration 3, 4, as for `box-shadow`).
+    fn text_shadow(&mut self, paths: &text::RunPaths, shadow: &TextShadow) {
+        let saved = self.transform;
+        self.transform = saved.pre_translate(shadow.offset_x.get(), shadow.offset_y.get());
+        if shadow.blur.get() <= 0.0 {
+            self.run_paths(paths, Some(shadow.color), shadow.color);
+            self.transform = saved;
+            return;
+        }
+        let Some(space) = Similarity::of(saved) else {
+            self.refused = true;
+            self.transform = saved;
+            return;
+        };
+        let (width, height) = self.layers.last().map_or((0, 0), |p| (p.width(), p.height()));
+        let Some(layer) = Pixmap::new(width, height) else {
+            self.refused = true;
+            self.transform = saved;
+            return;
+        };
+        self.layers.push(layer);
+        let clip = self.mask.take();
+        self.run_paths(paths, Some(shadow.color), shadow.color);
+        self.transform = saved;
+        self.mask = clip;
+        let Some(mut layer) = self.layers.pop() else {
+            return;
+        };
+        filter::blur(&mut layer, shadow.blur.get() / 2.0 * space.scale);
+        let mask = self.mask.take();
+        if let Some(target) = self.target() {
+            target.draw_pixmap(
+                0,
+                0,
+                layer.as_ref(),
+                &PixmapPaint::default(),
+                Transform::identity(),
+                mask.as_ref(),
+            );
+        }
+        self.mask = mask;
+    }
+
+    fn stroke(&mut self, path: &SkPath, fill: &Fill, area: Rect, line: &SkStroke) {
+        let Some(shader) = shader::shader(fill, area) else {
+            return;
+        };
+        let paint = Paint {
+            shader,
+            anti_alias: true,
+            ..Paint::default()
+        };
+        let (transform, mask) = (self.transform, self.mask.take());
+        if let Some(target) = self.target() {
+            target.stroke_path(path, &paint, line, transform, mask.as_ref());
+        }
+        self.mask = mask;
     }
 
     fn paint_path(&mut self, path: &SkPath, fill: &Fill, area: Rect, rule: SkFillRule) {

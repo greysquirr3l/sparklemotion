@@ -22,7 +22,7 @@ use std::sync::LazyLock;
 use serde_json::{Map, Value, json};
 
 use super::png::solid;
-use super::test_font;
+use crate::adapters::secondary::test_font;
 use crate::adapters::secondary::engine::{
     EmbeddedLoader, EngineDocument, EngineError, EngineOptions,
 };
