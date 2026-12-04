@@ -10,6 +10,7 @@ use tiny_skia::{
     Pixmap, PixmapPaint, Stroke as SkStroke, StrokeDash, Transform,
 };
 
+use super::filter::{self, Similarity};
 use super::{shader, shapes};
 use crate::adapters::primary::paint::RasterOutput;
 use crate::domain::border::{BorderItem, BorderStyle, mitre_trapezoids};
@@ -20,7 +21,9 @@ use crate::domain::item::DisplayItem;
 use crate::domain::path::{FillRule, LineCap, LineJoin, PathItem, PathPaint};
 use crate::domain::region::drawn_area;
 use crate::domain::resources::ImageData;
-use crate::domain::stacking::{BlendMode, PushStackingContextItem, Transform as CssTransform};
+use crate::domain::stacking::{
+    BlendMode, Filter, PushStackingContextItem, Transform as CssTransform,
+};
 
 /// Rasterises `items` at `scale` device pixels per CSS pixel. `None` when the part holds
 /// something not drawn here, paints nothing, or needs more than `max_pixels`.
@@ -42,6 +45,9 @@ pub(super) fn part(items: &[DisplayItem], scale: f32, max_pixels: u64) -> Option
     let mut canvas = Canvas::new(width, height, base)?;
     for item in items {
         canvas.item(item);
+    }
+    if canvas.refused {
+        return None;
     }
     let pixmap = canvas.finish()?;
     let image = ImageData::rgba8(width, height, pixmap.take_demultiplied().into()).ok()?;
@@ -78,8 +84,7 @@ fn supported(item: &DisplayItem) -> bool {
         | DisplayItem::PopClip(_)
         | DisplayItem::PopStackingContext(_) => true,
         DisplayItem::PushStackingContext(context) => {
-            context.filters.is_empty()
-                && context.backdrop_filters.is_empty()
+            context.backdrop_filters.is_empty()
                 && context.blend_mode == BlendMode::Normal
                 && context.mask.is_none()
                 && match context.transform {
@@ -99,9 +104,18 @@ enum Scope {
     Context {
         mask: Option<Mask>,
         transform: Transform,
-        /// The layer's opacity; `None` when the context draws straight into its parent.
-        layer: Option<f32>,
+        /// `None` when the context draws straight into its parent.
+        layer: Option<Layer>,
     },
+}
+
+/// What happens to a context's offscreen layer when it is composited back: its filters run
+/// first, then its opacity (Filter Effects 1, 3: filter, clipping, masking, opacity).
+struct Layer {
+    opacity: f32,
+    filters: Vec<Filter>,
+    /// How the filters' coordinate space maps to device pixels.
+    space: Similarity,
 }
 
 struct Canvas {
@@ -110,6 +124,9 @@ struct Canvas {
     mask: Option<Mask>,
     transform: Transform,
     scopes: Vec<Scope>,
+    /// Set when the walk met something it cannot draw faithfully, such as a filter under a
+    /// skew. The whole part is then refused.
+    refused: bool,
 }
 
 impl Canvas {
@@ -119,6 +136,7 @@ impl Canvas {
             mask: None,
             transform,
             scopes: Vec::new(),
+            refused: false,
         })
     }
 
@@ -301,18 +319,36 @@ impl Canvas {
     }
 
     fn push_context(&mut self, context: &PushStackingContextItem) {
-        let transform = self.transform;
-        let opacity = context.opacity.get();
-        let layer = if context.opacity.is_opaque() {
+        let outer = self.transform;
+        let local = match context.transform {
+            CssTransform::Identity => None,
+            CssTransform::Affine(t) => Some(t),
+            CssTransform::Matrix(m) => m.as_affine(),
+        };
+        // CSS transforms are in document space, applied before the device mapping. The
+        // context's filters run in the space its own transform maps from.
+        let inner = local.map_or(outer, |t| {
+            outer.pre_concat(Transform::from_row(t.a, t.b, t.c, t.d, t.e, t.f))
+        });
+        let layer = if context.opacity.is_opaque() && context.filters.is_empty() {
             None
         } else {
             let (width, height) = self.layers.last().map_or((0, 0), |p| (p.width(), p.height()));
-            match Pixmap::new(width, height) {
-                Some(pixmap) => {
-                    self.layers.push(pixmap);
-                    Some(opacity)
-                }
-                None => None,
+            let space = if context.filters.is_empty() {
+                Similarity::of(Transform::identity())
+            } else {
+                Similarity::of(inner)
+            };
+            if let (Some(space), Some(pixmap)) = (space, Pixmap::new(width, height)) {
+                self.layers.push(pixmap);
+                Some(Layer {
+                    opacity: context.opacity.get(),
+                    filters: context.filters.clone(),
+                    space,
+                })
+            } else {
+                self.refused = true;
+                None
             }
         };
         let mask = if layer.is_some() {
@@ -322,18 +358,10 @@ impl Canvas {
         };
         self.scopes.push(Scope::Context {
             mask,
-            transform,
+            transform: outer,
             layer,
         });
-        let local = match context.transform {
-            CssTransform::Identity => None,
-            CssTransform::Affine(t) => Some(t),
-            CssTransform::Matrix(m) => m.as_affine(),
-        };
-        if let Some(t) = local {
-            // CSS transforms are in document space, applied before the device mapping.
-            self.transform = transform.pre_concat(Transform::from_row(t.a, t.b, t.c, t.d, t.e, t.f));
-        }
+        self.transform = inner;
     }
 
     fn pop(&mut self) {
@@ -346,11 +374,14 @@ impl Canvas {
             }) => {
                 self.transform = transform;
                 self.mask = mask;
-                if let Some(opacity) = layer
-                    && let Some(group) = self.layers.pop()
+                if let Some(layer) = layer
+                    && let Some(mut group) = self.layers.pop()
                 {
+                    if filter::apply(&mut group, &layer.filters, layer.space).is_none() {
+                        self.refused = true;
+                    }
                     let paint = PixmapPaint {
-                        opacity,
+                        opacity: layer.opacity,
                         ..PixmapPaint::default()
                     };
                     let mask = self.mask.take();

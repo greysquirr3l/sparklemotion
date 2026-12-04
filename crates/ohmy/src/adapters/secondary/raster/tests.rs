@@ -205,12 +205,91 @@ fn per_side_border_colours_meet_at_the_mitre() {
     assert_eq!(pixel(&output, 0, 0)[3], 0, "the rounded corner is cut");
 }
 
+fn filtered(filters: Vec<Filter>, rect: Rect, color: Rgba) -> Vec<DisplayItem> {
+    let mut group = PushStackingContextItem::plain(NodeId(1), rect);
+    group.filters = filters;
+    context(group, vec![fill(rect, color)])
+}
+
 #[test]
 fn a_part_with_effects_not_drawn_yet_is_refused() {
-    let mut blurred = PushStackingContextItem::plain(NodeId(1), Rect::from_xywh(0.0, 0.0, 4.0, 4.0));
-    blurred.filters = vec![Filter::Blur(Px(2.0))];
-    let items = context(blurred, vec![fill(Rect::from_xywh(0.0, 0.0, 4.0, 4.0), RED)]);
-    assert!(part(&items, 1.0, LIMIT).is_none());
+    let square = Rect::from_xywh(0.0, 0.0, 4.0, 4.0);
+    let mut masked = PushStackingContextItem::plain(NodeId(1), square);
+    masked.backdrop_filters = vec![Filter::Blur(Px(2.0))];
+    assert!(part(&context(masked, vec![fill(square, RED)]), 1.0, LIMIT).is_none());
+
+    let mut skewed = PushStackingContextItem::plain(NodeId(1), square);
+    skewed.transform = Transform::Affine(Affine2 {
+        c: 0.5,
+        ..Affine2::IDENTITY
+    });
+    skewed.filters = vec![Filter::Blur(Px(1.0))];
+    assert!(
+        part(&context(skewed, vec![fill(square, RED)]), 1.0, LIMIT).is_none(),
+        "a round blur cannot follow a skew"
+    );
+}
+
+#[test]
+fn colour_filters_run_on_straight_colour_in_order() {
+    let square = Rect::from_xywh(0.0, 0.0, 4.0, 4.0);
+    let grey = draw(&filtered(vec![Filter::Grayscale(1.0)], square, RED), 1.0);
+    assert_eq!(pixel(&grey, 1, 1), [54, 54, 54, 255]);
+
+    // invert then fade: the fade must not darken the inverted colour.
+    let items = filtered(vec![Filter::Invert(1.0), Filter::Opacity(0.5)], square, RED);
+    let faded = pixel(&draw(&items, 1.0), 1, 1);
+    assert_eq!((faded[0], faded[1], faded[2]), (0, 255, 255));
+    assert!((127..=128).contains(&faded[3]));
+
+    let dim = draw(&filtered(vec![Filter::Brightness(0.5)], square, RED), 1.0);
+    assert_eq!(pixel(&dim, 1, 1), [128, 0, 0, 255]);
+}
+
+#[test]
+fn a_blur_spreads_symmetrically_and_reaches_the_grown_area() {
+    let square = Rect::from_xywh(0.0, 0.0, 20.0, 20.0);
+    let output = draw(&filtered(vec![Filter::Blur(Px(4.0))], square, RED), 1.0);
+    // The raster grows by three deviations on each side.
+    assert_eq!(output.rect, Rect::from_xywh(-12.0, -12.0, 44.0, 44.0));
+    let alpha = |x: u32, y: u32| i32::from(pixel(&output, x, y)[3]);
+    // 2.5 deviations from every edge, a gaussian keeps about 97.5% (249).
+    assert!((245..=255).contains(&alpha(22, 22)), "middle alpha {}", alpha(22, 22));
+    assert_eq!(alpha(0, 22), 0, "nothing reaches three deviations out");
+    // The square's edges sit at 12 and 32: half coverage there, the same on both sides.
+    assert!((110..=145).contains(&alpha(12, 22)), "edge alpha {}", alpha(12, 22));
+    assert!((alpha(11, 22) - alpha(32, 22)).abs() <= 2, "left and right edges match");
+    assert_eq!(pixel(&output, 12, 22)[0], 255, "colour does not darken at the edge");
+}
+
+#[test]
+fn a_blur_scales_with_the_device_and_the_transform() {
+    let square = Rect::from_xywh(0.0, 0.0, 20.0, 20.0);
+    let at_2x = draw(&filtered(vec![Filter::Blur(Px(4.0))], square, RED), 2.0);
+    let mut grown = PushStackingContextItem::plain(NodeId(1), square);
+    grown.transform = Transform::Affine(Affine2::scale(2.0, 2.0));
+    let scaled = draw(&context(grown, filtered(vec![Filter::Blur(Px(4.0))], square, RED)), 1.0);
+    // Both are the same picture: twice the size, twice the spread.
+    assert_eq!(size(&at_2x), size(&scaled));
+    for x in [0, 16, 24, 30, 44] {
+        let (a, b) = (pixel(&at_2x, x, 44)[3], pixel(&scaled, x, 44)[3]);
+        assert!(a.abs_diff(b) <= 2, "x {x}: {a} vs {b}");
+    }
+}
+
+#[test]
+fn a_drop_shadow_is_a_tinted_copy_under_the_content() {
+    let square = Rect::from_xywh(0.0, 0.0, 10.0, 10.0);
+    let shadow = Filter::DropShadow {
+        offset_x: Px(5.0),
+        offset_y: Px(0.0),
+        blur: Px(0.0),
+        color: BLUE,
+    };
+    let output = draw(&filtered(vec![shadow], square, RED), 1.0);
+    assert_eq!(output.rect, Rect::from_xywh(0.0, 0.0, 15.0, 10.0));
+    assert_eq!(pixel(&output, 7, 5), [255, 0, 0, 255], "the content covers its shadow");
+    assert_eq!(pixel(&output, 12, 5), [0, 0, 255, 255], "the shadow shows past it");
 }
 
 #[test]
