@@ -457,6 +457,52 @@ mod tests {
         );
     }
 
+    mod sticky_props {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn rect() -> impl Strategy<Value = Rect> {
+            (
+                0.0_f32..400.0,
+                0.0_f32..400.0,
+                1.0_f32..200.0,
+                1.0_f32..200.0,
+            )
+                .prop_map(|(x, y, w, h)| Rect::from_xywh(x, y, w, h))
+        }
+
+        proptest! {
+            // A sticky box that fits its constraint never leaves it, and one already inside the
+            // view by its inset does not move.
+            #[test]
+            fn a_sticky_box_stays_in_its_constraint(
+                frame in rect(),
+                view in rect(),
+                pad in 0.0_f32..300.0,
+                top in proptest::option::of(0.0_f32..50.0),
+                bottom in proptest::option::of(0.0_f32..50.0),
+            ) {
+                let constraint = Rect::from_xywh(
+                    frame.origin.x.0 - pad,
+                    frame.origin.y.0 - pad,
+                    2.0f32.mul_add(pad, frame.size.width.0),
+                    2.0f32.mul_add(pad, frame.size.height.0),
+                );
+                let insets = StickyInsets { top: top.map(Px), bottom: bottom.map(Px), ..StickyInsets::default() };
+                let shift = sticky_shift(frame, insets, constraint, view);
+                let moved_top = frame.origin.y.0 + shift.y.0;
+                prop_assert!(moved_top >= constraint.origin.y.0 - 1e-3);
+                prop_assert!(moved_top + frame.size.height.0 <= constraint.bottom().0 + 1e-3);
+                prop_assert!(shift.x.0.abs() < f32::EPSILON);
+                let inside_top = top.is_none_or(|t| frame.origin.y.0 >= view.origin.y.0 + t);
+                let inside_bottom = bottom.is_none_or(|b| frame.bottom().0 <= view.bottom().0 - b);
+                if inside_top && inside_bottom {
+                    prop_assert!(shift.y.0.abs() < f32::EPSILON);
+                }
+            }
+        }
+    }
+
     #[test]
     fn chains_run_outermost_first() {
         let clip = |parent: Option<u32>| ClipNode {

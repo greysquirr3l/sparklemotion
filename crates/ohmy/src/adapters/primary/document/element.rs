@@ -5,14 +5,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, AvailableSpace, Bounds, ContentMask, Element, ElementId, Entity, GlobalElementId,
-    InspectorElementId, LayoutId, Pixels, Size, Style, Window, px, relative,
+    App, AvailableSpace, Bounds, ContentMask, Element, ElementId, Entity, GlobalElementId, Hitbox,
+    HitboxBehavior, InspectorElementId, LayoutId, Pixels, Size, Style, Window, px, relative,
 };
 
 use crate::adapters::primary::paint::Painter;
 use crate::application::present_frame::Frame;
 
 use super::Sizing;
+use super::input;
 use super::media;
 use super::model::DocumentModel;
 
@@ -46,6 +47,20 @@ impl DocumentElement {
     }
 }
 
+/// What prepaint hands to paint.
+pub struct Prepainted {
+    frame: Option<Arc<Frame>>,
+    hitbox: Hitbox,
+}
+
+impl std::fmt::Debug for Prepainted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Prepainted")
+            .field("frame", &self.frame.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
 /// A definite width from what layout knows or offers.
 fn width_of(known: Size<Option<Pixels>>, available: Size<AvailableSpace>) -> Pixels {
     known.width.unwrap_or(match available.width {
@@ -56,7 +71,7 @@ fn width_of(known: Size<Option<Pixels>>, available: Size<AvailableSpace>) -> Pix
 
 impl Element for DocumentElement {
     type RequestLayoutState = ();
-    type PrepaintState = Option<Arc<Frame>>;
+    type PrepaintState = Prepainted;
 
     fn id(&self) -> Option<ElementId> {
         None
@@ -110,8 +125,12 @@ impl Element for DocumentElement {
         let media = match self.sizing {
             Sizing::Fill => media::for_bounds(bounds.size, window),
             Sizing::ContentHeight => media::for_content(bounds.size.width, window),
-        }?;
-        self.model.update(cx, |model, cx| model.frame(media, cx))
+        };
+        Prepainted {
+            frame: media
+                .and_then(|media| self.model.update(cx, |model, cx| model.frame(media, cx))),
+            hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        }
     }
 
     fn paint(
@@ -120,11 +139,17 @@ impl Element for DocumentElement {
         _inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _request_layout: &mut Self::RequestLayoutState,
-        frame: &mut Self::PrepaintState,
+        prepainted: &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {
-        if let Some(frame) = frame.as_ref()
+        input::on_scroll(
+            window,
+            self.model.clone(),
+            prepainted.hitbox.clone(),
+            bounds.origin,
+        );
+        if let Some(frame) = prepainted.frame.as_ref()
             && let Ok(mut painter) = self.painter.try_borrow_mut()
         {
             window.with_content_mask(Some(ContentMask { bounds }), |window| {

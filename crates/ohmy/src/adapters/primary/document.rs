@@ -34,6 +34,9 @@
 //! [`EngineOptions`] the document is made with.
 
 mod element;
+mod input;
+#[cfg(test)]
+mod input_tests;
 mod media;
 mod model;
 #[cfg(test)]
@@ -117,6 +120,11 @@ impl DocumentHandle {
     /// (snapshots, tests). `None` until a frame could be built.
     pub fn present(&self, media: MediaFeatures, cx: &mut App) -> Option<Arc<Frame>> {
         self.model.update(cx, |model, cx| model.frame(media, cx))
+    }
+
+    /// The frame painted last, if any.
+    pub fn frame(&self, cx: &App) -> Option<Arc<Frame>> {
+        self.model.read(cx).current()
     }
 
     /// The first element that matches `selector`.

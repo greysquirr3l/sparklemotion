@@ -59,7 +59,8 @@ impl EngineDocument {
         })
     }
 
-    /// Scrolls the document to `to`, clamped to its scroll range, and returns where it ended.
+    /// Scrolls the document to `to` and returns where it ended. Negative offsets become 0; the
+    /// caller clamps to the end of the content (the display list's scroll frame knows it).
     ///
     /// # Errors
     ///
@@ -67,8 +68,10 @@ impl EngineDocument {
     pub fn scroll_viewport_to(&mut self, to: Point) -> Result<Point, EngineError> {
         let (x, y) = offset(to);
         self.guard_mut("scroll_viewport_to", |doc| {
-            let now = doc.viewport_scroll();
-            doc.scroll_viewport_by(x - now.x, y - now.y);
+            doc.set_viewport_scroll(blitz_dom::Point {
+                x: x.max(0.0),
+                y: y.max(0.0),
+            });
             domain(doc.viewport_scroll())
         })
     }

@@ -40,6 +40,7 @@ pub mod oklab;
 pub mod path;
 pub mod region;
 pub mod resources;
+pub mod scroll;
 pub mod shadow;
 pub mod spatial;
 pub mod split;

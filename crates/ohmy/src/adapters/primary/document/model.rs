@@ -9,6 +9,7 @@ use gpui::{Context, EventEmitter};
 use crate::adapters::secondary::engine::{EngineDocument, EngineError, EngineOptions};
 use crate::application::build_display_list::BuildListError;
 use crate::application::present_frame::{Frame, FrameInput, PresentStats, Presenter};
+use crate::domain::geometry::Point;
 use crate::domain::viewport::MediaFeatures;
 
 use super::DocumentEvent;
@@ -148,6 +149,25 @@ impl DocumentModel {
         }
     }
 
+    /// Scrolls what is under `point` (document CSS pixels) by `by` without a resolve or a
+    /// display list build, and keeps the engine's offset in step for hit testing and the next
+    /// build. Returns false when nothing could scroll, so the event can go elsewhere.
+    pub(super) fn scroll(&mut self, point: Point, by: Point, cx: &mut Context<'_, Self>) -> bool {
+        let Some((moved, node)) = self.presenter.scroll(point, by) else {
+            return false;
+        };
+        let synced = if self.engine.root() == Some(node) {
+            self.engine.scroll_viewport_to(moved.to).map(drop)
+        } else {
+            self.engine.scroll_to(node, moved.to).map(drop)
+        };
+        if let Err(error) = synced {
+            cx.emit(DocumentEvent::Failed(error.to_string()));
+        }
+        cx.notify();
+        true
+    }
+
     /// The height of the document laid out for `media`, in CSS pixels.
     pub(super) fn content_height(
         &mut self,
@@ -161,6 +181,11 @@ impl DocumentModel {
             .root()
             .and_then(|root| self.engine.rect_of(root).ok())
             .map_or(0.0, |rect| rect.size.height.0.max(0.0))
+    }
+
+    /// The frame presented last.
+    pub(super) fn current(&self) -> Option<Arc<Frame>> {
+        self.presenter.current()
     }
 
     /// True while an animation runs or a resource is still to be taken in.
