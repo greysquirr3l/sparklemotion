@@ -1,9 +1,13 @@
 //! Pointer and wheel input on a document: what the element registers in paint.
 
-use gpui::{DispatchPhase, Entity, Hitbox, Pixels, ScrollEvent, Window, px};
+use gpui::{
+    DispatchPhase, Entity, Hitbox, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, ScrollEvent, Window, px,
+};
 
 use crate::domain::geometry::{Point, Px};
 
+use super::events;
 use super::model::DocumentModel;
 
 /// How far one wheel line scrolls, in CSS pixels.
@@ -36,5 +40,47 @@ pub(super) fn on_scroll(
         if model.update(cx, |model, cx| model.scroll(at, by, cx)) {
             cx.stop_propagation();
         }
+    });
+}
+
+/// Hover, press and click. Hover follows the pointer while it is over the document's hitbox
+/// and clears when it leaves; a click is a primary press and release on the document.
+pub(super) fn on_pointer(
+    window: &mut Window,
+    model: &Entity<DocumentModel>,
+    hitbox: &Hitbox,
+    origin: gpui::Point<Pixels>,
+) {
+    let (moved, area) = (model.clone(), hitbox.clone());
+    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+        if phase != DispatchPhase::Bubble {
+            return;
+        }
+        if area.is_hovered(window) {
+            let at = to_document(event.position, origin);
+            moved.update(cx, |model, cx| model.pointer_move(at, cx));
+        } else {
+            moved.update(cx, DocumentModel::pointer_leave);
+        }
+    });
+    let (pressed, area) = (model.clone(), hitbox.clone());
+    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+        if phase != DispatchPhase::Bubble
+            || event.button != MouseButton::Left
+            || !area.is_hovered(window)
+        {
+            return;
+        }
+        let at = to_document(event.position, origin);
+        pressed.update(cx, |model, cx| model.pointer_down(at, cx));
+    });
+    let released = model.clone();
+    window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+        if phase != DispatchPhase::Bubble || event.button != MouseButton::Left {
+            return;
+        }
+        let at = to_document(event.position, origin);
+        let deliveries = released.update(cx, |model, cx| model.pointer_up(at, cx));
+        events::deliver(deliveries, window, cx);
     });
 }

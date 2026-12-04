@@ -137,3 +137,151 @@ fn input_a_sticky_header_stays_pinned_while_content_scrolls_under_it() {
         assert_eq!(top_of(&page, vcx, "body"), body);
     }
 }
+
+fn has(
+    page: &Entity<HtmlDocument>,
+    vcx: &mut VisualTestContext,
+    id: &str,
+    state: crate::domain::element_state::ElementState,
+) -> bool {
+    vcx.update(|_, cx| {
+        let handle = page.read(cx).handle();
+        let node = handle
+            .query_selector(cx, &format!("#{id}"))
+            .expect("parses")
+            .expect("found");
+        handle
+            .read(cx, |doc| doc.has_state(node, state))
+            .expect("an element")
+    })
+}
+
+const BOXES: &str = "<div id=outer><div id=a></div><div id=b></div></div><div id=other></div>";
+const BOX_CSS: &str = "#outer{height:100px}#a,#b{height:50px}#a{cursor:pointer}#other{height:50px}";
+
+#[test]
+fn input_hover_reaches_the_ancestors_and_sets_the_cursor() {
+    use crate::domain::element_state::ElementState::Hover;
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(&mut cx, BOXES, BOX_CSS);
+    vcx.simulate_mouse_move(point(px(10.0), px(10.0)), None, Modifiers::default());
+    assert!(has(&page, vcx, "a", Hover));
+    assert!(
+        has(&page, vcx, "outer", Hover),
+        ":hover matches the ancestors"
+    );
+    assert!(!has(&page, vcx, "b", Hover));
+    let cursor = vcx.read(|cx| page.read(cx).model.read(cx).cursor());
+    assert_eq!(cursor, gpui::CursorStyle::PointingHand);
+    vcx.simulate_mouse_move(point(px(10.0), px(120.0)), None, Modifiers::default());
+    assert!(!has(&page, vcx, "a", Hover));
+    assert!(!has(&page, vcx, "outer", Hover));
+    assert!(has(&page, vcx, "other", Hover));
+    let cursor = vcx.read(|cx| page.read(cx).model.read(cx).cursor());
+    assert_eq!(cursor, gpui::CursorStyle::Arrow);
+}
+
+#[test]
+fn input_clicks_bubble_to_handlers_and_go_to_the_common_ancestor() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(&mut cx, BOXES, BOX_CSS);
+    let seen: Rc<RefCell<Vec<(String, String)>>> = Rc::default();
+    let names = vcx.update(|_, cx| {
+        let handle = page.read(cx).handle();
+        ["outer", "a", "b"].map(|id| {
+            handle
+                .query_selector(cx, &format!("#{id}"))
+                .expect("parses")
+                .expect("found")
+        })
+    });
+    let name = move |node| {
+        ["outer", "a", "b"]
+            .into_iter()
+            .zip(names)
+            .find(|(_, n)| *n == node)
+            .map_or_else(|| "?".to_owned(), |(s, _)| s.to_owned())
+    };
+    for selector in ["#a", "#outer"] {
+        let seen = Rc::clone(&seen);
+        vcx.update(|_, cx| {
+            page.update(cx, |page, cx| {
+                page.on_click(
+                    selector,
+                    move |event, _, _| {
+                        seen.borrow_mut()
+                            .push((name(event.target), name(event.current_target)));
+                    },
+                    cx,
+                )
+            })
+        })
+        .expect("a valid selector");
+    }
+    assert!(
+        vcx.update(|_, cx| page.update(cx, |page, cx| page.on_click("#[", |_, _, _| {}, cx)))
+            .is_err()
+    );
+
+    vcx.simulate_click(point(px(10.0), px(10.0)), Modifiers::default());
+    assert_eq!(
+        *seen.borrow(),
+        [
+            ("a".to_owned(), "a".to_owned()),
+            ("a".to_owned(), "outer".to_owned())
+        ]
+    );
+    seen.borrow_mut().clear();
+    // Pressed on #a, released on #b: the click goes to #outer, which holds both.
+    vcx.simulate_mouse_down(
+        point(px(10.0), px(10.0)),
+        gpui::MouseButton::Left,
+        Modifiers::default(),
+    );
+    assert!(has(
+        &page,
+        vcx,
+        "a",
+        crate::domain::element_state::ElementState::Active
+    ));
+    vcx.simulate_mouse_up(
+        point(px(10.0), px(60.0)),
+        gpui::MouseButton::Left,
+        Modifiers::default(),
+    );
+    assert!(!has(
+        &page,
+        vcx,
+        "a",
+        crate::domain::element_state::ElementState::Active
+    ));
+    assert_eq!(*seen.borrow(), [("outer".to_owned(), "outer".to_owned())]);
+}
+
+#[test]
+fn input_a_submit_button_submits_its_form() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        "<form id=f><button id=go>Go</button></form><button id=loose>No form</button>",
+        "button{display:block;height:30px;width:100px}",
+    );
+    let submits = Rc::new(Cell::new(0));
+    let count = Rc::clone(&submits);
+    vcx.update(|_, cx| {
+        page.update(cx, |page, cx| {
+            page.on_submit("form", move |_, _, _| count.set(count.get() + 1), cx)
+        })
+    })
+    .expect("a valid selector");
+    vcx.simulate_click(point(px(10.0), px(10.0)), Modifiers::default());
+    assert_eq!(submits.get(), 1);
+    vcx.simulate_click(point(px(10.0), px(40.0)), Modifiers::default());
+    assert_eq!(submits.get(), 1, "a button outside a form submits nothing");
+}

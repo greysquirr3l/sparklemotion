@@ -149,6 +149,9 @@ impl Element for DocumentElement {
             prepainted.hitbox.clone(),
             bounds.origin,
         );
+        input::on_pointer(window, &self.model, &prepainted.hitbox, bounds.origin);
+        let cursor = self.model.read(cx).cursor();
+        window.set_cursor_style(cursor, &prepainted.hitbox);
         if let Some(frame) = prepainted.frame.as_ref()
             && let Ok(mut painter) = self.painter.try_borrow_mut()
         {

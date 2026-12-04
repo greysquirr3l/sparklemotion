@@ -33,7 +33,9 @@
 //! answers change. The capability table the shim consults is part of the
 //! [`EngineOptions`] the document is made with.
 
+mod cursor;
 mod element;
+mod events;
 mod input;
 #[cfg(test)]
 mod input_tests;
@@ -59,6 +61,7 @@ use crate::domain::ids::NodeId;
 use crate::domain::viewport::MediaFeatures;
 
 pub use element::DocumentElement;
+pub use events::{DomEvent, DomEventKind};
 pub use model::DocumentModel;
 
 /// How the document is sized in its parent's layout.
@@ -258,6 +261,97 @@ impl HtmlDocument {
         self.handle().update(cx, |doc| {
             let root = doc.root().ok_or(EngineError::NodeNotFound(NodeId(0)))?;
             doc.set_custom_property(root, name, value)
+        })
+    }
+
+    /// Calls `handler` when an element matching `selector`, or one inside it, is clicked. The
+    /// event bubbles: a click on a nested element reaches handlers on its ancestors too, each
+    /// with its own `current_target`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidSelector`] when the selector does not parse.
+    pub fn on_click(
+        &mut self,
+        selector: &str,
+        handler: impl Fn(&DomEvent, &mut Window, &mut App) + 'static,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), EngineError> {
+        self.on(DomEventKind::Click, selector, handler, cx)
+    }
+
+    /// Calls `handler` when a form matching `selector` is submitted: a submit button inside it
+    /// was clicked.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidSelector`] when the selector does not parse.
+    pub fn on_submit(
+        &mut self,
+        selector: &str,
+        handler: impl Fn(&DomEvent, &mut Window, &mut App) + 'static,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), EngineError> {
+        self.on(DomEventKind::Submit, selector, handler, cx)
+    }
+
+    /// Calls `handler` as the value of a form control matching `selector` changes while the
+    /// user types. The form controls fire it (T13).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidSelector`] when the selector does not parse.
+    pub fn on_input(
+        &mut self,
+        selector: &str,
+        handler: impl Fn(&DomEvent, &mut Window, &mut App) + 'static,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), EngineError> {
+        self.on(DomEventKind::Input, selector, handler, cx)
+    }
+
+    /// Calls `handler` when the value of a form control matching `selector` is committed. The
+    /// form controls fire it (T13).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidSelector`] when the selector does not parse.
+    pub fn on_change(
+        &mut self,
+        selector: &str,
+        handler: impl Fn(&DomEvent, &mut Window, &mut App) + 'static,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), EngineError> {
+        self.on(DomEventKind::Change, selector, handler, cx)
+    }
+
+    /// Calls `handler` when something is dropped on an element matching `selector`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidSelector`] when the selector does not parse.
+    pub fn on_drop(
+        &mut self,
+        selector: &str,
+        handler: impl Fn(&DomEvent, &mut Window, &mut App) + 'static,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), EngineError> {
+        let kind = DomEventKind::Drop {
+            paths: Vec::new(),
+            dragged: None,
+        };
+        self.on(kind, selector, handler, cx)
+    }
+
+    fn on(
+        &self,
+        kind: DomEventKind,
+        selector: &str,
+        handler: impl Fn(&DomEvent, &mut Window, &mut App) + 'static,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), EngineError> {
+        self.model.update(cx, |model, _| {
+            model.add_handler(kind, selector, Rc::new(handler))
         })
     }
 

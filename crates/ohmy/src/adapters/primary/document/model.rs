@@ -13,6 +13,11 @@ use crate::domain::geometry::Point;
 use crate::domain::viewport::MediaFeatures;
 
 use super::DocumentEvent;
+use super::events::{DomEventKind, Handler, Handlers};
+
+mod pointer;
+
+pub(super) use pointer::Pointer;
 
 /// The engine document behind an [`HtmlDocument`](super::HtmlDocument), in its own entity so a
 /// [`DocumentHandle`](super::DocumentHandle) can read and edit it without the view.
@@ -24,6 +29,8 @@ pub struct DocumentModel {
     /// Changed by every edit, so the presenter knows the last frame is stale.
     revision: u64,
     epoch: Instant,
+    pointer: Pointer,
+    handlers: Handlers,
 }
 
 impl EventEmitter<DocumentEvent> for DocumentModel {}
@@ -64,6 +71,8 @@ impl DocumentModel {
             presenter: Presenter::default(),
             revision: 0,
             epoch: Instant::now(),
+            pointer: Pointer::default(),
+            handlers: Handlers::default(),
         })
     }
 
@@ -181,6 +190,23 @@ impl DocumentModel {
             .root()
             .and_then(|root| self.engine.rect_of(root).ok())
             .map_or(0.0, |rect| rect.size.height.0.max(0.0))
+    }
+
+    /// Adds a handler for events of `kind` on elements that match `selector`.
+    pub(super) fn add_handler(
+        &mut self,
+        kind: DomEventKind,
+        selector: &str,
+        handler: Handler,
+    ) -> Result<(), EngineError> {
+        self.engine.query_selector(selector)?;
+        self.handlers.add(kind, selector.to_owned(), handler);
+        Ok(())
+    }
+
+    /// The cursor the element under the pointer asks for.
+    pub(super) const fn cursor(&self) -> gpui::CursorStyle {
+        self.pointer.cursor
     }
 
     /// The frame presented last.
