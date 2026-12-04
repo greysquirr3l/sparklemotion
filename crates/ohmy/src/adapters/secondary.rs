@@ -4,3 +4,7 @@
 
 #[cfg(feature = "document")]
 pub mod engine;
+#[cfg(feature = "raster-effects")]
+pub mod raster;
+#[cfg(test)]
+mod test_font;

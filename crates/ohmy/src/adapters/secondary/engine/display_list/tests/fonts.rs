@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use super::test_font::{fvar_weight, ttf, ttf_with};
+use crate::adapters::secondary::test_font::{fvar_weight, ttf, ttf_with};
 use crate::adapters::secondary::engine::{EmbeddedLoader, EngineDocument, EngineOptions};
 use crate::domain::build_report::{DiagnosticKind, DisplayListBuild};
 use crate::domain::font::{FontStyle, FontTag, FontVariation};
@@ -144,4 +144,21 @@ fn runs_of_one_font_and_one_weight_share_their_variation_list() {
         runs.windows(2)
             .all(|w| std::sync::Arc::ptr_eq(&w[0].variations, &w[1].variations))
     );
+}
+
+#[test]
+fn the_generated_font_parses_and_reports_its_facts() {
+    use crate::adapters::secondary::engine::display_list::font_meta;
+    use crate::domain::font::FontStyle;
+
+    let bytes = ttf("Ohmy Test", 700, true);
+    let facts = font_meta::read(&bytes, 0);
+    assert_eq!(facts.metadata.family_name.as_deref(), Some("Ohmy Test"));
+    assert_eq!(facts.metadata.weight, 700);
+    assert_eq!(facts.metadata.style, FontStyle::Italic);
+    assert!(!facts.metadata.is_color);
+    assert_eq!(facts.metadata.variations.len(), 0);
+    let upright = font_meta::read(&ttf("Ohmy Test", 400, false), 0);
+    assert_eq!(upright.metadata.style, FontStyle::Normal);
+    assert_eq!(upright.metadata.weight, 400);
 }

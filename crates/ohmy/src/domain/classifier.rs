@@ -386,10 +386,72 @@ fn context_contents(list: &DisplayList) -> Vec<Option<ContextContent>> {
     contents
 }
 
+/// For each stacking context that must be rasterised because a descendant reads what it has
+/// painted so far, the reason.
+///
+/// A blend mode mixes with its backdrop, the content of the nearest enclosing stacking context
+/// (CSS Compositing 1, 3.1: every stacking context is an isolated group). A backdrop filter
+/// reads up to the nearest backdrop root (Filter Effects 2, 4: filter, opacity below 1, mask,
+/// blend mode or backdrop filter). Rasterising only the descendant would give it a transparent
+/// backdrop, so the raster part has to start at that ancestor. With no such ancestor the
+/// backdrop is the page, and the descendant keeps its own decision.
+fn backdrop_groups(list: &DisplayList) -> Vec<Option<RasterReason>> {
+    let items = list.items();
+    let mut groups = vec![None; items.len()];
+    let mut open: Vec<(usize, bool)> = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        match item {
+            DisplayItem::PushStackingContext(ctx) => {
+                let wanted = if !ctx.backdrop_filters.is_empty() {
+                    open.iter()
+                        .rev()
+                        .find(|(_, root)| *root)
+                        .map(|(at, _)| (*at, RasterReason::BackdropFilter))
+                } else if ctx.blend_mode == BlendMode::Normal {
+                    None
+                } else {
+                    open.last().map(|(at, _)| (*at, RasterReason::BlendMode))
+                };
+                if let Some((at, reason)) = wanted
+                    && let Some(slot) = groups.get_mut(at)
+                {
+                    slot.get_or_insert(reason);
+                }
+                open.push((index, is_backdrop_root(ctx)));
+            }
+            DisplayItem::PopStackingContext(_) => {
+                open.pop();
+            }
+            DisplayItem::Fill(_)
+            | DisplayItem::Border(_)
+            | DisplayItem::BoxShadow(_)
+            | DisplayItem::GlyphRun(_)
+            | DisplayItem::Image(_)
+            | DisplayItem::Path(_)
+            | DisplayItem::PushClip(_)
+            | DisplayItem::PopClip(_) => {}
+        }
+    }
+    groups
+}
+
+/// True when the context bounds what a backdrop filter inside it can read.
+fn is_backdrop_root(ctx: &PushStackingContextItem) -> bool {
+    !ctx.filters.is_empty()
+        || !ctx.opacity.is_opaque()
+        || ctx.mask.is_some()
+        || ctx.blend_mode != BlendMode::Normal
+        || !ctx.backdrop_filters.is_empty()
+}
+
 /// Classifies every item of a list, in order. A pop item gets the decision of its push, and
 /// everything inside a raster scope gets [`RasterReason::InsideRasterGroup`].
+///
+/// A stacking context that holds a blending or backdrop-filtered descendant is rasterised
+/// whole, so the descendant's backdrop is in the same raster.
 #[must_use]
 pub fn classify_list(list: &DisplayList) -> Vec<Decision> {
+    let groups = backdrop_groups(list);
     let contents = context_contents(list);
     let mut scopes: Vec<Decision> = Vec::new();
     let mut raster_depth = 0_usize;
@@ -403,8 +465,13 @@ pub fn classify_list(list: &DisplayList) -> Vec<Decision> {
                     .copied()
                     .flatten()
                     .unwrap_or(ContextContent::Multiple);
+                let own = classify_stacking_context(ctx, content);
+                let own = match groups.get(index).copied().flatten() {
+                    Some(reason) if own.is_native() => raster(reason),
+                    Some(_) | None => own,
+                };
                 open_scope(
-                    classify_stacking_context(ctx, content),
+                    own,
                     inside,
                     &mut scopes,
                     &mut raster_depth,

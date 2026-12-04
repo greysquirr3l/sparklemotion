@@ -683,6 +683,36 @@
             "height": 152.0
           }
         },
+        "border_box": {
+          "rect": {
+            "origin": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "size": {
+              "width": 800.0,
+              "height": 152.0
+            }
+          },
+          "radii": {
+            "top_left": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "top_right": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bottom_right": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bottom_left": {
+              "x": 0.0,
+              "y": 0.0
+            }
+          }
+        },
         "opacity": 1.0,
         "transform": "Identity",
         "filters": [],

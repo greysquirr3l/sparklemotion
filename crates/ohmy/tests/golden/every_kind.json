@@ -1089,6 +1089,36 @@
             "height": 36.0
           }
         },
+        "border_box": {
+          "rect": {
+            "origin": {
+              "x": 4.0,
+              "y": 400.0
+            },
+            "size": {
+              "width": 30.0,
+              "height": 30.0
+            }
+          },
+          "radii": {
+            "top_left": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "top_right": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bottom_right": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bottom_left": {
+              "x": 0.0,
+              "y": 0.0
+            }
+          }
+        },
         "opacity": 0.5,
         "transform": {
           "Affine": {
@@ -1171,6 +1201,36 @@
           "size": {
             "width": 40.0,
             "height": 40.0
+          }
+        },
+        "border_box": {
+          "rect": {
+            "origin": {
+              "x": 4.0,
+              "y": 434.0
+            },
+            "size": {
+              "width": 40.0,
+              "height": 40.0
+            }
+          },
+          "radii": {
+            "top_left": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "top_right": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bottom_right": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bottom_left": {
+              "x": 0.0,
+              "y": 0.0
+            }
           }
         },
         "opacity": 1.0,
@@ -1498,6 +1558,36 @@
             "height": 30.0
           }
         },
+        "border_box": {
+          "rect": {
+            "origin": {
+              "x": 314.0,
+              "y": 24.0
+            },
+            "size": {
+              "width": 30.0,
+              "height": 30.0
+            }
+          },
+          "radii": {
+            "top_left": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "top_right": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bottom_right": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bottom_left": {
+              "x": 0.0,
+              "y": 0.0
+            }
+          }
+        },
         "opacity": 1.0,
         "transform": "Identity",
         "filters": [],
@@ -1567,6 +1657,36 @@
           "size": {
             "width": 30.0,
             "height": 30.0
+          }
+        },
+        "border_box": {
+          "rect": {
+            "origin": {
+              "x": 304.0,
+              "y": 14.0
+            },
+            "size": {
+              "width": 30.0,
+              "height": 30.0
+            }
+          },
+          "radii": {
+            "top_left": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "top_right": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bottom_right": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bottom_left": {
+              "x": 0.0,
+              "y": 0.0
+            }
           }
         },
         "opacity": 1.0,

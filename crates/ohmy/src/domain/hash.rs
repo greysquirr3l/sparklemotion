@@ -57,17 +57,29 @@ fn mix_color(state: &mut u64, value: &Rgba) {
     );
 }
 
+/// Steps per CSS pixel at which positions and sizes are hashed: 1/64 of a device pixel even at
+/// 4x, so content that hashes the same draws the same pixels.
+const GRID: f32 = 256.0;
+
+/// Mixes a length into the hash on the [`GRID`]. Content measured from a different origin picks
+/// up rounding noise in the last bits (`(x + r cos a) - x` is not exactly `r cos a`), and a hash
+/// of the exact bits would treat a moved subtree as new content.
+fn length(state: &mut u64, value: f32) {
+    // `+ 0.0` folds -0.0 into 0.0, which rounding produces for tiny negative noise.
+    number(state, (value * GRID).round() + 0.0);
+}
+
 /// Mixes a point into the hash, relative to `origin`.
 fn mix_point(state: &mut u64, value: Point, origin: Point) {
-    number(state, value.x.get() - origin.x.get());
-    number(state, value.y.get() - origin.y.get());
+    length(state, value.x.get() - origin.x.get());
+    length(state, value.y.get() - origin.y.get());
 }
 
 /// Mixes a rectangle into the hash, relative to `origin`.
 fn mix_rect(state: &mut u64, value: Rect, origin: Point) {
     mix_point(state, value.origin, origin);
-    number(state, value.size.width.get());
-    number(state, value.size.height.get());
+    length(state, value.size.width.get());
+    length(state, value.size.height.get());
 }
 
 /// Mixes a radius into the hash.
@@ -465,6 +477,14 @@ fn mix_context_item(
 ) {
     integer(state, 8);
     mix_rect(state, value.bounds, origin);
+    mix_rounded_rect(state, value.border_box, origin);
+    integer(
+        state,
+        match value.isolation {
+            super::stacking::Isolation::Auto => 0,
+            super::stacking::Isolation::Isolate => 1,
+        },
+    );
     number(state, value.opacity.get());
     mix_transform(state, &value.transform);
     integer(state, value.filters.len() as u64);
@@ -601,6 +621,30 @@ mod tests {
             content_hash(&moved, Point::new(Px(11.0), Px(0.0))),
             "the same shape at another place hashes the same"
         );
+    }
+
+    #[test]
+    fn rounding_noise_from_the_move_does_not_change_the_hash() {
+        // 70.25 + 12 cos(30 deg) - 59.857... carries different low bits than the same sum at 20.
+        let at = |cx: f32| {
+            let x = 12.0_f32.mul_add(30.0_f32.to_radians().cos(), cx);
+            let origin = Point::new(Px(cx - 12.0), Px(0.0));
+            content_hash(&[fill(x)], origin)
+        };
+        assert_eq!(at(20.0), at(70.25));
+        assert_eq!(at(20.0), at(1234.567));
+    }
+
+    #[test]
+    fn a_visible_change_of_position_or_size_still_changes_the_hash() {
+        let origin = Point::default();
+        let base = content_hash(&[fill(1.0)], origin);
+        assert_ne!(base, content_hash(&[fill(1.0 + 1.0 / 64.0)], origin));
+        let mut wider = fill(1.0);
+        if let DisplayItem::Fill(item) = &mut wider {
+            item.shape.rect.size.width = Px(10.0 + 1.0 / 64.0);
+        }
+        assert_ne!(base, content_hash(&[wider], origin));
     }
 
     #[test]

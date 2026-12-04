@@ -264,10 +264,69 @@ and recoloured.
 **Caches.** Resource ids are per table, so the caches key on the identity of the bytes (the
 `Arc` the engine keeps between builds) and hold a clone so the address cannot be reused. Images
 are decoded once (BGRA, the file's orientation applied, failures cached too) and an image no
-frame used is released with `Window::drop_image` at the end of the next frame. Raster output is
-released at the start of the next frame; caching it is T10's job. `Painter::stats` counts frames,
-font registrations, image decodes and raster images, which is how the tests prove that an
-unchanged frame creates nothing.
+frame used is released with `Window::drop_image` at the end of the next frame. `Painter::stats`
+counts frames, font registrations, image decodes, raster images and raster cache hits, which is
+how the tests prove that an unchanged frame creates nothing.
+
+**Raster cache (T10).** The painter, not the rasteriser, owns the cache, because only the painter
+can keep the `Arc<RenderImage>`: a hit costs no rasterisation, no decode and no new atlas tile.
+`RasterPort` stays one method; the port is a pure function of its request. The key
+(`RasterKey`) is a content hash of the part, measured from the corner of the area it covers and
+quantised to 1/256 CSS px, plus the reason and device scale. Content that only moved keeps its
+key, and the raster is placed at the new position. Resource ids are per table, so the key mixes
+in the address of each referenced font's and image's bytes, and the entry holds those `Arc`s so
+the address cannot be reused while the key exists. Entries live under a budget (512 entries,
+64 MiB by default). An entry the current frame drew is never evicted. The others go least
+recently used first, and an evicted image is dropped from GPUI's atlas at the start of the next
+frame, after the frame that last used it has been presented. GPUI snaps `paint_image` bounds to
+device pixels itself (`Window::snap_bounds`), so a raster sized in whole device pixels lands 1:1
+at a fractional CSS position. Tests: a 118-hexagon table with one cell hovered rasterises one
+part, and leaving the cell rasterises none. Ten simulated seconds of an animated blur (a new
+raster every frame) keep the cache within its budget, leave at most the budget in GPUI's atlas
+(checked with `has_image_atlas_entry`), and show the element in every sampled frame.
+
+**Backdrops (T10).** GPUI cannot read back what it has drawn, so a blend mode or backdrop
+filter can only see a backdrop that is inside its own raster. The classifier therefore
+rasterises the group the effect reads from: the nearest enclosing stacking context for
+`mix-blend-mode` (every stacking context is an isolated group, CSS Compositing 1, 3.1), the
+nearest backdrop root for `backdrop-filter` (filter, opacity below 1, mask, blend mode or
+backdrop filter, Filter Effects 2, 4). With no such ancestor the backdrop is the page, which no
+part holds: the rasteriser refuses it and the painter draws the native approximation (normal
+blending, no backdrop filter) and reports `RasterFailed`. Rasterising the whole page in that case
+was rejected: it would redraw and re-key the page on the CPU whenever anything on it changed.
+`PushStackingContextItem::border_box` carries the element's border box and radii, which clip the
+filtered backdrop.
+
+**Rasteriser choice (T10).** The `raster-effects` adapter uses tiny-skia 0.12 rather than
+vello_cpu. The grounds are dependency and fit, not a speed comparison: no vello_cpu benchmark
+was run, because vello_cpu is not in the lock file and measuring it would mean adding and vetting
+a new crate family. tiny-skia was already in `Cargo.lock` through resvg (gpui-pre), so the
+feature adds no crate (ttf-parser, for glyph outlines, is likewise already locked). It builds on
+stable 1.100.1, stores premultiplied RGBA8, which is what the painter hands GPUI after
+demultiplying, and offers the pieces the effects need: paths with even-odd and winding rules,
+anti-aliased coverage masks (clips, `mask-image` alpha and luminance), the W3C blend modes, and
+pixmap compositing with opacity. What it lacks is done here on top of it: gradients are
+sampled densely so stops interpolate premultiplied in the gradient's colour space (tiny-skia
+interpolates straight sRGB); `blur()` is the spec's three box blurs on premultiplied pixels;
+colour filters demultiply, apply their matrix and premultiply as explicit steps; and 3D
+transforms with perspective, which tiny-skia's affine pipeline cannot draw, are drawn flat and
+resampled through the inverse plane homography. If a raster effect misses the frame budget, the
+plan's answer is the GPU path (IMPLEMENTATION_PLAN, the GPUI fork task), not a second CPU
+rasteriser; a vello_cpu comparison is worth running only if profiling shows tiny-skia itself is
+the cost.
+
+**Rasteriser coverage (T10).** Drawn: fills (solid, multi-stop, radial, conic, repeating),
+borders (solid; other styles drawn solid), box shadows (outset and inset, spread-adjusted radii,
+blur sigma = radius / 2), paths, images (`object-fit`, centred, rounded), text from glyph outlines
+(variable axes, synthetic bold and italic, decorations, text shadows), rect, rounded and path
+clips, group opacity, all `filter` functions, `mask-image`, `mix-blend-mode`, `backdrop-filter`,
+2D transforms and perspective. Refused, so the painter approximates: colour-font text, content a
+transform puts behind the viewer, a filter under a skew or uneven scale, a context with both
+`filter` and `backdrop-filter`, and a blend or backdrop filter whose backdrop is the page.
+Not modelled: `backface-visibility` and `transform-style: preserve-3d` (each 3D context is
+flattened). Colour spaces and two numerics still need Chrome reference images (T20): colour
+filters run in sRGB-encoded values, `drop-shadow()` uses its blur as the deviation, and a
+backdrop blur reads transparent past the raster edge.
 
 **Fonts.** A glyph run carries Parley's glyph ids for one exact face (bytes and index), and GPUI
 finds a face only by family, weight and style. Measured on macOS: two faces can share all three

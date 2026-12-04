@@ -381,25 +381,3 @@ pub(super) fn path(window: &mut Window, scope: &mut Scope<'_>, item: &PathItem) 
         Err(_) => scope.report.note(item.node, DegradedKind::PaintFailed),
     }
 }
-
-/// The area a primitive covers, for raster requests and for clip fallbacks. Path bounds include
-/// control points, so they can be larger than the curve.
-#[must_use]
-pub(super) fn path_bounds(commands: &[PathCommand]) -> Option<Rect> {
-    let mut points = commands.iter().flat_map(|command| match command {
-        PathCommand::MoveTo(p) | PathCommand::LineTo(p) => vec![*p],
-        PathCommand::QuadTo(a, b) => vec![*a, *b],
-        PathCommand::CubicTo(a, b, c) => vec![*a, *b, *c],
-        PathCommand::Close => Vec::new(),
-    });
-    let first = points.next()?;
-    let (mut x0, mut y0, mut x1, mut y1) =
-        (first.x.get(), first.y.get(), first.x.get(), first.y.get());
-    for p in points {
-        x0 = x0.min(p.x.get());
-        y0 = y0.min(p.y.get());
-        x1 = x1.max(p.x.get());
-        y1 = y1.max(p.y.get());
-    }
-    Some(Rect::from_xywh(x0, y0, x1 - x0, y1 - y0))
-}

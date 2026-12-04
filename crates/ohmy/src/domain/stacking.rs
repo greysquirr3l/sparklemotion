@@ -2,7 +2,7 @@
 
 use super::color::Rgba;
 use super::fill::Fill;
-use super::geometry::{Affine2, Matrix3d, Px, Rect};
+use super::geometry::{Affine2, Matrix3d, Px, Rect, RoundedRect};
 use super::ids::{NodeId, ResourceId};
 
 /// Opacity, always within 0 to 1.
@@ -200,6 +200,9 @@ pub struct PushStackingContextItem {
     pub node: NodeId,
     /// Bounds of the context's content, used to size an offscreen group.
     pub bounds: Rect,
+    /// The element's border box with its corner radii, in document space before the
+    /// transform. `backdrop-filter` shows the filtered backdrop inside it.
+    pub border_box: RoundedRect,
     /// Group opacity.
     pub opacity: Opacity,
     /// Transform of the subtree.
@@ -217,12 +220,14 @@ pub struct PushStackingContextItem {
 }
 
 impl PushStackingContextItem {
-    /// A context that changes nothing: opaque, untransformed, unfiltered.
+    /// A context that changes nothing: opaque, untransformed, unfiltered, with a square border
+    /// box over `bounds`.
     #[must_use]
     pub const fn plain(node: NodeId, bounds: Rect) -> Self {
         Self {
             node,
             bounds,
+            border_box: RoundedRect::square(bounds),
             opacity: Opacity::OPAQUE,
             transform: Transform::Identity,
             filters: Vec::new(),

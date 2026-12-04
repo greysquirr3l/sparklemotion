@@ -4,6 +4,14 @@
 //! em, the ascent is 800 and the descent 200. Text set in it therefore has the same glyph
 //! positions, baseline and line height on every machine, which is what lets the goldens pin
 //! where text goes. Fonts are never committed to the repository, so the bytes are made here.
+//! [`ttf_boxes`] gives the glyphs a box outline, for the rasteriser's tests.
+
+// Only the engine's and the rasteriser's tests set text.
+#![cfg(any(feature = "document", feature = "raster-effects"))]
+#![cfg_attr(
+    not(all(feature = "document", feature = "raster-effects")),
+    expect(dead_code, reason = "each feature's tests use part of the builder")
+)]
 
 /// Units per em.
 const EM: u16 = 1000;
@@ -177,7 +185,37 @@ pub(super) fn ttf(family: &str, weight: u16, italic: bool) -> Vec<u8> {
     ttf_with(family, weight, italic, Vec::new())
 }
 
-/// Like [`ttf`], with more tables added.
+/// Where a box glyph's outline sits, in font units: x from 100 to 500, y from 0 to 700.
+pub(super) const BOX: [i16; 4] = [100, 0, 500, 700];
+
+/// Like [`ttf`], but every glyph after the space is a filled box ([`BOX`]), so a rasteriser
+/// has an outline to draw. Advances and metrics are unchanged.
+pub(super) fn ttf_boxes(family: &str) -> Vec<u8> {
+    let [x0, y0, x1, y1] = BOX;
+    let mut glyph = Vec::new();
+    for v in [1, x0, y0, x1, y1, 3, 0] {
+        glyph.extend_from_slice(&v.to_be_bytes()); // contours, bbox, end point, no instructions
+    }
+    glyph.extend_from_slice(&[1; 4]); // four on-curve points, two-byte deltas
+    for v in [x0, x1 - x0, 0, x0 - x1, y0, 0, y1 - y0, 0] {
+        glyph.extend_from_slice(&v.to_be_bytes());
+    }
+    glyph.resize(36, 0); // short loca counts in words
+    let glyphs = LAST - FIRST + 2;
+    let mut glyf = Vec::new();
+    let mut loca = Vec::new();
+    for id in 0..glyphs {
+        u16s(&mut loca, &[u16::try_from(glyf.len() / 2).unwrap_or(0)]);
+        // .notdef and the space stay empty.
+        if id >= 2 {
+            glyf.extend_from_slice(&glyph);
+        }
+    }
+    u16s(&mut loca, &[u16::try_from(glyf.len() / 2).unwrap_or(0)]);
+    ttf_with(family, 400, false, vec![(b"glyf", glyf), (b"loca", loca)])
+}
+
+/// Like [`ttf`], with more tables added; one with the tag of a default table replaces it.
 pub(super) fn ttf_with(
     family: &str,
     weight: u16,
@@ -197,6 +235,7 @@ pub(super) fn ttf_with(
         (b"name", name(family)),
         (b"post", post()),
     ];
+    tables.retain(|(tag, _)| !extra.iter().any(|(added, _)| added == tag));
     tables.extend(extra);
     tables.sort_by_key(|(tag, _)| **tag);
     let count = u16::try_from(tables.len()).unwrap_or(0);
@@ -218,25 +257,4 @@ pub(super) fn ttf_with(
     }
     out.extend_from_slice(&body);
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::adapters::secondary::engine::display_list::font_meta;
-    use crate::domain::font::FontStyle;
-
-    #[test]
-    fn the_generated_font_parses_and_reports_its_facts() {
-        let bytes = ttf("Ohmy Test", 700, true);
-        let facts = font_meta::read(&bytes, 0);
-        assert_eq!(facts.metadata.family_name.as_deref(), Some("Ohmy Test"));
-        assert_eq!(facts.metadata.weight, 700);
-        assert_eq!(facts.metadata.style, FontStyle::Italic);
-        assert!(!facts.metadata.is_color);
-        assert_eq!(facts.metadata.variations.len(), 0);
-        let upright = font_meta::read(&ttf("Ohmy Test", 400, false), 0);
-        assert_eq!(upright.metadata.style, FontStyle::Normal);
-        assert_eq!(upright.metadata.weight, 400);
-    }
 }

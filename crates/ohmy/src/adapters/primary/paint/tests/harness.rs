@@ -108,6 +108,46 @@ impl Scene {
         }
     }
 
+    /// Replaces what the window shows, as a rebuild would; the next frame paints it.
+    pub(super) fn set_items(&mut self, items: Vec<DisplayItem>, resources: ResourceTable) {
+        let list = Arc::new(DisplayList::new(items).expect("balanced list"));
+        let resources = Arc::new(resources);
+        let handle = self.any();
+        self.cx
+            .update_window(handle, |view, _, cx| {
+                let root = view.downcast::<Root>().expect("the root view");
+                root.update(cx, |root, cx| {
+                    root.list = list;
+                    root.resources = resources;
+                    cx.notify();
+                });
+            })
+            .expect("window alive");
+    }
+
+    /// Draws a frame without reading it back, and returns the painter's counters after it.
+    pub(super) fn frame(&mut self) -> PaintStats {
+        let handle = self.any();
+        self.cx
+            .update_window(handle, |_, window, _| window.refresh())
+            .expect("window alive");
+        self.cx.run_until_parked();
+        self.painter.borrow().stats()
+    }
+
+    /// How many of `images` GPUI's sprite atlas holds.
+    pub(super) fn in_atlas(&mut self, images: &[Arc<gpui::RenderImage>]) -> usize {
+        let handle = self.any();
+        self.cx
+            .update_window(handle, |_, window, _| {
+                images
+                    .iter()
+                    .filter(|image| window.has_image_atlas_entry(image))
+                    .count()
+            })
+            .expect("window alive")
+    }
+
     pub(super) fn set_scale(&mut self, scale: f32) {
         let handle = self.any();
         self.cx.simulate_window_scale_factor_change(handle, scale);
