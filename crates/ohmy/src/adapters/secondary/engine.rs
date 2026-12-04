@@ -27,6 +27,9 @@
 //! - [`ports`]: implementations of the application handlers' port traits
 //! - `fonts`: the font context documents are built with, so a font family whose faces tie
 //!   across files resolves to the same face every run
+//! - `shim`: runs every author stylesheet and `style` attribute through the
+//!   [`css_shim`](crate::adapters::secondary::css_shim), re-runs it when the media features it
+//!   reads change, and mirrors focus states into the attributes its selectors match
 
 mod admission;
 mod attr_text;
@@ -53,6 +56,7 @@ mod prefs;
 mod provider;
 mod query;
 mod selector_work;
+mod shim;
 mod snapshot;
 mod sniff;
 mod states;

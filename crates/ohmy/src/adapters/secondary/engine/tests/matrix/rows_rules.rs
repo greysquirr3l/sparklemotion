@@ -1,14 +1,22 @@
 //! Matrix rows for at-rules and nesting.
 
-use super::probe::{Row, bare, near, obs, page, row, seen};
+use super::probe::{Row, near, obs, page, raw, row, seen};
 use crate::domain::viewport::{MediaFeatures, MotionPreference};
 
-/// Opacity of `#t` at `t`, after resolving at 0 and then at the given time.
-fn opacity_after(css: &str, at: f64) -> (Option<String>, f32) {
+/// Whether `@starting-style` reached ohmy (kept by the engine, or taken out by the shim), and
+/// the opacity of `#t` at `at`, after resolving at 0 and then at the given time.
+fn opacity_after(css: &str, at: f64) -> (bool, f32) {
     let mut p = page("<body><div id=t></div></body>", css);
     p.resolve(at);
     let value = p.computed("t", "opacity").parse().unwrap_or(f32::NAN);
-    (p.rule(&[1]).or_else(|| p.rule(&[0])), value)
+    let kept = if raw() {
+        p.rule(&[1])
+            .or_else(|| p.rule(&[0]))
+            .is_some_and(|t| t.contains("starting-style"))
+    } else {
+        p.extracted(true)
+    };
+    (kept, value)
 }
 
 pub fn rows() -> Vec<Row> {
@@ -35,8 +43,7 @@ pub fn rows() -> Vec<Row> {
             || {
                 let css = "#t{opacity:1;transition:opacity 1s linear}\
                        @starting-style{#t{opacity:0}}";
-                let (text, value) = opacity_after(css, 0.5);
-                let parsed = text.is_some_and(|t| t.contains("starting-style"));
+                let (parsed, value) = opacity_after(css, 0.5);
                 obs(parsed, seen(value > 0.1 && value < 0.9))
             },
         ),
@@ -48,9 +55,12 @@ pub fn rows() -> Vec<Row> {
             || {
                 let css = "#t{opacity:1;transition:opacity 1s linear;@starting-style{opacity:0}}";
                 let mut p = page("<body><div id=t></div></body>", css);
-                let parsed = p
-                    .rule(&[0, 0])
-                    .is_some_and(|t| t.contains("starting-style"));
+                let parsed = if raw() {
+                    p.rule(&[0, 0])
+                        .is_some_and(|t| t.contains("starting-style"))
+                } else {
+                    p.extracted(true)
+                };
                 p.resolve(0.5);
                 let value: f32 = p.computed("t", "opacity").parse().unwrap_or(f32::NAN);
                 obs(parsed, seen(value > 0.1 && value < 0.9))
@@ -77,7 +87,7 @@ pub fn rows() -> Vec<Row> {
             "`@media (prefers-reduced-motion)`",
             "",
             "T14 (animations)",
-            "caller sets `reduce`; neither `reduce` nor `no-preference` ever matches",
+            "caller sets `reduce`; the engine never matches either value, the shim answers both from the caller",
             || {
                 let css = "#t{height:1px}\
                        @media (prefers-reduced-motion: reduce){#t{height:50px}}\
@@ -90,9 +100,10 @@ pub fn rows() -> Vec<Row> {
                     })
                     .expect("media");
                 p.resolve(0.0);
+                // The shim replaces the condition, so with it the rule only has to survive.
                 let kept = p
                     .rule(&[1])
-                    .is_some_and(|t| t.contains("prefers-reduced-motion"));
+                    .is_some_and(|t| !raw() || t.contains("prefers-reduced-motion"));
                 let applied = p.h("t") == 50.0;
                 obs(kept, seen(applied))
             },
@@ -123,8 +134,11 @@ pub fn rows() -> Vec<Row> {
                     "#c{container-type:inline-size;width:300px}#t{height:10px}\
                  @container (min-width:200px){#t{height:50px}}",
                 );
-                let kept = p.rule(&[2]).is_some();
-                let _ = bare();
+                let kept = if raw() {
+                    p.rule(&[2]).is_some()
+                } else {
+                    p.extracted(false)
+                };
                 obs(kept, seen(p.h("t") == 50.0))
             },
         ),

@@ -121,8 +121,19 @@ pub enum MotionPreference {
     Reduce,
 }
 
+/// The `hover` and `any-hover` media features: whether the pointer can hover over elements.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum HoverCapability {
+    /// `hover: hover`, a mouse or trackpad. The default for a desktop window.
+    #[default]
+    Hover,
+    /// `hover: none`, a touch screen.
+    None,
+}
+
 /// Everything the caller tells the cascade about the environment: viewport size and
-/// resolution, colour scheme, and motion preference.
+/// resolution, colour scheme, motion preference, and whether the pointer hovers.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct MediaFeatures {
@@ -132,6 +143,9 @@ pub struct MediaFeatures {
     pub color_scheme: ColorScheme,
     /// `prefers-reduced-motion`.
     pub motion: MotionPreference,
+    /// `hover` and `any-hover`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub hover: HoverCapability,
 }
 
 #[cfg(test)]

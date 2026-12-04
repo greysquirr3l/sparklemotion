@@ -53,7 +53,7 @@ pub enum LimitKind {
     ResourceRequests,
     /// Size of one `data:` URL.
     DataUrlBytes,
-    /// CSS text a document carries, all stylesheets together. Enforced by the CSS shim.
+    /// CSS text a document's `<style>` nodes hold, all together. Enforced by the CSS shim.
     CssInputBytes,
     /// Nested `{` blocks in a stylesheet.
     CssNestingDepth,
@@ -213,15 +213,17 @@ pub struct Limits {
     /// Most resource failures kept between calls to `take_resource_errors`; the rest are
     /// counted in a trailing `LoadError::Overflow`. Default 256.
     pub max_recorded_errors: usize,
-    /// CSS text a document may carry across all its stylesheets. Default 4 MiB. The CSS shim
-    /// enforces it; the engine adapter does not read it.
+    /// CSS text a document's `<style>` nodes may hold together. Default 4 MiB. The CSS shim
+    /// enforces it on every `<style>` text it reads; removing or replacing a sheet frees its
+    /// share.
     pub max_css_input_bytes: usize,
     /// Deepest `{` nesting in a stylesheet. Default 32.
     pub max_css_nesting_depth: usize,
     /// Most rule blocks in one stylesheet. Default 50 000.
     pub max_css_rules: usize,
-    /// Most rewrites the CSS shim may apply to one document. Default 100 000. The CSS shim
-    /// enforces it; the engine adapter does not read it.
+    /// Most rewrites the CSS shim may apply across one document's stylesheets. Default 100 000.
+    /// Past it the rest of the CSS reaches the engine as written, and `take_css_diagnostics`
+    /// reports where the shim stopped.
     pub max_css_rewrites: usize,
     /// Largest estimated cascade work, in nanoseconds on the machine the model was measured on.
     /// Default 2 400 000 000 (about 2.4 s). Blitz's cascade cannot be interrupted, and

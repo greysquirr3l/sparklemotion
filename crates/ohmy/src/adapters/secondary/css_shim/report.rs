@@ -1,0 +1,130 @@
+//! What the shim reports besides the rewritten text: the rules it took out of the stylesheet
+//! for ohmy to implement, and the problems it met. Every location points into the text the
+//! caller handed in, never into the rewritten text.
+
+/// A place in the original stylesheet text. Lines and columns count from 1; a column counts
+/// characters, not bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SourceLocation {
+    /// The line, from 1.
+    pub line: usize,
+    /// The character in the line, from 1.
+    pub column: usize,
+    /// The byte offset in the original text.
+    pub offset: usize,
+}
+
+impl SourceLocation {
+    /// The location of byte `offset` in `text`. An offset past the end or inside a character
+    /// is moved back to the nearest character boundary.
+    #[must_use]
+    pub fn of(text: &str, offset: usize) -> Self {
+        let mut at = offset.min(text.len());
+        while at > 0 && !text.is_char_boundary(at) {
+            at -= 1;
+        }
+        let before = text.get(..at).unwrap_or_default();
+        let line_start = before.rfind('\n').map_or(0, |i| i.saturating_add(1));
+        let line = before
+            .bytes()
+            .filter(|b| *b == b'\n')
+            .count()
+            .saturating_add(1);
+        let column = before
+            .get(line_start..)
+            .unwrap_or_default()
+            .chars()
+            .count()
+            .saturating_add(1);
+        Self {
+            line,
+            column,
+            offset: at,
+        }
+    }
+}
+
+/// Which kind of rule was taken out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ExtractedKind {
+    /// `@starting-style`, which the engine parses but never applies.
+    StartingStyle,
+    /// `@container` with its condition as written (`card (min-width: 400px)`).
+    Container {
+        /// The prelude after `@container`, trimmed.
+        condition: String,
+    },
+}
+
+/// One declaration of an extracted rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtractedDeclaration {
+    /// The property name, lowercase unless it is a custom property.
+    pub name: String,
+    /// The value as written, trimmed, without `!important`.
+    pub value: String,
+    /// The declaration ended in `!important`.
+    pub important: bool,
+}
+
+/// A style rule inside an extracted rule, or the declarations an extracted rule holds directly
+/// when it sits inside a style rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtractedStyle {
+    /// The selectors from the outermost enclosing style rule inwards, in the form the engine
+    /// matches (pseudo-classes the shim rewrites are already attribute selectors). Empty for
+    /// declarations directly inside a top-level `@starting-style`, which apply to nothing.
+    pub selectors: Vec<String>,
+    /// The declarations, in source order.
+    pub declarations: Vec<ExtractedDeclaration>,
+    /// Where the rule starts in the original text.
+    pub location: SourceLocation,
+}
+
+/// A rule the shim removed from the stylesheet so that ohmy can implement it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtractedRule {
+    /// What the rule was.
+    pub kind: ExtractedKind,
+    /// The `@media`, `@supports` and `@layer` headers around it, outermost first, as the shim
+    /// rewrote them.
+    pub conditions: Vec<String>,
+    /// The style rules and declarations it held.
+    pub styles: Vec<ExtractedStyle>,
+    /// Where its at-keyword starts in the original text.
+    pub location: SourceLocation,
+}
+
+/// How serious a diagnostic is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Severity {
+    /// The shim left part of the stylesheet as written; the engine may still use it.
+    Warning,
+}
+
+/// What a diagnostic is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DiagnosticKind {
+    /// A rule holds a token CSS cannot recover from (an unterminated string or `url(`, a
+    /// stray closing bracket), so it is passed through without rewriting.
+    UnparseableRule,
+    /// The document reached its rewrite limit; everything after this point is passed through.
+    RewriteLimit,
+    /// The stylesheet nests deeper than the shim walks; the inner blocks are passed through.
+    NestingLimit,
+    /// The stylesheet has more rules than the limit allows; the rest are passed through.
+    RuleLimit,
+}
+
+/// A problem the shim met, at its place in the original text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Diagnostic {
+    /// How serious it is.
+    pub severity: Severity,
+    /// What it is about.
+    pub kind: DiagnosticKind,
+    /// Where it is.
+    pub location: SourceLocation,
+}

@@ -81,6 +81,17 @@ on Zed, no crates.io `gpui` 0.2.x, and no `gpui-fast` crates. Crates.io refuses 
 dependencies, and two GPUI copies in one graph produce type mismatches. The pin is exact
 because the gpui-pre crates pin each other. See `dependency-pins.md` for bump policy.
 
+## CSS shim
+
+`adapters/secondary/css_shim` sits in front of the engine, behind the `document` feature, and
+imports no Blitz or Stylo crate. The engine adapter runs every author stylesheet and `style`
+attribute through it before Stylo sees them. It rewrites pseudo-classes the engine never
+matches to mirror attributes, moves dropped properties to `--ohmy-*` custom properties, takes
+`@starting-style` and `@container` out, and answers `@supports` and the media features Stylo
+cannot see from a capability table and the caller's `MediaFeatures`. Edits are byte ranges of
+the original text, so CSS with nothing to rewrite passes through unchanged. See
+`docs/css-shim.md`.
+
 ## Display list builder
 
 `EngineDocument::build_display_list` (in `adapters/secondary/engine/display_list/`) turns a

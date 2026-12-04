@@ -1,9 +1,38 @@
 //! Helpers the matrix rows share.
 
+use std::cell::Cell;
+
+use crate::adapters::secondary::css_shim::ExtractedKind;
 use crate::adapters::secondary::engine::{EngineDocument, EngineOptions};
 use crate::domain::ids::NodeId;
 
 use super::{Effect, Observation};
+
+thread_local! {
+    /// Whether the rows run against the engine alone, without the CSS shim.
+    static RAW: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs `f` with every document the probes make reading CSS raw (`true`) or through the shim.
+pub fn in_mode<T>(raw: bool, f: impl FnOnce() -> T) -> T {
+    let before = RAW.with(|r| r.replace(raw));
+    let out = f();
+    RAW.with(|r| r.set(before));
+    out
+}
+
+/// True while the rows run against the engine alone.
+pub fn raw() -> bool {
+    RAW.with(Cell::get)
+}
+
+fn options() -> EngineOptions {
+    if raw() {
+        EngineOptions::default().with_raw_css()
+    } else {
+        EngineOptions::default()
+    }
+}
 
 /// One probe: a feature, how `@supports` is asked about it, and the check.
 pub struct Row {
@@ -42,7 +71,7 @@ pub struct Page {
 }
 
 pub fn page(html: &str, css: &str) -> Page {
-    let mut doc = EngineDocument::from_html(html, EngineOptions::default()).expect("parses");
+    let mut doc = EngineDocument::from_html(html, options()).expect("parses");
     doc.add_stylesheet(RESET).expect("reset");
     let sheet = doc.add_stylesheet(css).expect("sheet");
     doc.resolve(0.0).expect("resolve");
@@ -51,7 +80,7 @@ pub fn page(html: &str, css: &str) -> Page {
 
 /// A document used only to ask `@supports` and declaration questions.
 pub fn bare() -> EngineDocument {
-    EngineDocument::from_html("<p>", EngineOptions::default()).expect("parses")
+    EngineDocument::from_html("<p>", options()).expect("parses")
 }
 
 impl Page {
@@ -86,6 +115,16 @@ impl Page {
     /// The CSS text of the rule at `path` of the page's own stylesheet.
     pub fn rule(&self, path: &[usize]) -> Option<String> {
         self.doc.rule_css_text(self.sheet, path)
+    }
+
+    /// The shim took a rule of this kind out of the page's stylesheets for ohmy to implement.
+    pub fn extracted(&self, starting_style: bool) -> bool {
+        self.doc.css_extracted_rules().iter().any(|r| {
+            matches!(
+                (&r.kind, starting_style),
+                (ExtractedKind::StartingStyle, true) | (ExtractedKind::Container { .. }, false)
+            )
+        })
     }
 }
 

@@ -11,12 +11,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use blitz_traits::net::Url;
 
+use crate::adapters::secondary::css_shim::{ShimEnvironment, ShimError, shim_stylesheet};
+
 use super::css_scan::scan_css;
 use super::edit::apply;
 use super::html_scan::scan_html;
-use super::limits::{LimitKind, Limits, widen};
+use super::limits::{Exceeded, LimitKind, Limits, widen};
 use super::loader::{LoadError, shorten};
 use super::selector_work::WorkTally;
+use super::shim::{SharedLog, sheet_limits};
 use super::sniff::{Kind, classify, font_header_is_sound};
 
 /// How many `@import` targets are remembered across a document. Past this, imports are no
@@ -40,15 +43,46 @@ pub(super) struct Admission {
     budget: Mutex<Budget>,
     /// The selector weight of the document, which a stylesheet a loader returns adds to.
     work: Arc<WorkTally>,
+    /// The CSS shim's environment when the document was created, and where its reports go.
+    /// A loaded stylesheet is shimmed once, with the media features of that moment.
+    shim: Option<(ShimEnvironment, SharedLog)>,
 }
 
 impl Admission {
-    pub(super) fn new(limits: Limits, work: Arc<WorkTally>) -> Self {
+    pub(super) fn new(
+        limits: Limits,
+        work: Arc<WorkTally>,
+        shim: Option<(ShimEnvironment, SharedLog)>,
+    ) -> Self {
         Self {
             limits,
             budget: Mutex::default(),
             work,
+            shim,
         }
+    }
+
+    /// The stylesheet as the CSS shim rewrites it, or `None` when it has nothing to rewrite or
+    /// the document reads CSS raw.
+    fn shim(&self, url: &Url, css: &str) -> Result<Option<String>, LoadError> {
+        let Some((env, log)) = &self.shim else {
+            return Ok(None);
+        };
+        let out = shim_stylesheet(css, *env, &sheet_limits(&self.limits)).map_err(|e| {
+            let ShimError::InputTooLarge { observed, max } = e;
+            LoadError::exceeded(
+                url.as_str(),
+                Exceeded {
+                    limit: LimitKind::StylesheetBytes,
+                    observed: widen(observed),
+                    max: widen(max),
+                },
+            )
+        })?;
+        log.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .record(&out);
+        Ok((out.rewrites > 0).then_some(out.css))
     }
 
     pub(super) const fn limits(&self) -> &Limits {
@@ -137,9 +171,12 @@ impl Admission {
     /// Text that is not an image, font, or markup is read as a stylesheet when it is UTF-8
     /// (Blitz drops a stylesheet that is not).
     fn admit_text(&self, url: &Url, bytes: Vec<u8>) -> Result<Admitted, LoadError> {
-        let Ok(css) = std::str::from_utf8(&bytes) else {
+        let Ok(text) = std::str::from_utf8(&bytes) else {
             return Ok(Admitted::unchanged(bytes));
         };
+        let shimmed = self.shim(url, text)?;
+        let rewritten = shimmed.is_some();
+        let css = shimmed.as_deref().unwrap_or(text);
         let report =
             scan_css(css, &self.limits, url).map_err(|e| LoadError::exceeded(url.as_str(), e))?;
         // A sheet that would put the document's estimated cascade work over the limit is
@@ -169,10 +206,15 @@ impl Admission {
                 url: shorten(target),
             })
             .collect();
-        if report.edits.is_empty() {
-            Ok(Admitted { bytes, refused })
-        } else {
+        if !report.edits.is_empty() {
             let bytes = apply(css, &report.edits).into_bytes();
+            Ok(Admitted { bytes, refused })
+        } else if rewritten {
+            Ok(Admitted {
+                bytes: css.as_bytes().to_vec(),
+                refused,
+            })
+        } else {
             Ok(Admitted { bytes, refused })
         }
     }
