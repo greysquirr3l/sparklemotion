@@ -209,6 +209,71 @@ impl Rgba {
     }
 }
 
+/// Mixes two colours in a space, as CSS Images 4 specifies: the colours are premultiplied
+/// before they are interpolated, and unpremultiplied again afterwards.
+///
+/// ```
+/// use ohmy::domain::color::{ColorSpace, Rgba, mix_colors};
+///
+/// let red = Rgba::srgb(1.0, 0.0, 0.0, 1.0);
+/// let blue = Rgba::srgb(0.0, 0.0, 1.0, 1.0);
+/// let middle = mix_colors(red, blue, 0.5, ColorSpace::Srgb);
+/// assert!((middle.r - 0.5).abs() < 1e-5);
+/// assert!((middle.b - 0.5).abs() < 1e-5);
+/// ```
+#[must_use]
+pub fn mix_colors(a: Rgba, b: Rgba, t: f32, space: ColorSpace) -> Rgba {
+    if t <= 0.0 {
+        return a;
+    }
+    if t >= 1.0 {
+        return b;
+    }
+    let alpha = (b.a - a.a).mul_add(t, a.a);
+    let lerp = |x: f32, y: f32| (y - x).mul_add(t, x);
+    let unpremultiply = |v: f32| if alpha > 0.0 { v / alpha } else { 0.0 };
+    match space {
+        ColorSpace::Srgb => {
+            let (sa, sb) = (a.gamut_mapped_srgb(), b.gamut_mapped_srgb());
+            Rgba::srgb(
+                unpremultiply(lerp(sa.r * sa.a, sb.r * sb.a)),
+                unpremultiply(lerp(sa.g * sa.a, sb.g * sb.a)),
+                unpremultiply(lerp(sa.b * sa.a, sb.b * sb.a)),
+                alpha,
+            )
+        }
+        ColorSpace::LinearSrgb => {
+            let (la, lb) = (a.to_linear_srgb(), b.to_linear_srgb());
+            Rgba::srgb(
+                unpremultiply(lerp(la.r * la.a, lb.r * lb.a)),
+                unpremultiply(lerp(la.g * la.a, lb.g * lb.a)),
+                unpremultiply(lerp(la.b * la.a, lb.b * lb.a)),
+                alpha,
+            )
+            .to_srgb()
+        }
+        ColorSpace::DisplayP3 => {
+            let (pa, pb) = (a.to_display_p3(), b.to_display_p3());
+            Rgba::srgb(
+                unpremultiply(lerp(pa.r * pa.a, pb.r * pb.a)),
+                unpremultiply(lerp(pa.g * pa.a, pb.g * pb.a)),
+                unpremultiply(lerp(pa.b * pa.a, pb.b * pb.a)),
+                alpha,
+            )
+            .to_srgb()
+        }
+        ColorSpace::Oklab => {
+            let (la, lb) = (a.to_oklab(), b.to_oklab());
+            let mixed = Oklab {
+                l: unpremultiply(lerp(la.l * a.a, lb.l * b.a)),
+                a: unpremultiply(lerp(la.a * a.a, lb.a * b.a)),
+                b: unpremultiply(lerp(la.b * a.a, lb.b * b.a)),
+            };
+            Rgba::from_oklab(mixed, alpha)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

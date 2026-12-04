@@ -754,10 +754,7 @@ fn a_native_context_leaves_its_children_to_their_own_rules() {
         ],
     );
     let list = DisplayList::new(items).expect("balanced");
-    assert_eq!(
-        classify_list(&list),
-        vec![NATIVE, NATIVE, NATIVE, NATIVE]
-    );
+    assert_eq!(classify_list(&list), vec![NATIVE, NATIVE, NATIVE, NATIVE]);
 }
 
 /// Pins the current rules for two cases the T04 spike never ran against real GPUI output:

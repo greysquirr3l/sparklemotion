@@ -186,10 +186,30 @@ pub fn mitre_trapezoids(border: &BorderItem) -> Vec<BorderTrapezoid> {
             continue;
         }
         let corners = match index {
-            0 => [point(x0, y0), point(x1, y0), point(ix1, iy0), point(ix0, iy0)],
-            1 => [point(x1, y0), point(x1, y1), point(ix1, iy1), point(ix1, iy0)],
-            2 => [point(x1, y1), point(x0, y1), point(ix0, iy1), point(ix1, iy1)],
-            _ => [point(x0, y1), point(x0, y0), point(ix0, iy0), point(ix0, iy1)],
+            0 => [
+                point(x0, y0),
+                point(x1, y0),
+                point(ix1, iy0),
+                point(ix0, iy0),
+            ],
+            1 => [
+                point(x1, y0),
+                point(x1, y1),
+                point(ix1, iy1),
+                point(ix1, iy0),
+            ],
+            2 => [
+                point(x1, y1),
+                point(x0, y1),
+                point(ix0, iy1),
+                point(ix1, iy1),
+            ],
+            _ => [
+                point(x0, y1),
+                point(x0, y0),
+                point(ix0, iy0),
+                point(ix0, iy1),
+            ],
         };
         trapezoids.push(BorderTrapezoid { corners, side });
     }
@@ -278,13 +298,16 @@ mod tests {
             Rect::from_xywh(0.0, 0.0, 10.0, 10.0),
             CornerRadii::uniform(Radius::circular(Px(2.0))),
         );
-        assert!(mitre_trapezoids(&border).is_empty());
+        assert_eq!(mitre_trapezoids(&border), Vec::new());
     }
 
     #[test]
     fn a_dashed_side_is_not_a_trapezoid() {
-        let mut border = item(side(BorderStyle::Dashed, 2.0, Rgba::BLACK), BorderSide::NONE);
+        let mut border = item(
+            side(BorderStyle::Dashed, 2.0, Rgba::BLACK),
+            BorderSide::NONE,
+        );
         border.shape = RoundedRect::square(Rect::from_xywh(0.0, 0.0, 10.0, 10.0));
-        assert!(mitre_trapezoids(&border).is_empty());
+        assert_eq!(mitre_trapezoids(&border), Vec::new());
     }
 }

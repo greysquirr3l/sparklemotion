@@ -305,13 +305,7 @@ fn paint_per_side_colours_over_rounded_corners_falls_back_and_reports_it() {
         side(4.0, BLUE, BorderStyle::Solid),
         side(4.0, GREEN, BorderStyle::Solid),
     ];
-    let shot = Scene::new(
-        vec![border(shape, sides)],
-        ResourceTable::new(),
-        64.0,
-        64.0,
-    )
-    .shot();
+    let shot = Scene::new(vec![border(shape, sides)], ResourceTable::new(), 64.0, 64.0).shot();
     assert!(near(shot.at(32.0, 9.0), [255, 0, 0], 2), "top");
     assert_eq!(
         kinds(&shot.report),
@@ -325,7 +319,10 @@ fn paint_per_side_colours_over_rounded_corners_falls_back_and_reports_it() {
 fn paint_a_multi_stop_gradient_runs_down_the_box() {
     let shape = RoundedRect::square(rect(10.0, 10.0, 40.0, 40.0));
     let shot = Scene::new(
-        vec![fill(shape, linear(180.0, &[RED, GREEN, BLUE], ColorSpace::Srgb))],
+        vec![fill(
+            shape,
+            linear(180.0, &[RED, GREEN, BLUE], ColorSpace::Srgb),
+        )],
         ResourceTable::new(),
         64.0,
         64.0,

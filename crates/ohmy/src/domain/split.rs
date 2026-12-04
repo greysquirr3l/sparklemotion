@@ -3,14 +3,13 @@
 //! GPUI's quad holds a two-stop linear gradient. A linear gradient running straight down, up,
 //! left or right with any number of stops is the same as a row of adjacent quads, one two-stop
 //! gradient between each pair of stops and a solid quad before the first and after the last.
-//! (WebRender splits primitives into drawable segments the same way.) Corner radii survive only
+//! (`WebRender` splits primitives into drawable segments the same way.) Corner radii survive only
 //! when each end piece is at least as long as the radii on its side, because the pieces between
 //! them are square.
 
-use super::color::{ColorSpace, Rgba};
+use super::color::{ColorSpace, Rgba, mix_colors};
 use super::fill::{ColorStop, LinearGradient, Repeat};
 use super::geometry::{CornerRadii, Radius, Rect, RoundedRect};
-use super::oklab::Oklab;
 
 /// One piece of a split gradient: a box filled from `from` to `to` along the gradient's
 /// direction (a solid piece has `from == to`).
@@ -51,9 +50,10 @@ fn direction(angle_degrees: f32) -> Option<Direction> {
     }
 }
 
-/// The gradient as pieces GPUI draws exactly, or `None` when it cannot be split: not running
-/// along an axis, repeating, interpolated in a space GPUI's quad lacks, or with an end piece
-/// shorter than its corner radii.
+/// The gradient as pieces GPUI draws exactly.
+///
+/// Returns `None` when it cannot be split: not running along an axis, repeating, interpolated
+/// in a space GPUI's quad lacks, or with an end piece shorter than its corner radii.
 ///
 /// ```
 /// use ohmy::domain::color::{ColorSpace, Rgba};
@@ -144,43 +144,18 @@ fn spans(stops: &[ColorStop], length: f32, space: ColorSpace) -> Vec<(f32, f32, 
             continue;
         }
         let t = |p: f32| (p - pa) / (pb - pa);
-        out.push((lo, hi, mix(a.color, b.color, t(lo), space), mix(a.color, b.color, t(hi), space)));
+        out.push((
+            lo,
+            hi,
+            mix_colors(a.color, b.color, t(lo), space),
+            mix_colors(a.color, b.color, t(hi), space),
+        ));
     }
     let end = at(last).clamp(0.0, length);
     if end < length {
         out.push((end, length, last.color, last.color));
     }
     out
-}
-
-/// Premultiplied interpolation in the gradient's space, as CSS Images 4 specifies.
-fn mix(a: Rgba, b: Rgba, t: f32, space: ColorSpace) -> Rgba {
-    if t <= 0.0 {
-        return a;
-    }
-    if t >= 1.0 {
-        return b;
-    }
-    let alpha = (b.a - a.a).mul_add(t, a.a);
-    let lerp = |x: f32, y: f32| (y - x).mul_add(t, x);
-    let unpremultiply = |v: f32| if alpha > 0.0 { v / alpha } else { 0.0 };
-    if space == ColorSpace::Oklab {
-        let (la, lb) = (a.to_oklab(), b.to_oklab());
-        let mixed = Oklab {
-            l: unpremultiply(lerp(la.l * a.a, lb.l * b.a)),
-            a: unpremultiply(lerp(la.a * a.a, lb.a * b.a)),
-            b: unpremultiply(lerp(la.b * a.a, lb.b * b.a)),
-        };
-        Rgba::from_oklab(mixed, alpha)
-    } else {
-        let (sa, sb) = (a.gamut_mapped_srgb(), b.gamut_mapped_srgb());
-        Rgba::srgb(
-            unpremultiply(lerp(sa.r * a.a, sb.r * b.a)),
-            unpremultiply(lerp(sa.g * a.a, sb.g * b.a)),
-            unpremultiply(lerp(sa.b * a.a, sb.b * b.a)),
-            alpha,
-        )
-    }
 }
 
 /// The span `from..to` along the gradient line as a rect inside `rect`.
@@ -214,7 +189,7 @@ fn end_radii(radii: CornerRadii, dir: Direction) -> (f32, f32) {
     }
 }
 
-fn keep_start(radii: &mut CornerRadii, all: CornerRadii, dir: Direction) {
+const fn keep_start(radii: &mut CornerRadii, all: CornerRadii, dir: Direction) {
     match dir {
         Direction::Down => (radii.top_left, radii.top_right) = (all.top_left, all.top_right),
         Direction::Up => {
@@ -229,7 +204,7 @@ fn keep_start(radii: &mut CornerRadii, all: CornerRadii, dir: Direction) {
     }
 }
 
-fn keep_end(radii: &mut CornerRadii, all: CornerRadii, dir: Direction) {
+const fn keep_end(radii: &mut CornerRadii, all: CornerRadii, dir: Direction) {
     let opposite = match dir {
         Direction::Down => Direction::Up,
         Direction::Up => Direction::Down,
@@ -242,15 +217,21 @@ fn keep_end(radii: &mut CornerRadii, all: CornerRadii, dir: Direction) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::geometry::Px;
     use crate::domain::fill::ColorStops;
+    use crate::domain::geometry::Px;
 
     const RED: Rgba = Rgba::srgb(1.0, 0.0, 0.0, 1.0);
     const GREEN: Rgba = Rgba::srgb(0.0, 1.0, 0.0, 1.0);
     const BLUE: Rgba = Rgba::srgb(0.0, 0.0, 1.0, 1.0);
 
     fn gradient(angle: f32, stops: &[(f32, Rgba)]) -> LinearGradient {
-        let list = stops.iter().map(|(offset, color)| ColorStop { offset: *offset, color: *color }).collect();
+        let list = stops
+            .iter()
+            .map(|(offset, color)| ColorStop {
+                offset: *offset,
+                color: *color,
+            })
+            .collect();
         LinearGradient {
             angle_degrees: angle,
             stops: ColorStops::new(list).expect("ordered"),
@@ -285,11 +266,19 @@ mod tests {
     fn upward_and_leftward_gradients_start_at_the_far_edge() {
         let g = gradient(0.0, &[(0.0, RED), (0.5, GREEN), (1.0, BLUE)]);
         let pieces = linear_pieces(&g, &square(10.0, 100.0)).expect("splits");
-        assert_eq!(pieces[0].shape.rect, Rect::from_xywh(0.0, 50.0, 10.0, 50.0), "red at the bottom");
+        assert_eq!(
+            pieces[0].shape.rect,
+            Rect::from_xywh(0.0, 50.0, 10.0, 50.0),
+            "red at the bottom"
+        );
         assert_eq!(pieces[0].from, RED);
         let g = gradient(270.0, &[(0.0, RED), (0.5, GREEN), (1.0, BLUE)]);
         let pieces = linear_pieces(&g, &square(100.0, 10.0)).expect("splits");
-        assert_eq!(pieces[0].shape.rect, Rect::from_xywh(50.0, 0.0, 50.0, 10.0), "red at the right");
+        assert_eq!(
+            pieces[0].shape.rect,
+            Rect::from_xywh(50.0, 0.0, 50.0, 10.0),
+            "red at the right"
+        );
     }
 
     #[test]
@@ -298,7 +287,10 @@ mod tests {
         let pieces = linear_pieces(&g, &square(10.0, 10.0)).expect("splits");
         assert_eq!(pieces.len(), 1);
         let mid = pieces[0].from.to_srgb();
-        assert!((mid.r - 0.5).abs() < 1e-4 && (mid.b - 0.5).abs() < 1e-4, "{mid:?}");
+        assert!(
+            (mid.r - 0.5).abs() < 1e-4 && (mid.b - 0.5).abs() < 1e-4,
+            "{mid:?}"
+        );
     }
 
     #[test]
@@ -323,14 +315,23 @@ mod tests {
     #[test]
     fn corner_radii_stay_on_end_pieces_long_enough_to_hold_them() {
         let rounded = |r: f32| {
-            RoundedRect::new(Rect::from_xywh(0.0, 0.0, 10.0, 100.0), CornerRadii::uniform(Radius::circular(Px(r))))
+            RoundedRect::new(
+                Rect::from_xywh(0.0, 0.0, 10.0, 100.0),
+                CornerRadii::uniform(Radius::circular(Px(r))),
+            )
         };
         let g = gradient(180.0, &[(0.0, RED), (0.5, GREEN), (1.0, BLUE)]);
         let pieces = linear_pieces(&g, &rounded(8.0)).expect("50 px ends hold 8 px radii");
         assert_eq!(pieces[0].shape.radii.top_left, Radius::circular(Px(8.0)));
         assert_eq!(pieces[0].shape.radii.bottom_left, Radius::ZERO);
-        assert_eq!(pieces[1].shape.radii.bottom_right, Radius::circular(Px(8.0)));
+        assert_eq!(
+            pieces[1].shape.radii.bottom_right,
+            Radius::circular(Px(8.0))
+        );
         let tight = gradient(180.0, &[(0.0, RED), (0.05, GREEN), (1.0, BLUE)]);
-        assert!(linear_pieces(&tight, &rounded(8.0)).is_none(), "a 5 px end cannot hold 8 px");
+        assert!(
+            linear_pieces(&tight, &rounded(8.0)).is_none(),
+            "a 5 px end cannot hold 8 px"
+        );
     }
 }

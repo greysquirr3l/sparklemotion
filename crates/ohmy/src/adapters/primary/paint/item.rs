@@ -115,23 +115,15 @@ pub(super) fn border(window: &mut Window, scope: &Scope<'_>, item: &BorderItem) 
 }
 
 /// A filled quadrilateral, used for the mitred sides of a border.
-fn polygon(
-    window: &mut Window,
-    scope: &Scope<'_>,
-    corners: [DomainPoint; 4],
-    color: gpui::Hsla,
-) {
+fn polygon(window: &mut Window, scope: &Scope<'_>, corners: [DomainPoint; 4], color: gpui::Hsla) {
     let mut builder = PathBuilder::fill();
     builder.move_to(scope.place.point(corners[0]));
     for corner in corners.iter().skip(1) {
         builder.line_to(scope.place.point(*corner));
     }
     builder.close();
-    match builder.build() {
-        Ok(path) => {
-            window.paint_path(path, gpui::solid_background(color));
-        }
-        Err(_) => {}
+    if let Ok(path) = builder.build() {
+        window.paint_path(path, gpui::solid_background(color));
     }
 }
 
