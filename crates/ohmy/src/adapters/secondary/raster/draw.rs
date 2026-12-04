@@ -11,6 +11,7 @@ use tiny_skia::{
 };
 
 use super::filter::{self, Similarity};
+use super::project::Projection;
 use super::{shader, shapes, text};
 use crate::domain::color::Rgba;
 use crate::domain::shadow::TextShadow;
@@ -85,7 +86,7 @@ fn device(span: f32) -> Option<u32> {
 }
 
 /// True for the items this slice of the rasteriser draws faithfully.
-fn supported(item: &DisplayItem) -> bool {
+const fn supported(item: &DisplayItem) -> bool {
     match item {
         DisplayItem::Fill(_)
         | DisplayItem::Border(_)
@@ -96,11 +97,7 @@ fn supported(item: &DisplayItem) -> bool {
         | DisplayItem::PopStackingContext(_) => true,
         DisplayItem::PushStackingContext(context) => {
             // The element's own filter would also filter the backdrop drawn into its layer.
-            (context.filters.is_empty() || context.backdrop_filters.is_empty())
-                && match context.transform {
-                    CssTransform::Identity | CssTransform::Affine(_) => true,
-                    CssTransform::Matrix(m) => m.as_affine().is_some(),
-                }
+            context.filters.is_empty() || context.backdrop_filters.is_empty()
         }
         DisplayItem::BoxShadow(_) | DisplayItem::Image(_) => false,
     }
@@ -180,7 +177,7 @@ enum Scope {
         mask: Option<Mask>,
         transform: Transform,
         /// `None` when the context draws straight into its parent.
-        layer: Option<Layer>,
+        layer: Option<Box<Layer>>,
         /// True for a backdrop root, which bounds what a backdrop filter inside it reads.
         backdrop_root: bool,
     },
@@ -195,8 +192,11 @@ struct Layer {
     filters: Vec<Filter>,
     /// How the filters' coordinate space maps to device pixels.
     space: Similarity,
-    /// The `mask-image` coverage, in device pixels.
+    /// The `mask-image` coverage, in the layer's pixels.
     mask: Option<Mask>,
+    /// Set for a transform with perspective: the layer holds the content flat, and is
+    /// resampled into the device after its filters and mask.
+    projection: Option<Projection>,
 }
 
 struct Canvas<'a> {
@@ -515,31 +515,56 @@ impl<'a> Canvas<'a> {
 
     fn push_context(&mut self, context: &PushStackingContextItem, isolated: bool) {
         let outer = self.transform;
-        let local = match context.transform {
-            CssTransform::Identity => None,
-            CssTransform::Affine(t) => Some(t),
-            CssTransform::Matrix(m) => m.as_affine(),
+        let canvas = self.layers.last().map_or((0, 0), |p| (p.width(), p.height()));
+        let (local, projection) = match context.transform {
+            CssTransform::Identity => (None, None),
+            CssTransform::Affine(t) => (Some(t), None),
+            CssTransform::Matrix(m) => {
+                if let Some(t) = m.as_affine() {
+                    (Some(t), None)
+                } else {
+                    let projection = Projection::new(&m, outer, context.bounds, canvas);
+                    if projection.is_none() {
+                        // Behind the viewer, singular, or too large to draw flat.
+                        self.refused = true;
+                    }
+                    (None, projection)
+                }
+            }
         };
         // CSS transforms are in document space, applied before the device mapping. The
-        // context's filters run in the space its own transform maps from.
-        let inner = local.map_or(outer, |t| {
-            outer.pre_concat(Transform::from_row(t.a, t.b, t.c, t.d, t.e, t.f))
-        });
+        // context's filters and mask run in the space its own transform maps from; under
+        // perspective that space is the flat layer.
+        let inner = projection.as_ref().map_or_else(
+            || {
+                local.map_or(outer, |t| {
+                    outer.pre_concat(Transform::from_row(t.a, t.b, t.c, t.d, t.e, t.f))
+                })
+            },
+            Projection::flat,
+        );
         let reads_backdrop =
             context.blend_mode != BlendMode::Normal || !context.backdrop_filters.is_empty();
         if reads_backdrop && !self.has_backdrop(context) {
             // The backdrop lies outside this part, so this raster cannot show it.
             self.refused = true;
         }
+        if projection.is_some() && !context.backdrop_filters.is_empty() {
+            // The backdrop is in device space and the flat layer is not.
+            self.refused = true;
+        }
         let plain = context.opacity.is_opaque()
             && context.filters.is_empty()
             && context.mask.is_none()
             && !reads_backdrop
-            && !isolated;
+            && !isolated
+            && projection.is_none();
         let layer = if plain {
             None
         } else {
-            let (width, height) = self.layers.last().map_or((0, 0), |p| (p.width(), p.height()));
+            let (width, height) = projection
+                .as_ref()
+                .map_or(canvas, |p| (p.width, p.height));
             let space = if context.filters.is_empty() {
                 Similarity::of(Transform::identity())
             } else {
@@ -553,13 +578,14 @@ impl<'a> Canvas<'a> {
             let pixmap = self.backdrop_layer(context, inner, width, height);
             if let (Some(space), Some(mask), Some(pixmap)) = (space, mask, pixmap) {
                 self.layers.push(pixmap);
-                Some(Layer {
+                Some(Box::new(Layer {
                     opacity: context.opacity.get(),
                     blend: context.blend_mode,
                     filters: context.filters.clone(),
                     space,
                     mask,
-                })
+                    projection,
+                }))
             } else {
                 self.refused = true;
                 None
@@ -649,13 +675,27 @@ impl<'a> Canvas<'a> {
                         blend_mode: blend(layer.blend),
                         ..PixmapPaint::default()
                     };
-                    let combined = match (layer.mask, &self.mask) {
-                        (Some(mut own), Some(clip)) => {
-                            multiply(&mut own, clip);
-                            Some(own)
+                    let combined = if let Some(projection) = &layer.projection {
+                        // The mask is in the flat layer's space, the clip in the device's.
+                        if let Some(own) = &layer.mask {
+                            apply_mask(&mut group, own);
                         }
-                        (Some(own), None) => Some(own),
-                        (None, clip) => clip.clone(),
+                        let canvas =
+                            self.layers.last().map_or((0, 0), |p| (p.width(), p.height()));
+                        match projection.resample(&group, canvas) {
+                            Some(device) => group = device,
+                            None => self.refused = true,
+                        }
+                        self.mask.clone()
+                    } else {
+                        match (layer.mask, &self.mask) {
+                            (Some(mut own), Some(clip)) => {
+                                multiply(&mut own, clip);
+                                Some(own)
+                            }
+                            (Some(own), None) => Some(own),
+                            (None, clip) => clip.clone(),
+                        }
                     };
                     if let Some(target) = self.target() {
                         target.draw_pixmap(
@@ -740,6 +780,18 @@ fn stretched(picture: &Pixmap, area: Rect) -> Option<tiny_skia::Shader<'_>> {
 /// An image side as a float, exact. `None` past 65535 pixels, which no mask needs.
 fn f32_of(side: u32) -> Option<f32> {
     u16::try_from(side).ok().map(f32::from)
+}
+
+/// `pixmap` faded by `mask`, pixel by pixel; premultiplied, so every channel scales.
+fn apply_mask(pixmap: &mut Pixmap, mask: &Mask) {
+    let pixels = pixmap.data_mut().as_chunks_mut::<4>().0;
+    for (px, coverage) in pixels.iter_mut().zip(mask.data()) {
+        let coverage = u16::from(*coverage);
+        *px = px.map(|c| {
+            let scaled = (u16::from(c) * coverage + 127) / 255;
+            u8::try_from(scaled).unwrap_or(u8::MAX)
+        });
+    }
 }
 
 /// `mask` scaled by `by`, pixel by pixel.

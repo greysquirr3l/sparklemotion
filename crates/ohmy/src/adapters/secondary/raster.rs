@@ -5,14 +5,15 @@
 //! part paints. The painter owns the cache, so this adapter is a pure function of the request.
 //!
 //! A part holding something this rasteriser does not draw yet (colour-font text, box shadows,
-//! images,
-//! 3D transforms with perspective, a filter under a skew or uneven scale), or a blend or
-//! backdrop filter whose backdrop lies outside the part, is refused with `None`, so the painter falls back to its native approximation for the whole part instead
+//! images, content a 3D transform puts behind the viewer, a filter under a skew or uneven
+//! scale), or a blend or backdrop filter whose backdrop lies outside the part, is refused with
+//! `None`, so the painter falls back to its native approximation for the whole part instead
 //! of showing it with pieces missing.
 
 mod draw;
 mod filter;
 mod image;
+mod project;
 mod shader;
 mod shapes;
 mod text;

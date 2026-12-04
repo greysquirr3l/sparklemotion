@@ -184,6 +184,51 @@ impl Matrix3d {
         flat.then_some(Affine2 { a, b, c, d, e, f })
     }
 
+    /// What the matrix does to the z = 0 plane, where CSS content lies: a 3x3 homography,
+    /// row-major, taking `(x, y, 1)` to `(X, Y, W)`, with the point at `(X / W, Y / W)`.
+    ///
+    /// ```
+    /// use ohmy::domain::transform::{Affine2, Matrix3d};
+    ///
+    /// let h = Matrix3d::from_affine(Affine2::translate(5.0, 7.0)).plane();
+    /// assert_eq!(h, [[1.0, 0.0, 5.0], [0.0, 1.0, 7.0], [0.0, 0.0, 1.0]]);
+    /// ```
+    #[must_use]
+    pub const fn plane(&self) -> [[f32; 3]; 3] {
+        let [x, y, _, t] = self.columns;
+        [
+            [x[0], y[0], t[0]],
+            [x[1], y[1], t[1]],
+            [x[3], y[3], t[3]],
+        ]
+    }
+
+    /// Where a point of the z = 0 plane lands on screen. `None` when it lands at or behind the
+    /// viewer (w not above zero), where CSS draws nothing.
+    ///
+    /// ```
+    /// use ohmy::domain::geometry::{Point, Px};
+    /// use ohmy::domain::transform::Matrix3d;
+    ///
+    /// // perspective(100px): w = 1 - z / 100, so z = 0 stays put.
+    /// let mut m = Matrix3d::IDENTITY;
+    /// m.columns[2][3] = -0.01;
+    /// let p = Point::new(Px(3.0), Px(4.0));
+    /// assert_eq!(m.project(p), Some(p));
+    /// ```
+    #[must_use]
+    pub fn project(&self, point: Point) -> Option<Point> {
+        let (x, y) = (point.x.get(), point.y.get());
+        let row = |[sx, sy, t]: [f32; 3]| sx.mul_add(x, sy.mul_add(y, t));
+        let [across, down, depth] = self.plane();
+        let w = row(depth);
+        if !(w > f32::EPSILON && w.is_finite()) {
+            return None;
+        }
+        let (px, py) = (row(across) / w, row(down) / w);
+        (px.is_finite() && py.is_finite()).then(|| Point::new(Px(px), Px(py)))
+    }
+
     /// The matrix that applies `self` first and `next` second.
     #[must_use]
     pub fn then(&self, next: &Self) -> Self {

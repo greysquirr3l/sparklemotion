@@ -648,3 +648,49 @@ mod text {
         assert!(super::super::draw::part(&items, &empty, 1.0, LIMIT).is_none());
     }
 }
+
+fn perspective(m: crate::domain::transform::Matrix3d, inside: Vec<DisplayItem>) -> Vec<DisplayItem> {
+    let mut deep = PushStackingContextItem::plain(NodeId(1), Rect::from_xywh(0.0, 0.0, 100.0, 100.0));
+    deep.transform = Transform::Matrix(m);
+    context(deep, inside)
+}
+
+#[test]
+fn a_perspective_that_leaves_the_plane_alone_draws_the_flat_picture() {
+    use crate::domain::transform::Matrix3d;
+    // perspective(100px) alone: w = 1 - z / 100, and z is 0 on the page.
+    let mut m = Matrix3d::IDENTITY;
+    m.columns[2][3] = -0.01;
+    let square = Rect::from_xywh(10.0, 10.0, 30.0, 30.0);
+    let flat = draw(&[fill(square, RED)], 1.0);
+    let deep = draw(&perspective(m, vec![fill(square, RED)]), 1.0);
+    assert_eq!(deep.rect, flat.rect);
+    for (x, y) in [(0, 0), (15, 15), (29, 29), (29, 0)] {
+        assert_eq!(pixel(&deep, x, y), pixel(&flat, x, y), "({x}, {y})");
+    }
+}
+
+#[test]
+fn perspective_shrinks_what_is_further_away() {
+    use crate::domain::transform::Matrix3d;
+    // w = 1 + x / 250: the right edge of a 100 px square is 1.4 times as far, so it lands at
+    // x 71.4 and spans y 0..71.4, while the left edge stays full height.
+    let mut m = Matrix3d::IDENTITY;
+    m.columns[0][3] = 0.004;
+    let square = Rect::from_xywh(0.0, 0.0, 100.0, 100.0);
+    let output = draw(&perspective(m, vec![fill(square, RED)]), 1.0);
+    assert_eq!(output.rect, Rect::from_xywh(0.0, 0.0, 72.0, 100.0));
+    assert_eq!(pixel(&output, 2, 95), [255, 0, 0, 255], "the near edge keeps its height");
+    assert_eq!(pixel(&output, 65, 30), [255, 0, 0, 255], "the far side is still drawn");
+    assert_eq!(pixel(&output, 65, 95)[3], 0, "but shorter");
+}
+
+#[test]
+fn content_a_transform_puts_behind_the_viewer_is_refused() {
+    use crate::domain::transform::Matrix3d;
+    // w = 1 - x / 50 turns negative across the square.
+    let mut m = Matrix3d::IDENTITY;
+    m.columns[0][3] = -0.02;
+    let square = Rect::from_xywh(0.0, 0.0, 100.0, 100.0);
+    assert!(part(&perspective(m, vec![fill(square, RED)]), 1.0, LIMIT).is_none());
+}

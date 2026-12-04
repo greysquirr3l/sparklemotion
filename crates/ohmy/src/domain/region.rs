@@ -214,8 +214,10 @@ pub fn part_area(part: &[DisplayItem]) -> Option<Rect> {
 /// coordinate space of the part's first item: what a rasteriser must allocate so nothing is cut.
 ///
 /// A clip bounds what is inside it. A stacking context grows its content by its filters' reach,
-/// then maps it through its transform. A 3D transform with perspective is not followed: its
-/// content keeps its untransformed area.
+/// then maps it through its transform. Under perspective the area is the box around the
+/// projected corners, which bounds the projected content because a homography keeps a convex
+/// shape convex while every point stays in front of the viewer. Content that reaches behind
+/// the viewer keeps its untransformed area; a rasteriser refuses it.
 ///
 /// ```
 /// use ohmy::domain::color::Rgba;
@@ -244,7 +246,7 @@ pub fn part_area(part: &[DisplayItem]) -> Option<Rect> {
 pub fn drawn_area(part: &[DisplayItem]) -> Option<Rect> {
     enum Scope {
         Clip(Option<Rect>),
-        Context(Outset, Option<Affine2>),
+        Context(Outset, Option<Matrix3d>),
     }
     let mut stack: Vec<(Scope, Option<Rect>)> = Vec::new();
     let mut root: Option<Rect> = None;
@@ -262,8 +264,8 @@ pub fn drawn_area(part: &[DisplayItem]) -> Option<Rect> {
                 let outset = filter_outset(&context.filters);
                 let transform = match context.transform {
                     Transform::Identity => None,
-                    Transform::Affine(t) => Some(t),
-                    Transform::Matrix(m) => m.as_affine(),
+                    Transform::Affine(t) => Some(Matrix3d::from_affine(t)),
+                    Transform::Matrix(m) => Some(m),
                 };
                 stack.push((Scope::Context(outset, transform), None));
             }
@@ -297,12 +299,17 @@ pub fn drawn_area(part: &[DisplayItem]) -> Option<Rect> {
     root
 }
 
-/// The box around `rect` mapped through `t`.
-fn mapped(t: Affine2, rect: Rect) -> Rect {
-    let (x0, y0) = (rect.origin.x.get(), rect.origin.y.get());
-    let (x1, y1) = (rect.right().get(), rect.bottom().get());
-    let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-        .map(|(x, y)| t.apply(Point::new(Px(x), Px(y))));
+/// The box around `rect` mapped through `t`; `rect` itself when a corner lands behind the
+/// viewer.
+fn mapped(transform: Matrix3d, rect: Rect) -> Rect {
+    let (left, top) = (rect.origin.x.get(), rect.origin.y.get());
+    let (right, bottom) = (rect.right().get(), rect.bottom().get());
+    let projected = [(left, top), (right, top), (right, bottom), (left, bottom)]
+        .map(|(x, y)| transform.project(Point::new(Px(x), Px(y))));
+    let [Some(first), Some(second), Some(third), Some(fourth)] = projected else {
+        return rect;
+    };
+    let corners = [first, second, third, fourth];
     let xs = corners.map(|p| p.x.get());
     let ys = corners.map(|p| p.y.get());
     let min = |v: [f32; 4]| v.into_iter().fold(f32::INFINITY, f32::min);
