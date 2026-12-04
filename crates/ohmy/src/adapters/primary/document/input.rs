@@ -1,8 +1,8 @@
 //! Pointer and wheel input on a document: what the element registers in paint.
 
 use gpui::{
-    DispatchPhase, Entity, Hitbox, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, ScrollEvent, Window, px,
+    DispatchPhase, Entity, FocusHandle, Hitbox, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, ScrollEvent, Window, px,
 };
 
 use crate::domain::geometry::{Point, Px};
@@ -49,6 +49,7 @@ pub(super) fn on_pointer(
     window: &mut Window,
     model: &Entity<DocumentModel>,
     hitbox: &Hitbox,
+    focus: &FocusHandle,
     origin: gpui::Point<Pixels>,
 ) {
     let (moved, area) = (model.clone(), hitbox.clone());
@@ -63,7 +64,7 @@ pub(super) fn on_pointer(
             moved.update(cx, DocumentModel::pointer_leave);
         }
     });
-    let (pressed, area) = (model.clone(), hitbox.clone());
+    let (pressed, area, focus) = (model.clone(), hitbox.clone(), focus.clone());
     window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
         if phase != DispatchPhase::Bubble
             || event.button != MouseButton::Left
@@ -73,6 +74,7 @@ pub(super) fn on_pointer(
         }
         let at = to_document(event.position, origin);
         pressed.update(cx, |model, cx| model.pointer_down(at, cx));
+        window.focus(&focus, cx);
     });
     let released = model.clone();
     window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {

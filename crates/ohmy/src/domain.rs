@@ -28,6 +28,7 @@ pub mod color;
 pub mod display_list;
 pub mod element_state;
 pub mod fill;
+pub mod focus;
 pub mod font;
 pub mod gamut;
 pub mod geometry;

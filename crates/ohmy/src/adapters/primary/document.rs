@@ -33,12 +33,16 @@
 //! answers change. The capability table the shim consults is part of the
 //! [`EngineOptions`] the document is made with.
 
+mod actions;
 mod cursor;
 mod element;
 mod events;
+#[cfg(test)]
+mod focus_tests;
 mod input;
 #[cfg(test)]
 mod input_tests;
+pub mod keys;
 mod media;
 mod model;
 #[cfg(test)]
@@ -51,7 +55,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, AppContext as _, Context, Entity, EventEmitter, IntoElement, Render, Subscription, Window,
+    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, div,
 };
 
 use crate::adapters::primary::paint::{PaintStats, Painter};
@@ -157,6 +162,9 @@ pub struct HtmlDocument {
     model: Entity<DocumentModel>,
     painter: Rc<RefCell<Painter>>,
     sizing: Sizing,
+    focus: FocusHandle,
+    /// Focus is being handed to the window's next tab stop.
+    leaving: bool,
     subscriptions: Vec<Subscription>,
 }
 
@@ -207,10 +215,13 @@ impl HtmlDocument {
         cx: &mut App,
     ) -> Result<Self, EngineError> {
         let model = DocumentModel::new(html, css, options)?;
+        keys::bind_keys(cx);
         Ok(Self {
             model: cx.new(|_| model),
             painter: Rc::new(RefCell::new(painter())),
             sizing: Sizing::default(),
+            focus: cx.focus_handle().tab_stop(true),
+            leaving: false,
             subscriptions: Vec::new(),
         })
     }
@@ -355,6 +366,12 @@ impl HtmlDocument {
         })
     }
 
+    /// The element focused in the document, if any.
+    #[must_use]
+    pub fn focused(&self, cx: &App) -> Option<NodeId> {
+        self.model.read(cx).focused()
+    }
+
     /// A handle for queries and edits.
     #[must_use]
     pub fn handle(&self) -> DocumentHandle {
@@ -390,12 +407,50 @@ impl HtmlDocument {
         );
         self.subscriptions
             .push(cx.observe_window_appearance(window, |_, _, cx| cx.notify()));
+        let focus = self.focus.clone();
+        self.subscriptions
+            .push(cx.on_focus(&focus, window, Self::on_focus_in));
+        self.subscriptions
+            .push(cx.on_blur(&focus, window, Self::on_focus_lost));
+        // Whether Shift was held on the last keystroke anywhere in the app, so focus arriving
+        // from a native view's Shift-Tab enters at the last stop.
+        let model = self.model.downgrade();
+        self.subscriptions
+            .push(cx.intercept_keystrokes(move |event, _, cx| {
+                let shift = event.keystroke.modifiers.shift;
+                if model.update(cx, |model, _| model.set_shift(shift)).is_err() {
+                    // The document is gone; its subscription goes with it.
+                }
+            }));
     }
 }
 
 impl Render for HtmlDocument {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.connect(window, cx);
-        DocumentElement::new(self.model.clone(), Rc::clone(&self.painter), self.sizing)
+        let element = DocumentElement::new(
+            self.model.clone(),
+            Rc::clone(&self.painter),
+            self.sizing,
+            self.focus.clone(),
+        );
+        let frame = div()
+            .track_focus(&self.focus)
+            .key_context(keys::KEY_CONTEXT)
+            .on_action(cx.listener(Self::on_focus_next))
+            .on_action(cx.listener(Self::on_focus_previous))
+            .on_action(cx.listener(Self::on_activate))
+            .on_action(cx.listener(Self::on_line_up))
+            .on_action(cx.listener(Self::on_line_down))
+            .on_action(cx.listener(Self::on_page_up))
+            .on_action(cx.listener(Self::on_page_down))
+            .on_action(cx.listener(Self::on_top))
+            .on_action(cx.listener(Self::on_bottom))
+            .w_full()
+            .child(element);
+        match self.sizing {
+            Sizing::Fill => frame.h_full(),
+            Sizing::ContentHeight => frame,
+        }
     }
 }

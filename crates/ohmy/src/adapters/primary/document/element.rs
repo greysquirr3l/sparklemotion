@@ -5,8 +5,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, AvailableSpace, Bounds, ContentMask, Element, ElementId, Entity, GlobalElementId, Hitbox,
-    HitboxBehavior, InspectorElementId, LayoutId, Pixels, Size, Style, Window, px, relative,
+    App, AvailableSpace, Bounds, ContentMask, Element, ElementId, Entity, FocusHandle,
+    GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, LayoutId, Pixels, Size, Style,
+    Window, px, relative,
 };
 
 use crate::adapters::primary::paint::Painter;
@@ -23,6 +24,7 @@ pub struct DocumentElement {
     model: Entity<DocumentModel>,
     painter: Rc<RefCell<Painter>>,
     sizing: Sizing,
+    focus: FocusHandle,
 }
 
 impl std::fmt::Debug for DocumentElement {
@@ -38,11 +40,13 @@ impl DocumentElement {
         model: Entity<DocumentModel>,
         painter: Rc<RefCell<Painter>>,
         sizing: Sizing,
+        focus: FocusHandle,
     ) -> Self {
         Self {
             model,
             painter,
             sizing,
+            focus,
         }
     }
 }
@@ -149,7 +153,13 @@ impl Element for DocumentElement {
             prepainted.hitbox.clone(),
             bounds.origin,
         );
-        input::on_pointer(window, &self.model, &prepainted.hitbox, bounds.origin);
+        input::on_pointer(
+            window,
+            &self.model,
+            &prepainted.hitbox,
+            &self.focus,
+            bounds.origin,
+        );
         let cursor = self.model.read(cx).cursor();
         window.set_cursor_style(cursor, &prepainted.hitbox);
         if let Some(frame) = prepainted.frame.as_ref()

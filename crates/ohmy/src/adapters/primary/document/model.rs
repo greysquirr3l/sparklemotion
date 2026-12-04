@@ -15,8 +15,10 @@ use crate::domain::viewport::MediaFeatures;
 use super::DocumentEvent;
 use super::events::{DomEventKind, Handler, Handlers};
 
+mod focus;
 mod pointer;
 
+pub(super) use focus::Focus;
 pub(super) use pointer::Pointer;
 
 /// The engine document behind an [`HtmlDocument`](super::HtmlDocument), in its own entity so a
@@ -30,7 +32,10 @@ pub struct DocumentModel {
     revision: u64,
     epoch: Instant,
     pointer: Pointer,
+    focus: Focus,
     handlers: Handlers,
+    /// Shift was held on the last key press in the window.
+    shift: bool,
 }
 
 impl EventEmitter<DocumentEvent> for DocumentModel {}
@@ -72,6 +77,8 @@ impl DocumentModel {
             revision: 0,
             epoch: Instant::now(),
             pointer: Pointer::default(),
+            focus: Focus::default(),
+            shift: false,
             handlers: Handlers::default(),
         })
     }
@@ -202,6 +209,21 @@ impl DocumentModel {
         self.engine.query_selector(selector)?;
         self.handlers.add(kind, selector.to_owned(), handler);
         Ok(())
+    }
+
+    /// Records whether Shift was held on the last key press.
+    pub(super) const fn set_shift(&mut self, shift: bool) {
+        self.shift = shift;
+    }
+
+    /// Whether Shift was held on the last key press.
+    pub(super) const fn shift(&self) -> bool {
+        self.shift
+    }
+
+    /// Where the pointer was last.
+    pub(super) const fn pointer_at(&self) -> Point {
+        self.pointer.at
     }
 
     /// The cursor the element under the pointer asks for.

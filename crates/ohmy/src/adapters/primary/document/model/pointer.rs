@@ -15,10 +15,14 @@ use super::DocumentModel;
 /// The pointer's state.
 #[derive(Debug)]
 pub(in crate::adapters::primary::document) struct Pointer {
+    /// Where the pointer was last, in document CSS pixels.
+    pub(in crate::adapters::primary::document) at: Point,
     /// The hovered element and its ancestors, innermost first.
     hovered: Vec<NodeId>,
     /// The pressed element and its ancestors, while the primary button is down.
     pressed: Vec<NodeId>,
+    /// A press focused the document, so gaining window focus must not move it again.
+    pub(in crate::adapters::primary::document) clicked: bool,
     /// The cursor the hovered element asks for.
     pub(in crate::adapters::primary::document) cursor: CursorStyle,
 }
@@ -26,9 +30,11 @@ pub(in crate::adapters::primary::document) struct Pointer {
 impl Default for Pointer {
     fn default() -> Self {
         Self {
+            at: Point::default(),
             hovered: Vec::new(),
             pressed: Vec::new(),
             cursor: CursorStyle::Arrow,
+            clicked: false,
         }
     }
 }
@@ -43,7 +49,7 @@ impl DocumentModel {
         self.engine.node_at_point(point).ok().flatten()
     }
 
-    fn report<E: std::fmt::Display>(result: Result<(), E>, cx: &mut Context<'_, Self>) {
+    pub(super) fn report<E: std::fmt::Display>(result: Result<(), E>, cx: &mut Context<'_, Self>) {
         if let Err(error) = result {
             cx.emit(DocumentEvent::Failed(error.to_string()));
         }
@@ -70,6 +76,7 @@ impl DocumentModel {
         point: Point,
         cx: &mut Context<'_, Self>,
     ) {
+        self.pointer.at = point;
         let Some(hit) = self.hit(point) else { return };
         if self.pointer.hovered.first() == Some(&hit) {
             return;
@@ -105,6 +112,15 @@ impl DocumentModel {
         let from = std::mem::take(&mut self.pointer.pressed);
         self.move_state(ElementState::Active, &from, &to, cx);
         self.pointer.pressed = to;
+        self.pointer.clicked = true;
+        self.focus_from_click(hit, cx);
+    }
+
+    /// True once after a press focused the document.
+    pub(in crate::adapters::primary::document) const fn take_click_focus(&mut self) -> bool {
+        let clicked = self.pointer.clicked;
+        self.pointer.clicked = false;
+        clicked
     }
 
     /// The primary button went up at `point`. Returns the handlers to call for the click (and
@@ -142,7 +158,7 @@ impl DocumentModel {
 
     /// The form a click on `target` submits: the nearest form around the nearest submit button
     /// that holds the target.
-    fn submitted_form(&self, target: NodeId) -> Option<NodeId> {
+    pub(super) fn submitted_form(&self, target: NodeId) -> Option<NodeId> {
         let ancestors = chain(&self.engine, target);
         let button = ancestors
             .iter()

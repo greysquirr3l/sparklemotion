@@ -194,6 +194,14 @@ mod tests {
     }
 
     #[test]
+    fn pointer_state_moves_between_chains() {
+        let mut f = Fake::default();
+        let (a, b, root) = (NodeId(3), NodeId(4), NodeId(1));
+        move_pointer_state(&mut f, ElementState::Active, &[a, root], &[b, root]).expect("moves");
+        assert_eq!(f.0, ["3 Active false", "4 Active true"]);
+    }
+
+    #[test]
     fn theme_stops_at_a_bad_name() {
         let mut f = Fake::default();
         let r = apply_theme(&mut f, NodeId(9), &[("--a", "1"), ("b", "2"), ("--c", "3")]);
