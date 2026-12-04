@@ -15,9 +15,12 @@ use crate::domain::viewport::MediaFeatures;
 use super::DocumentEvent;
 use super::events::{DomEventKind, Handler, Handlers};
 
+mod drag;
 mod focus;
 mod pointer;
+mod select;
 
+pub(super) use drag::Drag;
 pub(super) use focus::Focus;
 pub(super) use pointer::Pointer;
 
@@ -33,7 +36,10 @@ pub struct DocumentModel {
     epoch: Instant,
     pointer: Pointer,
     focus: Focus,
+    drag: Drag,
     handlers: Handlers,
+    /// Where the document was painted last, in window pixels.
+    origin: gpui::Point<gpui::Pixels>,
     /// Shift was held on the last key press in the window.
     shift: bool,
 }
@@ -78,6 +84,8 @@ impl DocumentModel {
             epoch: Instant::now(),
             pointer: Pointer::default(),
             focus: Focus::default(),
+            drag: Drag::default(),
+            origin: gpui::Point::default(),
             shift: false,
             handlers: Handlers::default(),
         })
@@ -219,6 +227,16 @@ impl DocumentModel {
     /// Whether Shift was held on the last key press.
     pub(super) const fn shift(&self) -> bool {
         self.shift
+    }
+
+    /// Where the document was painted last, in window pixels.
+    pub(super) const fn set_origin(&mut self, origin: gpui::Point<gpui::Pixels>) {
+        self.origin = origin;
+    }
+
+    /// Where the document was painted last.
+    pub(super) const fn origin(&self) -> gpui::Point<gpui::Pixels> {
+        self.origin
     }
 
     /// Where the pointer was last.

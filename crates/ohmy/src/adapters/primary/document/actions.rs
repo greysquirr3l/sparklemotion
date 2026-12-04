@@ -1,6 +1,6 @@
 //! What the document does with its keyboard actions and with focus coming and going.
 
-use gpui::{Context, Window};
+use gpui::{ClipboardItem, Context, Window};
 
 use crate::domain::geometry::{Point, Px};
 use crate::domain::spatial::SpatialKind;
@@ -8,8 +8,8 @@ use crate::domain::spatial::SpatialKind;
 use super::HtmlDocument;
 use super::events;
 use super::keys::{
-    Activate, FocusNext, FocusPrevious, ScrollLineDown, ScrollLineUp, ScrollPageDown, ScrollPageUp,
-    ScrollToBottom, ScrollToTop,
+    Activate, Copy, FocusNext, FocusPrevious, ScrollLineDown, ScrollLineUp, ScrollPageDown,
+    ScrollPageUp, ScrollToBottom, ScrollToTop,
 };
 
 /// How far a line scroll goes, in CSS pixels.
@@ -137,6 +137,12 @@ impl HtmlDocument {
         cx: &mut Context<'_, Self>,
     ) {
         self.scroll_keys(Point::new(Px(0.0), Px(f32::MAX / 4.0)), cx);
+    }
+
+    pub(super) fn on_copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(text) = self.model.read(cx).selected_text() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
     }
 
     /// The document's focus handle gained focus from outside: Tab from a native view starts at

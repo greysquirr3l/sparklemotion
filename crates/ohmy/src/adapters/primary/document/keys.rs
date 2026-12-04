@@ -37,9 +37,18 @@ mod defined {
             ScrollToTop,
             /// Scrolls to the bottom.
             ScrollToBottom,
+            /// Copies the selected text to the clipboard.
+            Copy,
         ]
     );
 }
+
+/// The copy shortcut of the platform.
+const COPY: &str = if cfg!(target_os = "macos") {
+    "cmd-c"
+} else {
+    "ctrl-c"
+};
 
 /// The key context documents are rendered in.
 pub const KEY_CONTEXT: &str = "HtmlDocument";
@@ -71,5 +80,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("pagedown", ScrollPageDown, context),
         KeyBinding::new("home", ScrollToTop, context),
         KeyBinding::new("end", ScrollToBottom, context),
+        KeyBinding::new(COPY, Copy, context),
     ]);
 }

@@ -37,6 +37,7 @@ fn content(
             at.x,
             Px(at.y.0 + super::geometry::finite(inline.block_offset)),
         );
+        super::selection::emit(ctx, &inline.layout, node.id, top);
         text::emit_layout(ctx, &inline.layout, node.id, top);
     }
     replaced::special_text(ctx, node, at);

@@ -35,6 +35,10 @@
 
 mod actions;
 mod cursor;
+mod drag;
+#[cfg(test)]
+mod drag_tests;
+mod drops;
 mod element;
 mod events;
 #[cfg(test)]
@@ -56,7 +60,8 @@ use std::sync::Arc;
 
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, div,
+    IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div,
 };
 
 use crate::adapters::primary::paint::{PaintStats, Painter};
@@ -65,6 +70,7 @@ use crate::application::present_frame::{Frame, PresentStats};
 use crate::domain::ids::NodeId;
 use crate::domain::viewport::MediaFeatures;
 
+pub use drag::{DragPreview, DraggedElement};
 pub use element::DocumentElement;
 pub use events::{DomEvent, DomEventKind};
 pub use model::DocumentModel;
@@ -354,6 +360,40 @@ impl HtmlDocument {
         self.on(kind, selector, handler, cx)
     }
 
+    /// Calls `handler` when a drag starts on a `draggable=true` element matching `selector`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidSelector`] when the selector does not parse.
+    pub fn on_drag_start(
+        &mut self,
+        selector: &str,
+        handler: impl Fn(&DomEvent, &mut Window, &mut App) + 'static,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), EngineError> {
+        self.on(DomEventKind::DragStart, selector, handler, cx)
+    }
+
+    /// Calls `handler` when a drag moves onto an element matching `selector`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidSelector`] when the selector does not parse.
+    pub fn on_drag_over(
+        &mut self,
+        selector: &str,
+        handler: impl Fn(&DomEvent, &mut Window, &mut App) + 'static,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), EngineError> {
+        self.on(DomEventKind::DragOver, selector, handler, cx)
+    }
+
+    /// The text selected in the document, if any.
+    #[must_use]
+    pub fn selected_text(&self, cx: &App) -> Option<String> {
+        self.model.read(cx).selected_text()
+    }
+
     fn on(
         &self,
         kind: DomEventKind,
@@ -434,7 +474,11 @@ impl Render for HtmlDocument {
             self.sizing,
             self.focus.clone(),
         );
+        let dragged = drag::DraggedElement {
+            source: self.model.clone(),
+        };
         let frame = div()
+            .id("ohmy-document")
             .track_focus(&self.focus)
             .key_context(keys::KEY_CONTEXT)
             .on_action(cx.listener(Self::on_focus_next))
@@ -446,6 +490,12 @@ impl Render for HtmlDocument {
             .on_action(cx.listener(Self::on_page_down))
             .on_action(cx.listener(Self::on_top))
             .on_action(cx.listener(Self::on_bottom))
+            .on_action(cx.listener(Self::on_copy))
+            .on_drag(dragged, |dragged, _, window, cx| {
+                drops::start(dragged, window, cx)
+            })
+            .on_drop(cx.listener(Self::on_element_drop))
+            .on_drop(cx.listener(Self::on_files_drop))
             .w_full()
             .child(element);
         match self.sizing {

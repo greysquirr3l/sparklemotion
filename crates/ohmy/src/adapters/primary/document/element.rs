@@ -153,6 +153,8 @@ impl Element for DocumentElement {
             prepainted.hitbox.clone(),
             bounds.origin,
         );
+        self.model
+            .update(cx, |model, _| model.set_origin(bounds.origin));
         input::on_pointer(
             window,
             &self.model,

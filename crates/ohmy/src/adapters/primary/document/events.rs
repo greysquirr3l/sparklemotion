@@ -21,6 +21,10 @@ pub enum DomEventKind {
     Input,
     /// A form control's value was committed. Fired by the form controls (T13).
     Change,
+    /// A drag started on a `draggable=true` element.
+    DragStart,
+    /// A drag moved over the element (once each time it enters a new element).
+    DragOver,
     /// Something was dropped on the element: dragged elements, text, or files from the system.
     Drop {
         /// Paths of files dropped from the system, empty for a drag inside the document.

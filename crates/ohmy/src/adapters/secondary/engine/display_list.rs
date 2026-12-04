@@ -57,6 +57,7 @@ mod gradient;
 mod place;
 mod replaced;
 mod resources;
+mod selection;
 mod text;
 mod walk;
 
@@ -128,6 +129,8 @@ pub(super) struct Ctx<'a> {
     doc_scroll: SpatialId,
     /// Each element's places, computed once.
     contexts: HashMap<blitz_dom::NodeId, place::NodeCtx>,
+    /// The selected text: byte ranges by inline root.
+    selection: Vec<(blitz_dom::NodeId, usize, usize)>,
     /// Boxes listed elsewhere that CSS paints inside a stacking context, by that context.
     relocated: HashMap<blitz_dom::NodeId, Vec<(blitz_dom::NodeId, i32)>>,
 }
@@ -295,6 +298,7 @@ impl EngineDocument {
                 doc_scroll: SpatialId::ROOT,
                 contexts: HashMap::new(),
                 relocated: HashMap::new(),
+                selection: selection::ranges(doc),
             };
             walk::run(&mut ctx);
             let parts = Parts {

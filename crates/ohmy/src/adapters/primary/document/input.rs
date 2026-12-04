@@ -57,6 +57,22 @@ pub(super) fn on_pointer(
         if phase != DispatchPhase::Bubble {
             return;
         }
+        if cx.has_active_drag() {
+            if moved.update(cx, |model, _| model.take_cancel()) {
+                // GPUI started a drag that no draggable element asked for.
+                cx.stop_active_drag(window);
+            } else if area.bounds.contains(&event.position) {
+                let at = to_document(event.position, origin);
+                let deliveries = moved.update(cx, |model, _| model.drag_over(at));
+                events::deliver(deliveries, window, cx);
+                return;
+            }
+        }
+        if event.pressed_button == Some(MouseButton::Left) {
+            // A drag that started in the document keeps selecting outside it.
+            let at = to_document(event.position, origin);
+            moved.update(cx, |model, cx| model.select_to(at, cx));
+        }
         if area.is_hovered(window) {
             let at = to_document(event.position, origin);
             moved.update(cx, |model, cx| model.pointer_move(at, cx));

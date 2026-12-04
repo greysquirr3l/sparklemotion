@@ -45,7 +45,7 @@ const SUBMITTER: &str =
 
 impl DocumentModel {
     /// The element under `point`, or `None` when the layout is stale or nothing is there.
-    fn hit(&self, point: Point) -> Option<NodeId> {
+    pub(super) fn hit(&self, point: Point) -> Option<NodeId> {
         self.engine.node_at_point(point).ok().flatten()
     }
 
@@ -114,6 +114,12 @@ impl DocumentModel {
         self.pointer.pressed = to;
         self.pointer.clicked = true;
         self.focus_from_click(hit, cx);
+        self.arm_drag(hit);
+        if self.drag_armed() {
+            // A press on a draggable element starts a drag, not a selection.
+            return;
+        }
+        self.select_from(point, cx);
     }
 
     /// True once after a press focused the document.
