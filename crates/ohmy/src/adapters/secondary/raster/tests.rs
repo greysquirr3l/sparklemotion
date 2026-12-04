@@ -694,3 +694,195 @@ fn content_a_transform_puts_behind_the_viewer_is_refused() {
     let square = Rect::from_xywh(0.0, 0.0, 100.0, 100.0);
     assert!(part(&perspective(m, vec![fill(square, RED)]), 1.0, LIMIT).is_none());
 }
+
+/// The pixel under a document point, for rasters whose corner is not at the origin.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "test points lie inside the raster, a few dozen pixels from its corner"
+)]
+fn at(output: &RasterOutput, x: f32, y: f32) -> [u8; 4] {
+    let col = (x - output.rect.origin.x.get()).floor() as u32;
+    let row = (y - output.rect.origin.y.get()).floor() as u32;
+    pixel(output, col, row)
+}
+
+mod boxes {
+    use super::{BLUE, RED, at, draw};
+    use crate::domain::color::Rgba;
+    use crate::domain::geometry::{CornerRadii, Px, Radius, Rect, RoundedRect};
+    use crate::domain::ids::NodeId;
+    use crate::domain::item::DisplayItem;
+    use crate::domain::shadow::{BoxShadowItem, ShadowKind, ShadowLayer};
+
+    fn layer(kind: ShadowKind, x: f32, blur: f32, spread: f32, color: Rgba) -> ShadowLayer {
+        ShadowLayer {
+            kind,
+            offset_x: Px(x),
+            offset_y: Px(0.0),
+            blur: Px(blur),
+            spread: Px(spread),
+            color,
+        }
+    }
+
+    fn shadows(layers: Vec<ShadowLayer>) -> DisplayItem {
+        DisplayItem::BoxShadow(BoxShadowItem {
+            node: NodeId(1),
+            shape: RoundedRect::square(Rect::from_xywh(0.0, 0.0, 20.0, 20.0)),
+            layers,
+        })
+    }
+
+    #[test]
+    fn an_outset_shadow_shows_only_outside_its_box() {
+        let output = draw(&[shadows(vec![layer(ShadowKind::Outset, 10.0, 0.0, 0.0, BLUE)])], 1.0);
+        assert_eq!(at(&output, 25.5, 10.5), [0, 0, 255, 255], "past the box");
+        assert_eq!(at(&output, 15.5, 10.5)[3], 0, "under the box it is cut away");
+        assert_eq!(at(&output, -5.5, 10.5)[3], 0, "the offset moved it right");
+    }
+
+    #[test]
+    fn spread_grows_the_shadow_and_blur_softens_it() {
+        let spread = draw(&[shadows(vec![layer(ShadowKind::Outset, 0.0, 0.0, 5.0, BLUE)])], 1.0);
+        assert_eq!(at(&spread, -3.5, 10.5), [0, 0, 255, 255]);
+        assert_eq!(spread.rect, Rect::from_xywh(-5.0, -5.0, 30.0, 30.0), "and no further");
+
+        let soft = draw(&[shadows(vec![layer(ShadowKind::Outset, 0.0, 10.0, 0.0, BLUE)])], 1.0);
+        // Blur 10 is a deviation of 5: half strength at the edge, faint 3 deviations out.
+        let edge = at(&soft, 20.5, 10.5)[3];
+        assert!((100..=150).contains(&edge), "edge alpha {edge}");
+        assert!(at(&soft, 34.5, 10.5)[3] < 8, "the tail is drawn to 1.5 blur radii");
+        assert_eq!(at(&soft, 10.5, 10.5)[3], 0);
+    }
+
+    #[test]
+    fn an_inset_shadow_shows_only_inside_its_box() {
+        let output = draw(&[shadows(vec![layer(ShadowKind::Inset, 5.0, 0.0, 0.0, BLUE)])], 1.0);
+        assert_eq!(at(&output, 2.5, 10.5), [0, 0, 255, 255], "the strip the hole moved off");
+        assert_eq!(at(&output, 10.5, 10.5)[3], 0, "the hole");
+    }
+
+    #[test]
+    fn the_first_listed_shadow_is_on_top() {
+        let output = draw(
+            &[shadows(vec![
+                layer(ShadowKind::Outset, 5.0, 0.0, 0.0, RED),
+                layer(ShadowKind::Outset, 10.0, 0.0, 0.0, BLUE),
+            ])],
+            1.0,
+        );
+        assert_eq!(at(&output, 22.5, 10.5), [255, 0, 0, 255]);
+        assert_eq!(at(&output, 27.5, 10.5), [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn a_rounded_box_casts_a_rounded_shadow() {
+        let round = DisplayItem::BoxShadow(BoxShadowItem {
+            node: NodeId(1),
+            shape: RoundedRect::new(
+                Rect::from_xywh(0.0, 0.0, 20.0, 20.0),
+                CornerRadii::uniform(Radius::circular(Px(10.0))),
+            ),
+            layers: vec![layer(ShadowKind::Outset, 0.0, 0.0, 4.0, BLUE)],
+        });
+        let output = draw(&[round], 1.0);
+        assert_eq!(at(&output, -3.5, 10.5), [0, 0, 255, 255], "the side");
+        assert_eq!(at(&output, -3.5, -3.5)[3], 0, "the corner stays round");
+    }
+}
+
+mod pictures {
+    use super::{LIMIT, RasterOutput, at};
+    use crate::domain::geometry::{CornerRadii, Px, Radius, Rect};
+    use crate::domain::ids::{NodeId, ResourceId};
+    use crate::domain::image::{ImageFit, ImageItem};
+    use crate::domain::item::DisplayItem;
+    use crate::domain::resources::{ImageData, Resource, ResourceTable};
+
+    fn table(width: u32, height: u32, pixels: Vec<u8>) -> (ResourceTable, ResourceId) {
+        let Ok(image) = ImageData::rgba8(width, height, pixels.into()) else {
+            panic!("valid pixels");
+        };
+        let mut table = ResourceTable::new();
+        let id = table.insert(Resource::Image(image));
+        (table, id)
+    }
+
+    fn draw(table: &ResourceTable, resource: ResourceId, fit: ImageFit, radii: CornerRadii) -> RasterOutput {
+        let items = [DisplayItem::Image(ImageItem {
+            node: NodeId(1),
+            resource,
+            rect: Rect::from_xywh(0.0, 0.0, 20.0, 20.0),
+            fit,
+            radii,
+        })];
+        let Some(output) = crate::adapters::secondary::raster::draw::part(&items, table, 1.0, LIMIT) else {
+            panic!("the image rasterises");
+        };
+        output
+    }
+
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+
+    #[test]
+    fn an_image_fills_its_box() {
+        let (table, id) = table(2, 2, [RED, BLUE, BLUE, RED].concat());
+        let output = draw(&table, id, ImageFit::Fill, CornerRadii::ZERO);
+        assert_eq!(at(&output, 2.5, 2.5), RED);
+        assert_eq!(at(&output, 17.5, 2.5), BLUE);
+        assert_eq!(at(&output, 17.5, 17.5), RED);
+    }
+
+    #[test]
+    fn contain_centres_the_image_and_leaves_the_rest_empty() {
+        let (table, id) = table(2, 1, [RED, BLUE].concat());
+        let output = draw(&table, id, ImageFit::Contain, CornerRadii::ZERO);
+        // 2:1 into a square: 20 x 10, from y 5 to 15.
+        assert_eq!(at(&output, 2.5, 2.5)[3], 0, "above the image");
+        assert_eq!(at(&output, 2.5, 10.5), RED);
+        assert_eq!(at(&output, 17.5, 10.5), BLUE);
+        assert_eq!(at(&output, 2.5, 17.5)[3], 0, "below it, not smeared edge pixels");
+    }
+
+    #[test]
+    fn corner_radii_round_the_image_and_a_missing_one_draws_nothing() {
+        let (table, id) = table(1, 1, RED.to_vec());
+        let round = CornerRadii::uniform(Radius::circular(Px(10.0)));
+        let output = draw(&table, id, ImageFit::Fill, round);
+        assert_eq!(at(&output, 0.5, 0.5)[3], 0);
+        assert_eq!(at(&output, 10.5, 10.5), RED);
+
+        let missing = draw(&table, ResourceId(42), ImageFit::Fill, CornerRadii::ZERO);
+        assert_eq!(at(&missing, 10.5, 10.5)[3], 0);
+    }
+}
+
+/// The T10 filter-region check: `filter: blur(8px)` on a 100x100 box rasterises at least
+/// 148x148 CSS px and fades out before its edge, and a drop shadow offset 20px is not cut.
+#[test]
+fn a_blurred_box_and_an_offset_drop_shadow_are_not_cut_off() {
+    let square = Rect::from_xywh(0.0, 0.0, 100.0, 100.0);
+    let blurred = draw(&filtered(vec![Filter::Blur(Px(8.0))], square, RED), 1.0);
+    assert_eq!(blurred.rect, Rect::from_xywh(-24.0, -24.0, 148.0, 148.0));
+    let (width, height) = size(&blurred);
+    for i in 0..width {
+        for (x, y) in [(i, 0), (i, height - 1), (0, i), (width - 1, i)] {
+            assert!(pixel(&blurred, x, y)[3] <= 1, "hard cut at ({x}, {y})");
+        }
+    }
+
+    let shadow = Filter::DropShadow {
+        offset_x: Px(20.0),
+        offset_y: Px(0.0),
+        blur: Px(4.0),
+        color: BLUE,
+    };
+    let shadowed = draw(&filtered(vec![shadow], square, RED), 1.0);
+    // The shadow's far edge sits at x 120 and fades out by 120 + 3 x 4.
+    assert!(shadowed.rect.right().get() >= 132.0, "{:?}", shadowed.rect);
+    // 2.9 deviations inside the shadow's blurred edge: solid.
+    assert!(at(&shadowed, 108.5, 50.5)[3] > 250, "the shadow past the box");
+    assert!(at(&shadowed, 131.5, 50.5)[3] <= 1, "faded out before the raster's edge");
+}

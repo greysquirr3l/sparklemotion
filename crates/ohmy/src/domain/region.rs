@@ -147,9 +147,12 @@ pub fn item_area(item: &DisplayItem) -> Option<Rect> {
         DisplayItem::Fill(fill) => Some(fill.shape.rect),
         DisplayItem::Border(border) => Some(border.shape.rect),
         DisplayItem::BoxShadow(shadow) => {
+            // The blur is a gaussian of deviation blur / 2 (CSS Backgrounds 3, 7.1.1), which
+            // reaches three deviations: one and a half blur radii.
             let reach = shadow.layers.iter().fold(0.0_f32, |reach, layer| {
                 let offset = layer.offset_x.get().abs().max(layer.offset_y.get().abs());
-                reach.max(layer.blur.get().max(0.0) + layer.spread.get().max(0.0) + offset)
+                let blur = blur_reach(layer.blur.get() / 2.0);
+                reach.max(blur + layer.spread.get().max(0.0) + offset)
             });
             Some(Outset::uniform(reach).grow(shadow.shape.rect))
         }

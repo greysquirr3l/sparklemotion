@@ -10,6 +10,9 @@ use tiny_skia::{
     Pixmap, PixmapPaint, Stroke as SkStroke, StrokeDash, Transform,
 };
 
+mod picture;
+mod shadow;
+
 use super::filter::{self, Similarity};
 use super::project::Projection;
 use super::{shader, shapes, text};
@@ -85,11 +88,14 @@ fn device(span: f32) -> Option<u32> {
     Some(span as u32)
 }
 
-/// True for the items this slice of the rasteriser draws faithfully.
+/// False for an item this rasteriser cannot draw faithfully whatever surrounds it. Cases that
+/// depend on the walk (a colour font, a backdrop outside the part) set `Canvas::refused`.
 const fn supported(item: &DisplayItem) -> bool {
     match item {
         DisplayItem::Fill(_)
         | DisplayItem::Border(_)
+        | DisplayItem::BoxShadow(_)
+        | DisplayItem::Image(_)
         | DisplayItem::Path(_)
         | DisplayItem::GlyphRun(_)
         | DisplayItem::PushClip(_)
@@ -99,7 +105,6 @@ const fn supported(item: &DisplayItem) -> bool {
             // The element's own filter would also filter the backdrop drawn into its layer.
             context.filters.is_empty() || context.backdrop_filters.is_empty()
         }
-        DisplayItem::BoxShadow(_) | DisplayItem::Image(_) => false,
     }
 }
 
@@ -250,7 +255,8 @@ impl<'a> Canvas<'a> {
             DisplayItem::PushStackingContext(context) => self.push_context(context, isolated),
             DisplayItem::PopClip(_) | DisplayItem::PopStackingContext(_) => self.pop(),
             DisplayItem::GlyphRun(run) => self.glyph_run(run),
-            DisplayItem::BoxShadow(_) | DisplayItem::Image(_) => {}
+            DisplayItem::BoxShadow(shadow) => self.box_shadow(shadow),
+            DisplayItem::Image(image) => self.image(image),
         }
     }
 
@@ -360,9 +366,13 @@ impl<'a> Canvas<'a> {
     }
 
     fn paint_path(&mut self, path: &SkPath, fill: &Fill, area: Rect, rule: SkFillRule) {
-        let Some(shader) = shader::shader(fill, area) else {
-            return;
-        };
+        if let Some(shader) = shader::shader(fill, area) {
+            self.fill_shader(path, shader, rule);
+        }
+    }
+
+    /// Fills `path` with `shader` under the current transform and clip.
+    fn fill_shader(&mut self, path: &SkPath, shader: tiny_skia::Shader<'_>, rule: SkFillRule) {
         let paint = Paint {
             shader,
             anti_alias: true,
