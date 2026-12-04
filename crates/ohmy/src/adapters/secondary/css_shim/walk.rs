@@ -1,0 +1,483 @@
+//! The walk over one stylesheet or `style` attribute.
+//!
+//! It splits each block into statements the way CSS Syntax does: an at-rule, a style rule
+//! (a prelude and a `{}` block), or a declaration (up to `;` or the end of the block). A
+//! statement that starts like a declaration but meets a `{}` block is a nested style rule
+//! (`a:hover { }` inside a rule), unless it declares a custom property, whose value may hold
+//! braces. Each statement is then handed to the rewrite that applies to it. The walk reads
+//! tokens with the `cssparser` tokenizer Stylo uses, so ohmy and the engine agree on where every
+//! token starts and ends, and the result is a list of byte-range edits of the original text.
+
+use std::cell::Cell;
+
+use cssparser::{ParseError, Parser, Token};
+
+use super::conditions;
+use super::edit::{Edit, apply_within};
+use super::extract::{self, Collect};
+use super::properties::{MOVED_PREFIX, dropped_property, value_uses_anchor};
+use super::report::{
+    Diagnostic, DiagnosticKind, ExtractedKind, ExtractedRule, Severity, SourceLocation,
+};
+use super::selectors;
+use super::{ShimEnvironment, ShimLimits};
+
+/// Blocks nested deeper than this are passed through without rewriting. The engine's own CSS
+/// limits refuse a stylesheet nested this deep before it is used, so the cap only bounds the
+/// recursion here.
+pub(super) const MAX_DEPTH: usize = 64;
+
+/// Diagnostics kept per stylesheet. A hostile sheet could otherwise make one per rule.
+const MAX_DIAGNOSTICS: usize = 64;
+
+/// What the statements of a block can be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Body {
+    /// The top of a stylesheet, or a group rule at that level: rules only.
+    Rules,
+    /// A style rule's block, or a group rule inside one: declarations and nested rules.
+    Mixed,
+    /// The block of `@keyframes`: keyframe selectors, whose blocks hold declarations.
+    Keyframes,
+    /// A `style` attribute or a keyframe: declarations only.
+    Declarations,
+}
+
+/// What the walk found.
+#[derive(Debug, Default)]
+pub(super) struct Walked {
+    pub(super) edits: Vec<Edit>,
+    pub(super) media_dependent: bool,
+    pub(super) extracted: Vec<ExtractedRule>,
+    pub(super) diagnostics: Vec<Diagnostic>,
+}
+
+struct Walker<'a> {
+    css: &'a str,
+    env: ShimEnvironment,
+    max_depth: usize,
+    max_rules: usize,
+    max_rewrites: usize,
+    rules: usize,
+    /// No more rewrites: the rewrite or rule limit was reached.
+    frozen: bool,
+    walked: Walked,
+    /// The preludes of the style rules around the current block, outermost first.
+    selectors: Vec<(usize, usize)>,
+    /// The headers of the group rules around the current block, outermost first.
+    conditions: Vec<(usize, usize)>,
+}
+
+/// Walks `css` as a block of `body` statements.
+pub(super) fn run(css: &str, env: ShimEnvironment, limits: &ShimLimits, body: Body) -> Walked {
+    let mut walker = Walker {
+        css,
+        env,
+        max_depth: limits.max_nesting_depth.min(MAX_DEPTH),
+        max_rules: limits.max_rules,
+        max_rewrites: limits.max_rewrites,
+        rules: 0,
+        frozen: false,
+        walked: Walked::default(),
+        selectors: Vec::new(),
+        conditions: Vec::new(),
+    };
+    let mut parser = Parser::new(css);
+    walker.block(&mut parser, 0, body);
+    let mut found = walker.walked;
+    found.edits.sort_by_key(|e| (e.start, e.end));
+    found
+}
+
+/// True for a token that opens a block: `(`, `[`, `{` or a function.
+pub(super) const fn opens_block(token: &Token<'_>) -> bool {
+    matches!(
+        token,
+        Token::Function(_)
+            | Token::ParenthesisBlock
+            | Token::SquareBracketBlock
+            | Token::CurlyBracketBlock
+    )
+}
+
+/// Reads past the block the parser has just opened. Until a block is read, the parser's
+/// position stays inside it, so an offset taken before the next token would land in the block;
+/// every walk reads blocks it does not enter with this, so its offsets always fall between
+/// tokens. Reading is iterative inside the parser, so a deeply nested block costs no stack.
+pub(super) fn skip_block(parser: &mut Parser<'_>) -> bool {
+    parser
+        .parse_nested_block(|inner| {
+            while inner.next_including_whitespace_and_comments().is_ok() {}
+            Ok::<(), ParseError<()>>(())
+        })
+        .is_ok()
+}
+
+/// A token that CSS cannot recover from inside a rule.
+const fn is_bad(token: &Token<'_>) -> bool {
+    matches!(
+        token,
+        Token::BadString(_)
+            | Token::BadUrl(_)
+            | Token::CloseParenthesis
+            | Token::CloseSquareBracket
+            | Token::CloseCurlyBracket
+    )
+}
+
+impl Walker<'_> {
+    fn note(&mut self, kind: DiagnosticKind, at: usize) {
+        let once = matches!(
+            kind,
+            DiagnosticKind::RewriteLimit | DiagnosticKind::RuleLimit | DiagnosticKind::NestingLimit
+        );
+        let seen = || self.walked.diagnostics.iter().any(|d| d.kind == kind);
+        if self.walked.diagnostics.len() >= MAX_DIAGNOSTICS || (once && seen()) {
+            return;
+        }
+        self.walked.diagnostics.push(Diagnostic {
+            severity: Severity::Warning,
+            kind,
+            location: SourceLocation::of(self.css, at),
+        });
+    }
+
+    /// Records an edit unless the rewrite budget is spent. Returns whether it was recorded.
+    fn edit(&mut self, edit: Edit) -> bool {
+        if self.frozen {
+            return false;
+        }
+        if self.walked.edits.len() >= self.max_rewrites {
+            self.frozen = true;
+            self.note(DiagnosticKind::RewriteLimit, edit.start);
+            return false;
+        }
+        self.walked.edits.push(edit);
+        true
+    }
+
+    fn block(&mut self, parser: &mut Parser<'_>, depth: usize, body: Body) {
+        loop {
+            let start = parser.position().byte_index();
+            let Ok(token) = parser.next_including_whitespace_and_comments().cloned() else {
+                return;
+            };
+            match token {
+                Token::WhiteSpace(_) | Token::Comment(_) | Token::Semicolon => {}
+                // A rule with an empty prelude, which the engine drops.
+                Token::CurlyBracketBlock => {
+                    skip_block(parser);
+                }
+                Token::CDO | Token::CDC if body == Body::Rules => {}
+                Token::AtKeyword(name) => self.at_rule(parser, depth, body, start, &name),
+                first => {
+                    let first_end = parser.position().byte_index();
+                    if opens_block(&first) {
+                        skip_block(parser);
+                    }
+                    self.statement(parser, depth, body, (start, first_end), &first);
+                }
+            }
+        }
+    }
+
+    /// A statement that is not an at-rule. `first` spans its first token.
+    fn statement(
+        &mut self,
+        parser: &mut Parser<'_>,
+        depth: usize,
+        body: Body,
+        first: (usize, usize),
+        first_token: &Token<'_>,
+    ) {
+        let name = match first_token {
+            Token::Ident(name) => Some(name.to_string()),
+            _ => None,
+        };
+        let mut bad = is_bad(first_token);
+        let mut colon_end = None;
+        let mut significant = 0_usize;
+        loop {
+            let at = parser.position().byte_index();
+            let Ok(token) = parser.next_including_whitespace_and_comments().cloned() else {
+                self.declaration(body, name.as_deref(), first, colon_end, at, bad);
+                return;
+            };
+            match token {
+                Token::Semicolon => {
+                    self.declaration(body, name.as_deref(), first, colon_end, at, bad);
+                    return;
+                }
+                Token::CurlyBracketBlock => {
+                    let custom =
+                        colon_end.is_some() && name.as_deref().is_some_and(|n| n.starts_with("--"));
+                    if !custom {
+                        self.rule(parser, depth, body, (first.0, at), bad);
+                        return;
+                    }
+                    skip_block(parser);
+                }
+                Token::WhiteSpace(_) | Token::Comment(_) => {}
+                other => {
+                    if significant == 0 && name.is_some() && matches!(other, Token::Colon) {
+                        colon_end = Some(parser.position().byte_index());
+                    }
+                    significant = significant.saturating_add(1);
+                    bad |= is_bad(&other);
+                    if opens_block(&other) {
+                        skip_block(parser);
+                    }
+                }
+            }
+        }
+    }
+
+    /// A declaration from `name` to `end`: a dropped property, or one whose value calls
+    /// `anchor()`, moves to `--ohmy-<name>` with its value as written.
+    fn declaration(
+        &mut self,
+        body: Body,
+        name: Option<&str>,
+        name_span: (usize, usize),
+        colon_end: Option<usize>,
+        end: usize,
+        bad: bool,
+    ) {
+        if !matches!(body, Body::Mixed | Body::Declarations) {
+            return;
+        }
+        let (Some(name), Some(colon_end)) = (name, colon_end) else {
+            return;
+        };
+        if bad {
+            self.note(DiagnosticKind::UnparseableRule, name_span.0);
+            return;
+        }
+        if name.starts_with("--") {
+            return;
+        }
+        let lower = name.to_ascii_lowercase();
+        let moves = dropped_property(&lower).is_some()
+            || self.css.get(colon_end..end).is_some_and(value_uses_anchor);
+        if moves {
+            self.edit(Edit::owned(
+                name_span.0,
+                name_span.1,
+                format!("{MOVED_PREFIX}{lower}"),
+            ));
+        }
+    }
+
+    /// A style rule whose prelude spans `prelude` and whose block is next in the parser.
+    fn rule(
+        &mut self,
+        parser: &mut Parser<'_>,
+        depth: usize,
+        body: Body,
+        prelude: (usize, usize),
+        bad: bool,
+    ) {
+        self.rules = self.rules.saturating_add(1);
+        if self.rules > self.max_rules && !self.frozen {
+            self.frozen = true;
+            self.note(DiagnosticKind::RuleLimit, prelude.0);
+        }
+        match body {
+            // A block where only declarations belong is invalid; the engine drops it.
+            Body::Declarations => {
+                skip_block(parser);
+                return;
+            }
+            Body::Keyframes => {
+                self.descend(parser, depth, Body::Declarations, prelude.0);
+                return;
+            }
+            Body::Rules | Body::Mixed => {}
+        }
+        if bad {
+            self.note(DiagnosticKind::UnparseableRule, prelude.0);
+        } else if let Some(text) = self.css.get(prelude.0..prelude.1) {
+            let mut found = Vec::new();
+            selectors::find(text, prelude.0, &mut found);
+            for f in found {
+                self.edit(Edit::fixed(f.start, f.end, f.mirrored.selector));
+            }
+        }
+        self.selectors.push(prelude);
+        self.descend(parser, depth, Body::Mixed, prelude.0);
+        self.selectors.pop();
+    }
+
+    /// Walks the `{}` block the parser is at. Past the depth cap it is passed through.
+    fn descend(&mut self, parser: &mut Parser<'_>, depth: usize, body: Body, at: usize) {
+        if depth.saturating_add(1) >= self.max_depth {
+            self.note(DiagnosticKind::NestingLimit, at);
+            skip_block(parser);
+            return;
+        }
+        let read = parser.parse_nested_block(|inner| {
+            self.block(inner, depth + 1, body);
+            Ok::<(), ParseError<()>>(())
+        });
+        if read.is_err() {
+            self.note(DiagnosticKind::UnparseableRule, at);
+        }
+    }
+
+    fn at_rule(
+        &mut self,
+        parser: &mut Parser<'_>,
+        depth: usize,
+        body: Body,
+        start: usize,
+        name: &str,
+    ) {
+        let prelude_start = parser.position().byte_index();
+        let mut bad = false;
+        let (prelude_end, has_block) = loop {
+            let at = parser.position().byte_index();
+            match parser.next_including_whitespace_and_comments() {
+                Err(_) | Ok(Token::Semicolon) => break (at, false),
+                Ok(Token::CurlyBracketBlock) => break (at, true),
+                Ok(token) => {
+                    bad |= is_bad(token);
+                    if opens_block(token) {
+                        skip_block(parser);
+                    }
+                }
+            }
+        };
+        if !has_block {
+            return;
+        }
+        let group = match body {
+            Body::Rules => Some(Body::Rules),
+            Body::Mixed => Some(Body::Mixed),
+            Body::Keyframes | Body::Declarations => None,
+        };
+        let header = (start, prelude_end);
+        let prelude = (prelude_start, prelude_end);
+        match name.to_ascii_lowercase().as_str() {
+            kind @ ("media" | "supports") => {
+                if bad {
+                    self.note(DiagnosticKind::UnparseableRule, start);
+                } else {
+                    self.condition(kind == "media", prelude);
+                }
+                self.group(parser, depth, group, header);
+            }
+            "layer" | "scope" => self.group(parser, depth, group, header),
+            "starting-style" => {
+                self.extract(parser, depth, group, start, ExtractedKind::StartingStyle);
+            }
+            "container" => {
+                let condition = self
+                    .css
+                    .get(prelude.0..prelude.1)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                self.extract(
+                    parser,
+                    depth,
+                    group,
+                    start,
+                    ExtractedKind::Container { condition },
+                );
+            }
+            "keyframes" | "-webkit-keyframes" if group.is_some() => {
+                self.descend(parser, depth, Body::Keyframes, start);
+            }
+            // Any other block (`@font-face`, `@property`, `@page`, unknown rules) is passed
+            // through.
+            _ => {
+                skip_block(parser);
+            }
+        }
+    }
+
+    /// Rewrites the decided leaves of an `@media` or `@supports` prelude.
+    fn condition(&mut self, media: bool, prelude: (usize, usize)) {
+        let Some(text) = self.css.get(prelude.0..prelude.1) else {
+            return;
+        };
+        let rewritten = if media {
+            conditions::media(text, prelude.0, self.env.media)
+        } else {
+            conditions::supports(text, prelude.0, self.env.capabilities)
+        };
+        self.walked.media_dependent |= rewritten.media_dependent;
+        for edit in rewritten.edits {
+            self.edit(edit);
+        }
+    }
+
+    /// The block of a group rule, read like the block it sits in.
+    fn group(
+        &mut self,
+        parser: &mut Parser<'_>,
+        depth: usize,
+        group: Option<Body>,
+        header: (usize, usize),
+    ) {
+        let Some(body) = group else {
+            skip_block(parser);
+            return;
+        };
+        self.conditions.push(header);
+        self.descend(parser, depth, body, header.0);
+        self.conditions.pop();
+    }
+
+    /// Takes an at-rule out of the stylesheet and records what it held.
+    fn extract(
+        &mut self,
+        parser: &mut Parser<'_>,
+        depth: usize,
+        group: Option<Body>,
+        start: usize,
+        kind: ExtractedKind,
+    ) {
+        if group.is_none() {
+            skip_block(parser);
+            return;
+        }
+        let mut path: Vec<String> = self
+            .selectors
+            .iter()
+            .map(|(s, e)| extract::rewritten_selector(self.css.get(*s..*e).unwrap_or_default()))
+            .collect();
+        let conditions = self
+            .conditions
+            .iter()
+            .map(|(s, e)| {
+                apply_within(self.css, *s, *e, &self.walked.edits)
+                    .trim()
+                    .to_owned()
+            })
+            .collect();
+        let with = Collect {
+            css: self.css,
+            max_depth: self.max_depth.saturating_sub(depth),
+            incomplete: Cell::new(false),
+        };
+        let mut styles = Vec::new();
+        let read = parser.parse_nested_block(|inner| {
+            extract::collect(inner, &with, &mut path, 0, &mut styles);
+            Ok::<(), ParseError<()>>(())
+        });
+        if read.is_err() || with.incomplete.get() {
+            self.note(DiagnosticKind::NestingLimit, start);
+        }
+        let end = parser.position().byte_index();
+        // Past the rewrite limit the rule stays in the text, where the engine ignores it; it is
+        // still reported, so ohmy can implement it.
+        self.edit(Edit::fixed(start, end, ""));
+        self.walked.extracted.push(ExtractedRule {
+            kind,
+            conditions,
+            styles,
+            location: SourceLocation::of(self.css, start),
+        });
+    }
+}

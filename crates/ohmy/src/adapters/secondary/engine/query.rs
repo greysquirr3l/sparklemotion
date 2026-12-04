@@ -180,11 +180,13 @@ impl EngineDocument {
     }
 
     /// Evaluates an `@supports` condition (`(display: grid)`, `selector(:has(a))`) or a bare
-    /// declaration the way the engine's own `@supports` rules do. False on a poisoned
-    /// document.
+    /// declaration the way the document's own `@supports` rules are answered: through the CSS
+    /// shim, so a feature the engine parses but ohmy does not implement is false. False on a
+    /// poisoned document.
     #[must_use]
     pub fn supports(&self, condition: &str) -> bool {
-        self.guard("supports", |doc| doc.css_supports_condition(condition))
+        let condition = self.shim_condition(condition);
+        self.guard("supports", |doc| doc.css_supports_condition(&condition))
             .unwrap_or(false)
     }
 

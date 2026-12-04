@@ -20,6 +20,8 @@ use super::data_url::{self, DataUrlError};
 use super::limits::{DEFAULT_RECORDED_ERRORS, LimitKind, Limits, widen};
 use super::loader::{LoadError, ResourceLoader, ResourceUrl, check_size, shorten};
 use super::selector_work::WorkTally;
+use super::shim::SharedLog;
+use crate::adapters::secondary::css_shim::ShimEnvironment;
 
 /// The failures kept so far and how many more were dropped for lack of room.
 #[derive(Debug)]
@@ -112,15 +114,18 @@ pub(super) struct LoaderNetProvider {
 }
 
 impl LoaderNetProvider {
+    /// `shim` is the CSS shim's environment and the log its reports go to, or `None` for a
+    /// document that reads CSS raw.
     pub(super) fn new(
         loader: Option<Arc<dyn ResourceLoader>>,
         limits: Limits,
         errors: ErrorSink,
         work: Arc<WorkTally>,
+        shim: Option<(ShimEnvironment, SharedLog)>,
     ) -> Self {
         Self {
             loader,
-            admission: Admission::new(limits, work),
+            admission: Admission::new(limits, work, shim),
             errors,
         }
     }

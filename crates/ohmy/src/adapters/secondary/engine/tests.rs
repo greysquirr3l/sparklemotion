@@ -13,4 +13,5 @@ mod matrix;
 mod mutation_limits;
 mod ports;
 mod resources;
+mod shim;
 mod support;

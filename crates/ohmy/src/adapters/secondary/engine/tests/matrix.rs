@@ -82,13 +82,13 @@ fn all_rows() -> Vec<Row> {
     rows
 }
 
-/// How the engine answers `@supports` for a row, and whether that answer is honest.
-fn supports_columns(row: &Row, status: Status) -> (String, String, bool) {
+/// How `@supports` is answered for a row, and whether that answer is honest. `raw` asks the
+/// engine alone; otherwise the answer goes through the CSS shim.
+fn supports_answer(row: &Row, status: Status, raw: bool) -> (String, bool) {
     if row.supports.is_empty() {
-        return ("-".into(), "n/a".into(), false);
+        return ("n/a".into(), false);
     }
-    let doc = probe::bare();
-    let says = doc.supports(row.supports);
+    let says = probe::in_mode(raw, || probe::bare().supports(row.supports));
     let (verdict, defect) = match (status, says) {
         (Status::Supported, true) | (Status::Unsupported | Status::ParsedIgnored, false) => {
             ("honest", false)
@@ -97,39 +97,81 @@ fn supports_columns(row: &Row, status: Status) -> (String, String, bool) {
         (Status::Unknown(_), _) => ("unverified", false),
         (Status::ParsedIgnored | Status::Unsupported, true) => ("DEFECT: claims support", true),
     };
-    (
-        format!("`{}`", row.supports),
-        format!("{says}; {verdict}"),
-        defect,
+    (format!("{says}; {verdict}"), defect)
+}
+
+/// The status of a row against the engine alone (`raw`) or through the shim.
+fn status_of(row: &Row, raw: bool) -> Status {
+    probe::in_mode(raw, || Status::of((row.check)()))
+}
+
+const fn bucket(status: Status) -> usize {
+    match status {
+        Status::Supported => 0,
+        Status::ParsedIgnored => 1,
+        Status::Unsupported => 2,
+        Status::Unknown(_) => 3,
+    }
+}
+
+fn totals(counts: [usize; 4]) -> String {
+    let [supported, ignored, unsupported, unknown] = counts;
+    format!(
+        "{supported} supported, {ignored} parsed-but-ignored, {unsupported} unsupported, \
+         {unknown} unknown"
     )
+}
+
+fn defect_list(defects: &[String]) -> String {
+    if defects.is_empty() {
+        return "None.\n".into();
+    }
+    let mut out = String::new();
+    for d in defects {
+        out.push_str(d);
+        out.push('\n');
+    }
+    out
 }
 
 fn render() -> String {
     use std::fmt::Write as _;
     let mut table = String::from(
-        "| Feature | Status | `@supports` probe | `@supports` answer | Gap owner | Evidence |\n\
-         |---|---|---|---|---|---|\n",
+        "| Feature | Engine | With the shim | `@supports` probe | Engine answer | \
+         Answer with the shim | Gap owner | Evidence |\n\
+         |---|---|---|---|---|---|---|---|\n",
     );
+    let mut raw_counts = [0_usize; 4];
     let mut counts = [0_usize; 4];
+    let mut raw_defects = Vec::new();
     let mut defects = Vec::new();
     for row in all_rows() {
-        let status = Status::of((row.check)());
-        counts[match status {
-            Status::Supported => 0,
-            Status::ParsedIgnored => 1,
-            Status::Unsupported => 2,
-            Status::Unknown(_) => 3,
-        }] += 1;
-        let (probe, answer, defect) = supports_columns(&row, status);
-        if defect {
-            defects.push(format!(
+        let raw_status = status_of(&row, true);
+        let status = status_of(&row, false);
+        raw_counts[bucket(raw_status)] += 1;
+        counts[bucket(status)] += 1;
+        let (raw_answer, raw_defect) = supports_answer(&row, raw_status, true);
+        let (answer, defect) = supports_answer(&row, status, false);
+        let line = |status: Status| {
+            format!(
                 "- {} is {} but `@supports {}` is true. Fix: {}.",
                 row.feature,
                 status.text(),
                 row.supports,
                 row.owner
-            ));
+            )
+        };
+        if raw_defect {
+            raw_defects.push(line(raw_status));
         }
+        if defect {
+            defects.push(line(status));
+        }
+        let probe = if row.supports.is_empty() {
+            "-".to_owned()
+        } else {
+            format!("`{}`", row.supports)
+        };
         let owner = if status == Status::Supported {
             "-"
         } else {
@@ -137,27 +179,23 @@ fn render() -> String {
         };
         writeln!(
             table,
-            "| {} | {} | {probe} | {answer} | {owner} | {} |",
+            "| {} | {} | {} | {probe} | {raw_answer} | {answer} | {owner} | {} |",
             row.feature,
+            raw_status.text(),
             status.text(),
             row.evidence
         )
         .expect("writing to a String");
     }
-    let [supported, ignored, unsupported, unknown] = counts;
-    let mut out = format!(
-        "Totals: {supported} supported, {ignored} parsed-but-ignored, {unsupported} \
-         unsupported, {unknown} unknown.\n\n{table}\n### `@supports` defects\n\n"
-    );
-    if defects.is_empty() {
-        out.push_str("None.\n");
-    } else {
-        for d in defects {
-            out.push_str(&d);
-            out.push('\n');
-        }
-    }
-    out
+    format!(
+        "Totals with the shim: {}.\n\nTotals for the engine alone: {}.\n\n{table}\n\
+         ### `@supports` defects with the shim\n\n{}\n\
+         ### `@supports` defects of the engine alone\n\n{}",
+        totals(counts),
+        totals(raw_counts),
+        defect_list(&defects),
+        defect_list(&raw_defects),
+    )
 }
 
 const START: &str = "<!-- matrix:start -->";
@@ -267,7 +305,7 @@ fn the_comparison_fails_when_a_cell_or_the_totals_change() {
 #[test]
 fn every_row_that_is_not_supported_names_the_task_that_owns_the_gap() {
     for row in all_rows() {
-        let status = Status::of((row.check)());
+        let status = status_of(&row, false);
         if status != Status::Supported {
             assert!(
                 row.owner.starts_with('T'),
@@ -276,6 +314,65 @@ fn every_row_that_is_not_supported_names_the_task_that_owns_the_gap() {
                 status.text()
             );
         }
+    }
+}
+
+#[test]
+fn with_the_shim_no_supports_answer_claims_support_the_engine_and_ohmy_lack() {
+    for row in all_rows() {
+        let status = status_of(&row, false);
+        let (answer, defect) = supports_answer(&row, status, false);
+        assert!(
+            !defect,
+            "{} is {} but `@supports {}` answers {answer}; owner {}",
+            row.feature,
+            status.text(),
+            row.supports,
+            row.owner
+        );
+    }
+}
+
+/// The ten `@supports` defects the engine has on its own, each now answered as ohmy really
+/// behaves, with the task that flips it when the behaviour lands.
+#[test]
+fn the_engine_supports_defects_are_answered_truthfully_through_the_shim() {
+    let doc = probe::bare();
+    for (condition, today, owner) in [
+        ("selector(:focus-within)", true, "T17 (css-shim)"),
+        ("selector(:focus-visible)", true, "T17 (css-shim)"),
+        (
+            "selector(:placeholder-shown)",
+            false,
+            "T13 (document-forms)",
+        ),
+        ("selector(:user-invalid)", false, "T13 (document-forms)"),
+        ("selector(:user-valid)", false, "T13 (document-forms)"),
+        ("selector(:popover-open)", false, "T19 (window-integration)"),
+        ("(position: sticky)", false, "T12 (document-input)"),
+        (
+            "(animation-timeline: scroll())",
+            false,
+            "T14 (css-animations)",
+        ),
+        (
+            "(animation-timeline: view())",
+            false,
+            "T14 (css-animations)",
+        ),
+        (
+            "(counter-increment: c)",
+            false,
+            "T08 (display-list builder), known gap",
+        ),
+    ] {
+        assert_eq!(
+            doc.supports(condition),
+            today,
+            "`@supports {condition}`: {owner} flips this when the behaviour lands"
+        );
+        let raw = probe::in_mode(true, || probe::bare().supports(condition));
+        assert!(raw, "the engine alone claims `{condition}`");
     }
 }
 

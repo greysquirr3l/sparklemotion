@@ -1,0 +1,508 @@
+//! The CSS shim in front of the engine: every author stylesheet and `style` attribute passes
+//! through [`css_shim`] before Stylo sees it, and the engine keeps what the shim needs to run
+//! again when the media features change.
+//!
+//! The document remembers the original text of each `<style>` text node the shim read, keyed by
+//! the node. When the caller's colour scheme, motion preference or hover capability changes,
+//! the sheets whose output depends on them are shimmed again from the original and their text
+//! replaced, which makes Blitz re-parse just those sheets. A resize does not re-run the shim.
+//!
+//! The same state carries the mirror attributes that stand in for the pseudo-classes the engine
+//! never matches: `data-ohmy-focus-within` on every element that holds focus or contains the
+//! focused element, and `data-ohmy-focus-visible` on an element in the `FocusVisible` state.
+
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+
+use blitz_dom::{LocalName, QualName, UserAgentStylesheet, local_name, ns};
+
+use crate::adapters::secondary::css_shim::{
+    self, Capabilities, Diagnostic, ExtractedRule, ShimCache, ShimEnvironment, ShimError,
+    ShimLimits, ShimMedia, Shimmed,
+};
+use crate::domain::ids::NodeId;
+use crate::domain::viewport::MediaFeatures;
+
+use super::document::{CheckedCss, EngineDocument};
+use super::error::EngineError;
+use super::limits::{LimitKind, Limits, widen};
+use super::query::{blitz_id, domain_id};
+
+/// Diagnostics a document keeps between calls to `take_css_diagnostics`.
+const MAX_DIAGNOSTICS: usize = 256;
+
+/// The `@property` registrations of every `--ohmy-*` name, parsed once per process.
+static REGISTRATIONS: LazyLock<UserAgentStylesheet> =
+    LazyLock::new(|| UserAgentStylesheet::parse(&css_shim::registration_css()));
+
+/// The user-agent stylesheets a document with the shim is built with: Blitz's own, then the
+/// registrations, so a moved property inherits as the real one does in every author sheet and
+/// `style` attribute.
+pub(super) fn user_agent_sheets() -> Vec<UserAgentStylesheet> {
+    vec![UserAgentStylesheet::default_sheet(), REGISTRATIONS.clone()]
+}
+
+/// What the shim reported for stylesheets a loader returned. The provider writes it while the
+/// engine fetches; the document reads it.
+#[derive(Debug, Default)]
+pub(super) struct LoadedSheetLog {
+    pub(super) extracted: Vec<ExtractedRule>,
+    pub(super) diagnostics: Vec<Diagnostic>,
+}
+
+impl LoadedSheetLog {
+    pub(super) fn record(&mut self, shimmed: &Shimmed) {
+        self.extracted.extend(shimmed.extracted.iter().cloned());
+        let room = MAX_DIAGNOSTICS.saturating_sub(self.diagnostics.len());
+        self.diagnostics
+            .extend(shimmed.diagnostics.iter().copied().take(room));
+    }
+}
+
+/// Shared between a document and its provider.
+pub(super) type SharedLog = Arc<Mutex<LoadedSheetLog>>;
+
+/// The shim limits for one sheet that is not part of a document's running totals.
+pub(super) const fn sheet_limits(limits: &Limits) -> ShimLimits {
+    ShimLimits {
+        max_input_bytes: limits.max_stylesheet_bytes,
+        max_rewrites: limits.max_css_rewrites,
+        max_rules: limits.max_css_rules,
+        max_nesting_depth: limits.max_css_nesting_depth,
+    }
+}
+
+/// One `<style>` text node the shim read. The DOM holds its output, so only what the shim needs
+/// later is kept: the original text only when the output depends on the media features.
+#[derive(Debug)]
+struct Sheet {
+    /// The size of the original text, which counts against `max_css_input_bytes`.
+    bytes: usize,
+    rewrites: usize,
+    /// The original text, for a sheet that must be shimmed again when the media change.
+    original: Option<String>,
+    /// The hash of the output now in the DOM.
+    output: u64,
+    extracted: Vec<ExtractedRule>,
+}
+
+impl Sheet {
+    fn new(original: &str, out: &Shimmed) -> Self {
+        Self {
+            bytes: original.len(),
+            rewrites: out.rewrites,
+            original: out.media_dependent.then(|| original.to_owned()),
+            output: hash_of(&out.css),
+            extracted: out.extracted.clone(),
+        }
+    }
+}
+
+fn hash_of(text: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Stylesheet text on its way to the engine: measured, shimmed, and measured again when the shim
+/// changed it.
+pub(super) struct ShimmedSheet<'a> {
+    pub(super) checked: CheckedCss<'a>,
+    /// The shim's result, or `None` when the document reads CSS raw.
+    pub(super) shimmed: Option<Arc<Shimmed>>,
+}
+
+/// A document's shim state.
+#[derive(Debug)]
+pub(super) struct ShimState {
+    env: ShimEnvironment,
+    cache: ShimCache,
+    sheets: BTreeMap<NodeId, Sheet>,
+    diagnostics: Vec<Diagnostic>,
+    loaded: SharedLog,
+    /// Elements in the `Focus` state.
+    focused: BTreeSet<NodeId>,
+    /// Elements that carry `data-ohmy-focus-within` now.
+    within: BTreeSet<NodeId>,
+}
+
+impl ShimState {
+    pub(super) fn new(capabilities: Capabilities, media: MediaFeatures, loaded: SharedLog) -> Self {
+        Self {
+            env: ShimEnvironment {
+                media: ShimMedia::from(media),
+                capabilities,
+            },
+            cache: ShimCache::default(),
+            sheets: BTreeMap::new(),
+            diagnostics: Vec::new(),
+            loaded,
+            focused: BTreeSet::new(),
+            within: BTreeSet::new(),
+        }
+    }
+
+    pub(super) const fn env(&self) -> ShimEnvironment {
+        self.env
+    }
+
+    /// The limits for one more sheet: what is left of the document's CSS byte and rewrite
+    /// budgets, not counting `except`, which the new text replaces.
+    fn limits(&self, limits: &Limits, except: Option<NodeId>) -> (ShimLimits, usize) {
+        let others = || self.sheets.iter().filter(|(id, _)| Some(**id) != except);
+        let held_bytes: usize = others().map(|(_, s)| s.bytes).sum();
+        let held_rewrites: usize = others().map(|(_, s)| s.rewrites).sum();
+        let shim = ShimLimits {
+            max_input_bytes: limits.max_css_input_bytes.saturating_sub(held_bytes),
+            max_rewrites: limits.max_css_rewrites.saturating_sub(held_rewrites),
+            max_rules: limits.max_css_rules,
+            max_nesting_depth: limits.max_css_nesting_depth,
+        };
+        (shim, held_bytes)
+    }
+
+    fn note(&mut self, shimmed: &Shimmed) {
+        let room = MAX_DIAGNOSTICS.saturating_sub(self.diagnostics.len());
+        self.diagnostics
+            .extend(shimmed.diagnostics.iter().copied().take(room));
+    }
+
+    fn forget(&mut self, ids: &BTreeSet<NodeId>) {
+        self.sheets.retain(|id, _| !ids.contains(id));
+        self.focused.retain(|id| !ids.contains(id));
+        self.within.retain(|id| !ids.contains(id));
+    }
+}
+
+/// The error for CSS over the document's input budget.
+fn too_large(error: ShimError, held: usize) -> EngineError {
+    match error {
+        ShimError::InputTooLarge { observed, max } => EngineError::LimitExceeded {
+            limit: LimitKind::CssInputBytes,
+            observed: widen(held.saturating_add(observed)),
+            max: widen(held.saturating_add(max)),
+        },
+    }
+}
+
+impl EngineDocument {
+    /// Shims stylesheet text that will replace the text node `replacing`, or be new. `None`
+    /// when the document reads CSS raw.
+    pub(super) fn shim_sheet(
+        &mut self,
+        css: &str,
+        replacing: Option<NodeId>,
+    ) -> Result<Option<Arc<Shimmed>>, EngineError> {
+        let limits = self.limits;
+        let Some(state) = self.shim.as_mut() else {
+            return Ok(None);
+        };
+        let (shim_limits, held) = state.limits(&limits, replacing);
+        let env = state.env;
+        let out = state
+            .cache
+            .stylesheet(css, env, &shim_limits)
+            .map_err(|e| too_large(e, held))?;
+        state.note(&out);
+        Ok(Some(out))
+    }
+
+    /// Measures `original` against the CSS limits, shims it, and measures the output again when
+    /// the shim changed it. The original is measured first, so a sheet over a limit is refused
+    /// before the shim copies it.
+    pub(super) fn shim_checked<'a>(
+        &mut self,
+        original: &'a str,
+        replacing: Option<NodeId>,
+    ) -> Result<ShimmedSheet<'a>, EngineError> {
+        let checked = self.checked_css(original)?;
+        let shimmed = self.shim_sheet(original, replacing)?;
+        let checked = match &shimmed {
+            Some(out) if out.rewrites > 0 => {
+                let again = self.checked_css(&out.css)?;
+                CheckedCss {
+                    text: Cow::Owned(again.text.into_owned()),
+                    work: again.work,
+                }
+            }
+            _ => checked,
+        };
+        Ok(ShimmedSheet { checked, shimmed })
+    }
+
+    /// Remembers what the shim made of the `<style>` text node `node`.
+    pub(super) fn record_sheet(&mut self, node: NodeId, original: &str, output: &Shimmed) {
+        if let Some(state) = self.shim.as_mut() {
+            state.sheets.insert(node, Sheet::new(original, output));
+        }
+    }
+
+    /// Shims the declarations of a `style` attribute.
+    pub(super) fn shim_inline(&mut self, css: &str) -> Result<Option<String>, EngineError> {
+        let limits = self.limits;
+        let Some(state) = self.shim.as_mut() else {
+            return Ok(None);
+        };
+        let shim_limits = ShimLimits {
+            max_input_bytes: limits.max_inline_style_bytes,
+            ..state.limits(&limits, None).0
+        };
+        let env = state.env;
+        let out = state
+            .cache
+            .declarations(css, env, &shim_limits)
+            .map_err(|e| too_large(e, 0))?;
+        state.note(&out);
+        if out.rewrites == 0 {
+            return Ok(None);
+        }
+        // A rewrite makes the text longer, so the result is measured again.
+        limits.check(LimitKind::InlineStyleBytes, widen(out.css.len()))?;
+        Ok(Some(out.css.clone()))
+    }
+
+    /// The custom property a declaration set through the mutation API moves to.
+    pub(super) fn moved_property(&self, property: &str, value: &str) -> Option<String> {
+        self.shim
+            .as_ref()
+            .and_then(|_| css_shim::moved_property(property, value))
+    }
+
+    /// Forgets the sheets and focus state of `ids`, which are about to leave the tree.
+    pub(super) fn forget_shim_nodes(&mut self, ids: &BTreeSet<NodeId>) {
+        if let Some(state) = self.shim.as_mut() {
+            state.forget(ids);
+        }
+    }
+
+    /// True when the shim tracks anything under a node about to be removed.
+    pub(super) fn shim_tracks_nodes(&self) -> bool {
+        self.shim
+            .as_ref()
+            .is_some_and(|s| !s.sheets.is_empty() || !s.focused.is_empty() || !s.within.is_empty())
+    }
+
+    /// Runs the shim over the `<style>` text and `style` attributes the parser produced. The
+    /// source scan has already measured and clamped them.
+    pub(super) fn shim_parsed_tree(&mut self) -> Result<(), EngineError> {
+        if self.shim.is_none() {
+            return Ok(());
+        }
+        let mut sheets = Vec::new();
+        let mut inline = Vec::new();
+        let mut stack = vec![self.doc.root_node().id];
+        while let Some(id) = stack.pop() {
+            let Some(node) = self.doc.get_node(id) else {
+                continue;
+            };
+            if let Some(element) = node.element_data() {
+                if element.name.local == local_name!("style") {
+                    for child in &node.children {
+                        if let Some(text) = self.doc.get_node(*child).and_then(|n| n.text_data()) {
+                            sheets.push((domain_id(*child), text.content.clone()));
+                        }
+                    }
+                }
+                if let Some(style) = node.attr(local_name!("style")) {
+                    inline.push((domain_id(id), style.to_owned()));
+                }
+            }
+            stack.extend(node.children.iter().rev());
+        }
+        for (node, text) in sheets {
+            let Some(out) = self.shim_sheet(&text, None)? else {
+                continue;
+            };
+            if out.rewrites > 0 {
+                // A rewrite makes the text longer, so the result is measured again.
+                let css = self.checked_css(&out.css)?.text.into_owned();
+                self.guard_mut("shim", |doc| {
+                    doc.mutate().set_node_text(blitz_id(node), &css);
+                })?;
+            }
+            self.record_sheet(node, &text, &out);
+        }
+        for (node, style) in inline {
+            if let Some(css) = self.shim_inline(&style)? {
+                self.guard_mut("shim", |doc| {
+                    doc.mutate().set_attribute(
+                        blitz_id(node),
+                        QualName::new(None, ns!(), local_name!("style")),
+                        &css,
+                    );
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Shims again, from their original text, the sheets whose output depends on the media
+    /// features, when the features the shim reads have changed.
+    pub(super) fn reshim_for_media(&mut self, media: MediaFeatures) -> Result<(), EngineError> {
+        let limits = self.limits;
+        let Some(state) = self.shim.as_mut() else {
+            return Ok(());
+        };
+        let wanted = ShimMedia::from(media);
+        if state.env.media == wanted {
+            return Ok(());
+        }
+        state.env.media = wanted;
+        let env = state.env;
+        let targets: Vec<(NodeId, String)> = state
+            .sheets
+            .iter()
+            .filter_map(|(id, s)| Some((*id, s.original.clone()?)))
+            .collect();
+        let mut changed = Vec::new();
+        for (node, original) in targets {
+            let (shim_limits, held) = state.limits(&limits, Some(node));
+            let out = state
+                .cache
+                .stylesheet(&original, env, &shim_limits)
+                .map_err(|e| too_large(e, held))?;
+            let output = hash_of(&out.css);
+            if let Some(sheet) = state.sheets.get_mut(&node)
+                && sheet.output != output
+            {
+                *sheet = Sheet::new(&original, &out);
+                changed.push((node, out));
+            }
+        }
+        for (node, out) in changed {
+            let checked = self.checked_css(&out.css)?.text.into_owned();
+            self.guard_mut("reshim", |doc| {
+                doc.mutate().set_node_text(blitz_id(node), &checked);
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Mirrors a `Focus` change into `data-ohmy-focus-within` on the element and its
+    /// ancestors, and clears it from those that no longer contain a focused element.
+    pub(super) fn mirror_focus(&mut self, node: NodeId, on: bool) -> Result<(), EngineError> {
+        let Some(state) = self.shim.as_mut() else {
+            return Ok(());
+        };
+        if on {
+            state.focused.insert(node);
+        } else {
+            state.focused.remove(&node);
+        }
+        let focused: Vec<NodeId> = state.focused.iter().copied().collect();
+        let mut wanted = BTreeSet::new();
+        for start in focused {
+            let mut current = self.doc.get_node(blitz_id(start)).map(|n| n.id);
+            while let Some(id) = current {
+                let Some(n) = self.doc.get_node(id) else {
+                    break;
+                };
+                if n.is_element() {
+                    wanted.insert(domain_id(id));
+                }
+                current = n.parent;
+            }
+        }
+        let Some(state) = self.shim.as_mut() else {
+            return Ok(());
+        };
+        let clear: Vec<NodeId> = state.within.difference(&wanted).copied().collect();
+        let add: Vec<NodeId> = wanted.difference(&state.within).copied().collect();
+        state.within = wanted;
+        let name = attribute(":focus-within");
+        self.guard_mut("mirror_focus", |doc| {
+            let mut edit = doc.mutate();
+            for id in clear {
+                edit.clear_attribute(blitz_id(id), name.clone());
+            }
+            for id in add {
+                edit.set_attribute(blitz_id(id), name.clone(), "");
+            }
+        })
+    }
+
+    /// Sets or clears the mirror attribute of `pseudo_class` on one element.
+    pub(super) fn mirror_state(
+        &mut self,
+        node: NodeId,
+        pseudo_class: &str,
+        on: bool,
+    ) -> Result<(), EngineError> {
+        if self.shim.is_none() {
+            return Ok(());
+        }
+        let name = attribute(pseudo_class);
+        self.guard_mut("mirror_state", |doc| {
+            let mut edit = doc.mutate();
+            if on {
+                edit.set_attribute(blitz_id(node), name, "");
+            } else {
+                edit.clear_attribute(blitz_id(node), name);
+            }
+        })
+    }
+
+    /// The rules the shim took out of the document's stylesheets (`@starting-style`,
+    /// `@container`), for the tasks that implement them. Sheets set through the API and
+    /// `<style>` elements come first, in the order their text was created, then sheets a loader
+    /// returned. Empty when the document reads CSS raw.
+    #[must_use]
+    pub fn css_extracted_rules(&self) -> Vec<ExtractedRule> {
+        let Some(state) = self.shim.as_ref() else {
+            return Vec::new();
+        };
+        let mut rules: Vec<ExtractedRule> = state
+            .sheets
+            .values()
+            .flat_map(|s| s.extracted.iter().cloned())
+            .collect();
+        rules.extend(
+            state
+                .loaded
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extracted
+                .iter()
+                .cloned(),
+        );
+        rules
+    }
+
+    /// Takes what the shim could not rewrite since the last call: unparseable rules, and the
+    /// rewrite, rule and nesting limits, each at its place in the original text. At most 256
+    /// are kept.
+    pub fn take_css_diagnostics(&mut self) -> Vec<Diagnostic> {
+        let Some(state) = self.shim.as_mut() else {
+            return Vec::new();
+        };
+        let mut out = std::mem::take(&mut state.diagnostics);
+        let mut loaded = state.loaded.lock().unwrap_or_else(PoisonError::into_inner);
+        let room = MAX_DIAGNOSTICS.saturating_sub(out.len());
+        out.extend(loaded.diagnostics.drain(..).take(room));
+        out
+    }
+
+    /// The capability table the shim answers `@supports` from, or `None` when the document
+    /// reads CSS raw.
+    #[must_use]
+    pub fn css_capabilities(&self) -> Option<Capabilities> {
+        self.shim.as_ref().map(|s| s.env.capabilities)
+    }
+
+    /// The `@supports` condition as the shim rewrites it, or as given when the document reads
+    /// CSS raw.
+    pub(super) fn shim_condition(&self, condition: &str) -> String {
+        self.shim.as_ref().map_or_else(
+            || condition.to_owned(),
+            |s| css_shim::shim_supports_condition(condition, s.env.capabilities),
+        )
+    }
+}
+
+/// The mirror attribute of a pseudo-class the shim rewrites.
+fn attribute(pseudo_class: &str) -> QualName {
+    let name = css_shim::mirror_attribute(pseudo_class).unwrap_or("data-ohmy-state");
+    QualName::new(None, ns!(), LocalName::from(name))
+}

@@ -10,6 +10,7 @@ use blitz_html::HtmlDocument;
 use blitz_traits::net::Url;
 use blitz_traits::shell::{ColorScheme as BlitzScheme, Viewport as BlitzViewport};
 
+use crate::adapters::secondary::css_shim::Capabilities;
 use crate::domain::ids::NodeId;
 use crate::domain::viewport::{ColorScheme, MediaFeatures};
 
@@ -23,6 +24,7 @@ use super::limits::{LimitKind, Limits, widen};
 use super::loader::{LoadError, ResourceLoader};
 use super::provider::{ErrorLog, ErrorSink, LoaderNetProvider};
 use super::selector_work::{SelectorWork, WorkTally};
+use super::shim::{LoadedSheetLog, ShimState, user_agent_sheets};
 
 /// The base URL of a document that was not given one.
 const DEFAULT_BASE_URL: &str = "embedded://document/";
@@ -39,6 +41,13 @@ pub struct EngineOptions {
     pub loader: Option<Arc<dyn ResourceLoader>>,
     /// Caps on input size.
     pub limits: Limits,
+    /// What ohmy implements, for the CSS shim to answer `@supports` from. The default is what
+    /// ohmy implements today.
+    pub capabilities: Capabilities,
+    /// Hands author CSS to the engine as written, without the CSS shim. For diagnostics and the
+    /// support matrix only: such a document answers `@supports` true for features that do not
+    /// work, and never matches `:focus-within` or `:focus-visible`.
+    pub raw_css: bool,
 }
 
 impl EngineOptions {
@@ -67,6 +76,20 @@ impl EngineOptions {
     #[must_use]
     pub const fn with_limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
+        self
+    }
+
+    /// Sets the capability table the CSS shim answers `@supports` from.
+    #[must_use]
+    pub const fn with_capabilities(mut self, capabilities: Capabilities) -> Self {
+        self.capabilities = capabilities;
+        self
+    }
+
+    /// Turns the CSS shim off (see [`raw_css`](Self::raw_css)).
+    #[must_use]
+    pub const fn with_raw_css(mut self) -> Self {
+        self.raw_css = true;
         self
     }
 }
@@ -124,6 +147,8 @@ pub struct EngineDocument {
     resolved: Cell<bool>,
     /// Copies of the fonts and images the display list builder has read (see `display_list`).
     pub(super) blobs: RefCell<super::display_list::BlobCache>,
+    /// The CSS shim's state, or `None` for a document that reads CSS raw (see `shim`).
+    pub(super) shim: Option<ShimState>,
 }
 
 impl std::fmt::Debug for EngineOptions {
@@ -133,6 +158,8 @@ impl std::fmt::Debug for EngineOptions {
             .field("media", &self.media)
             .field("loader", &self.loader.is_some())
             .field("limits", &self.limits)
+            .field("capabilities", &self.capabilities)
+            .field("raw_css", &self.raw_css)
             .finish()
     }
 }
@@ -244,19 +271,26 @@ impl EngineDocument {
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(refused);
         }
+        let loaded = Arc::new(Mutex::new(LoadedSheetLog::default()));
+        let shim = (!options.raw_css)
+            .then(|| ShimState::new(options.capabilities, options.media, Arc::clone(&loaded)));
         let provider = LoaderNetProvider::new(
             options.loader,
             limits,
             Arc::clone(&errors),
             Arc::clone(&work),
+            shim.as_ref().map(|s| (s.env(), loaded)),
         );
-        let config = DocumentConfig {
+        let mut config = DocumentConfig {
             viewport: Some(blitz_viewport(&options.media)),
             base_url: Some(String::from(base.clone())),
             net_provider: Some(Arc::new(provider)),
             font_ctx: Some(super::fonts::font_context()),
             ..DocumentConfig::default()
         };
+        if shim.is_some() {
+            config.ua_stylesheets = user_agent_sheets();
+        }
         let (doc, size) = contain("parse", || {
             let doc = HtmlDocument::from_html(&source, config);
             check_tree(&doc, &limits).map(|size| (doc, size))
@@ -266,7 +300,7 @@ impl EngineDocument {
         work.raise_elements(size.elements);
         work.raise_elements(size.elements);
         work.check(&limits)?;
-        Ok(Self {
+        let mut document = Self {
             doc,
             media: options.media,
             errors,
@@ -278,7 +312,10 @@ impl EngineDocument {
             layout_stale: Cell::new(false),
             resolved: Cell::new(false),
             blobs: RefCell::default(),
-        })
+            shim,
+        };
+        document.shim_parsed_tree()?;
+        Ok(document)
     }
 
     /// Notes that a node was added, removed, or had its text replaced.
@@ -394,7 +431,9 @@ impl EngineDocument {
     /// document is at its node limit, and [`EngineError::EnginePanic`] when the engine panicked.
     pub fn add_stylesheet(&mut self, css: &str) -> Result<NodeId, EngineError> {
         self.check_alive()?;
-        let css = self.checked_css(css)?;
+        let original = css;
+        let sheet = self.shim_checked(original, None)?;
+        let (css, shimmed) = (sheet.checked, sheet.shimmed);
         // The style element and its text node.
         self.limits
             .check(LimitKind::NodeCount, widen(self.nodes.saturating_add(2)))?;
@@ -402,7 +441,7 @@ impl EngineDocument {
         self.work
             .try_raise_elements(self.work.elements().saturating_add(1), &self.limits)?;
         self.work.try_add(css.work, &self.limits)?;
-        let id = self.guard_mut("add_stylesheet", |doc| {
+        let (id, text) = self.guard_mut("add_stylesheet", |doc| {
             let host = doc
                 .find_head_node()
                 .map(|n| n.id)
@@ -416,24 +455,32 @@ impl EngineDocument {
             let text = edit.create_text_node(&css.text);
             edit.append_children(style, &[text]);
             edit.append_children(host, &[style]);
-            NodeId(style.as_u64())
+            (NodeId(style.as_u64()), NodeId(text.as_u64()))
         })?;
         self.nodes = self.nodes.saturating_add(2);
+        if let Some(out) = shimmed {
+            self.record_sheet(text, original, &out);
+        }
         Ok(id)
     }
 
-    /// Sets the viewport, resolution, colour scheme, and motion preference the cascade sees.
+    /// Sets the viewport, resolution, colour scheme, motion preference, and hover capability the
+    /// cascade sees.
     ///
-    /// `prefers-reduced-motion` is stored but cannot reach Stylo: the engine has no such
-    /// media feature (see `docs/css-support-matrix.md`), so the host must apply it itself.
+    /// Stylo has no `prefers-reduced-motion` and always hovers, so the CSS shim answers
+    /// `@media` rules on `prefers-reduced-motion`, `prefers-color-scheme`, `hover` and
+    /// `any-hover` itself. When one of those changes, the stylesheets that use them are shimmed
+    /// again and re-parsed; a resize alone touches no stylesheet. A document that reads CSS raw
+    /// never matches `prefers-reduced-motion`.
     ///
     /// # Errors
     ///
-    /// Returns [`EngineError::EnginePanic`] or [`EngineError::Poisoned`].
+    /// Returns [`EngineError::EnginePanic`] or [`EngineError::Poisoned`], and
+    /// [`EngineError::LimitExceeded`] when a re-shimmed stylesheet crosses a CSS limit.
     pub fn set_media(&mut self, media: MediaFeatures) -> Result<(), EngineError> {
         self.guard_mut("set_media", |doc| doc.set_viewport(blitz_viewport(&media)))?;
         self.media = media;
-        Ok(())
+        self.reshim_for_media(media)
     }
 
     /// The media features last set.

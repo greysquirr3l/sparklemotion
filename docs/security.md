@@ -356,10 +356,10 @@ at the first crossing, so `observed` is `max + 1` for counts, not the real total
 | `max_resource_requests` (`ResourceRequests`) | 512 | Stops import and iframe fan-out; requests past it are refused before any loader call. | per document | `LoadError::LimitExceeded` |
 | `max_data_url_bytes` (`DataUrlBytes`) | 64 KiB | A `data:` URL is decoded in memory. | on request, before decoding | `LoadError::LimitExceeded` |
 | `max_recorded_errors` | 256 | Bounds the error list. | per document | trailing `LoadError::Overflow` |
-| `max_css_input_bytes` (`CssInputBytes`) | 4 MiB | All CSS a document carries. | **not enforced yet**: the CSS shim (T17) reads it | - |
-| `max_css_nesting_depth` (`CssNestingDepth`) | 32 | Nested `{` blocks. | same three places as selectors; the shim will check its own parse too | same |
-| `max_css_rules` (`CssRules`) | 50 000 | Rule blocks per sheet. | same | same |
-| `max_css_rewrites` (`CssRewrites`) | 100 000 | Rewrites the shim may apply. | **not enforced yet**: the CSS shim (T17) reads it | - |
+| `max_css_input_bytes` (`CssInputBytes`) | 4 MiB | All CSS a document's `<style>` nodes hold together. A removed or replaced sheet frees its share. | by the CSS shim, on every `<style>` text it reads: the parse, `add_stylesheet`, `set_text` and `append_text` under `<style>` | `EngineError::LimitExceeded` |
+| `max_css_nesting_depth` (`CssNestingDepth`) | 32 | Nested `{` blocks. | same three places as selectors; the shim walks no deeper and passes deeper blocks through | same |
+| `max_css_rules` (`CssRules`) | 50 000 | Rule blocks per sheet. | same; the shim stops rewriting past it | same |
+| `max_css_rewrites` (`CssRewrites`) | 100 000 | Rewrites the shim may apply, over all of a document's stylesheets. | by the CSS shim; past it the rest of the CSS passes through as written | a `RewriteLimit` warning from `take_css_diagnostics`, not an error |
 | `max_selector_work` (`SelectorWork`) | 2 400 000 000 | An estimate of cascade cost in nanoseconds on the development machine, not a count (see "Time"): sibling-combinator weight times the square of the widest sibling run, plus per-element charges for `+`/`~` selectors, for `:nth-*` selectors, and for every selector token. About 2.4 s. It admits 63 rules of `p.a:not(.zN) + p` over 9 500 siblings, 1 402 of `p.a:not(.zN):nth-child(2n+N)`, 504 rules holding a 100-item `:is(...)`, a single `.x ~ p` up to 3 162 siblings, and a 6 000-rule framework sheet over 2 000 elements. It does not cover `:first-child`, `:last-child`, `:only-child`, `:has()` or `:not()` around them (see "Known gap, deferred to T27"). | on parse (source, linked and imported sheets), `add_stylesheet`, `set_text` and `append_text` under `<style>`, `append_element`, a loaded sheet, and at every `resolve` | `EngineError::LimitExceeded` (or `LoadError::LimitExceeded` for a sheet a loader returns after the parse) |
 | `max_display_items` (`DisplayItems`) | 1 000 000 | Items one `build_display_list` call may emit (50 per node at the default node limit). A box emits a bounded number of items, but a style attribute can list thousands of background layers, so the cap stops them. | during the build; the build stops at the first item over the cap | `EngineError::LimitExceeded` |
 | `max_display_payload` (`DisplayPayload`) | 4 000 000 | Payload units one `build_display_list` call may allocate: one per item, glyph, shadow layer and gradient stop, each a few dozen bytes, so about 200 MB at the cap. Counted before the memory is allocated. | during the build; the build stops at the first unit over the cap | `EngineError::LimitExceeded` |
@@ -713,16 +713,17 @@ limit (`append_element` x 5 000 followed by `resolve` used to abort an 8 MiB sta
   a person to run, not tests: `cargo run -p ohmy --example probe_hostile --features document`.
   Both need the `document` feature, so `--no-default-features` builds skip them.
 
-## For the CSS shim (T17) and the final review (T27)
+## The CSS shim (T17) and the final review (T27)
 
-- T17 reads `max_css_input_bytes`, `max_css_nesting_depth`, `max_css_rules` and
-  `max_css_rewrites` from the same `Limits` and reports a crossing as
-  `EngineError::LimitExceeded` with the matching `LimitKind`. The engine already enforces
-  nesting and rule count on the CSS it passes to Blitz; input bytes and rewrite count are the
-  shim's to enforce. Anything the shim rewrites must be re-measured: a rewrite can multiply
-  the text.
-- T17 must not introduce a network or file path: rewritten `url()` values go back through the
-  provider like any other.
+- The shim (`docs/css-shim.md`) reads untrusted CSS with the `cssparser` tokenizer, never
+  panics, recurses at most 64 blocks deep (blocks it does not enter are read iteratively inside
+  `cssparser`), and caps rewrites and rules. It enforces `max_css_input_bytes` (an error) and
+  `max_css_rewrites` (the rest passes through, with a warning). Its output is measured again:
+  stylesheets go through the CSS scan after the shim, and a rewritten `style` attribute is held
+  to `max_inline_style_bytes` again. A rewrite adds at most about 16 bytes.
+- The shim never touches `url()` and introduces no network or file path. It only renames
+  pseudo-classes and properties, replaces `@supports`/`@media` leaves with fixed text, and
+  removes `@starting-style` and `@container` rules.
 - T27 should re-run the corpus, check this page against the code (the defaults are asserted in
   `hardening_limits_defaults_are_the_documented_values`), and close the `Planned` section of
   `SECURITY.md`. What it has to decide or check:

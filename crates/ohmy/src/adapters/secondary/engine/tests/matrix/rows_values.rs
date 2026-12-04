@@ -253,21 +253,21 @@ pub fn rows() -> Vec<Row> {
         row(
             "`anchor-name`",
             "(anchor-name: --a)",
-            "T18 (anchor positioning)",
+            "T19 (anchor positioning)",
             "declaration parse only",
             || computed_changes("anchor-name", "--a", "anchor-name"),
         ),
         row(
             "`position-anchor`",
             "(position-anchor: --a)",
-            "T18 (anchor positioning)",
+            "T19 (anchor positioning)",
             "declaration parse only",
             || computed_changes("position-anchor", "--a", "position-anchor"),
         ),
         row(
             "`anchor()`",
             "(top: anchor(bottom))",
-            "T18 (anchor positioning)",
+            "T19 (anchor positioning)",
             "box with `top: anchor(bottom)` lands under its anchor at 50,60",
             || {
                 let p = anchored();
@@ -281,7 +281,7 @@ pub fn rows() -> Vec<Row> {
         row(
             "`anchor-size()`",
             "(width: anchor-size(width))",
-            "T18 (anchor positioning)",
+            "T19 (anchor positioning)",
             "box with `width: anchor-size(width)` is as wide as its 100px anchor",
             || {
                 let p = anchored();

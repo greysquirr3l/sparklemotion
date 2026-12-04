@@ -29,9 +29,12 @@ impl EngineDocument {
     /// Turns an element state on or off.
     ///
     /// `:hover`, `:active`, `:focus`, `:checked` and `:disabled` follow the state in the next
-    /// resolve. `FocusVisible` is recorded, but Blitz beta.4 never matches `:focus-visible`
-    /// against it, and never matches `:focus-within` at all; the support matrix records both
-    /// as defects.
+    /// resolve. Blitz beta.4 never matches `:focus-visible` or `:focus-within`, so the CSS shim
+    /// rewrites them to attribute selectors and this mirrors the state into the attributes:
+    /// `Focus` sets `data-ohmy-focus-within` on the element and every ancestor (and clears it
+    /// from those that no longer contain a focused element), and `FocusVisible` sets
+    /// `data-ohmy-focus-visible` on the element. A document that reads CSS raw gets no mirror
+    /// attributes.
     ///
     /// # Errors
     ///
@@ -67,7 +70,14 @@ impl EngineDocument {
             }
             n.mark_ancestors_dirty();
         });
-        Ok(())
+        match state {
+            ElementState::Focus => self.mirror_focus(node, on),
+            ElementState::FocusVisible => self.mirror_state(node, state.pseudo_class(), on),
+            ElementState::Hover
+            | ElementState::Active
+            | ElementState::Checked
+            | ElementState::Disabled => Ok(()),
+        }
     }
 
     /// True when the element is in the state.

@@ -51,8 +51,8 @@ pub fn rows() -> Vec<Row> {
         row(
             "`:focus-within`",
             "selector(:focus-within)",
-            "T12 (selectors)",
-            "focus set on a child; the parent never matches",
+            "T17 (css-shim)",
+            "focus set on a child; the parent matches only through the shim's `data-ohmy-focus-within` mirror",
             || {
                 let mut p = page(
                     "<body><div id=a><input id=i></div></body>",
@@ -72,12 +72,12 @@ pub fn rows() -> Vec<Row> {
         row(
             "`:focus-visible`",
             "selector(:focus-visible)",
-            "T12 (selectors)",
-            "focus and focus-visible set on a button; it never matches",
+            "T17 (css-shim)",
+            "focus and focus-visible set on a button; it matches only through the shim's `data-ohmy-focus-visible` mirror",
             || {
                 let mut p = page(
                     "<body><button id=t>x</button></body>",
-                    "button{display:block;height:10px}button:focus-visible{height:50px}",
+                    "button{display:block;box-sizing:border-box;height:10px}button:focus-visible{height:50px}",
                 );
                 let t = p.id("t");
                 p.doc
@@ -143,7 +143,7 @@ pub fn rows() -> Vec<Row> {
         row(
             "`:popover-open`",
             "selector(:popover-open)",
-            "T18 (popover)",
+            "T19 (popover)",
             "a popover element with `open` and every state set never matches",
             || {
                 tried_every_state(

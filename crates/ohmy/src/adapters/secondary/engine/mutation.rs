@@ -3,7 +3,7 @@
 //! these from Rust; nothing here runs script.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use blitz_dom::{LocalName, QualName, local_name, ns};
 
@@ -58,11 +58,12 @@ impl EngineDocument {
             .element_data()
             .map_or_else(String::new, |e| e.name.local.to_string());
         self.check_attribute_value(&name, value)?;
-        // A `style` value is CSS, so its lengths are clamped the way a stylesheet's are, and
-        // the legacy length attributes Blitz maps to CSS are clamped the way the source scan
-        // clamps them.
+        // A `style` value is CSS, so it goes through the shim and its lengths are clamped the
+        // way a stylesheet's are, and the legacy length attributes Blitz maps to CSS are
+        // clamped the way the source scan clamps them.
         let value = if name.eq_ignore_ascii_case("style") {
-            Cow::Owned(clamp_css_text(value)?)
+            let shimmed = self.shim_inline(value)?;
+            Cow::Owned(clamp_css_text(shimmed.as_deref().unwrap_or(value))?)
         } else {
             clamp_attribute_text(tag.as_bytes(), name.as_bytes(), value)
         };
@@ -248,6 +249,10 @@ impl EngineDocument {
     /// Sets one inline style property, as `element.style.setProperty` does. The value is
     /// parsed by the engine and rejected when it is not valid for the property.
     ///
+    /// A property the engine drops (`accent-color`, `field-sizing`) or a value that calls
+    /// `anchor()` is set as `--ohmy-<property>` instead, as the CSS shim moves it in a
+    /// stylesheet, so the value reaches the computed style for ohmy to read.
+    ///
     /// # Errors
     ///
     /// Returns [`EngineError::InvalidName`] for a malformed name and
@@ -262,6 +267,8 @@ impl EngineDocument {
         self.element(node)?;
         self.limits
             .check(LimitKind::InlineStyleBytes, widen(value.len()))?;
+        let moved = self.moved_property(property, value);
+        let property = moved.as_deref().unwrap_or(property);
         if !self.declaration_is_valid(property, value) {
             return Err(EngineError::InvalidDeclaration {
                 node,
@@ -324,25 +331,41 @@ impl EngineDocument {
         } else {
             0
         };
+        let original = text;
+        let mut shimmed = None;
         let text = if self.holds_css(id) {
             let old = css_scan::selector_work_of(&self.node(node)?.text_content(), &self.limits);
-            let checked = self.checked_css(text)?;
-            self.work.try_replace(old, checked.work, &self.limits)?;
-            checked.text.into_owned()
+            // The old text nodes of an element go away, so their sheets stop counting against
+            // the document's CSS budget.
+            let replaced = if is_element {
+                self.forget_shim_nodes(&self.subtree_ids(id, false));
+                None
+            } else {
+                Some(node)
+            };
+            let sheet = self.shim_checked(original, replaced)?;
+            shimmed = sheet.shimmed;
+            self.work
+                .try_replace(old, sheet.checked.work, &self.limits)?;
+            sheet.checked.text.into_owned()
         } else {
-            text.to_owned()
+            original.to_owned()
         };
         self.mark_layout_stale();
-        self.guard_mut("set_text", |doc| {
+        let sheet_node = self.guard_mut("set_text", |doc| {
             let mut edit = doc.mutate();
             if is_element {
                 edit.remove_and_drop_all_children(id);
-                if !text.is_empty() {
+                if text.is_empty() {
+                    None
+                } else {
                     let child = edit.create_text_node(&text);
                     edit.append_children(id, &[child]);
+                    Some(domain_id(child))
                 }
             } else {
                 edit.set_node_text(id, &text);
+                Some(node)
             }
         })?;
         if is_element {
@@ -351,7 +374,35 @@ impl EngineDocument {
                 .saturating_sub(dropped)
                 .saturating_add(usize::from(!text.is_empty()));
         }
+        if let (Some(out), Some(sheet)) = (shimmed, sheet_node) {
+            self.record_sheet(sheet, original, &out);
+        }
         Ok(())
+    }
+
+    /// The ids of the nodes under `id`, and `id` itself when `include_self` is set. Empty when
+    /// the shim tracks nothing, since only the shim needs them.
+    fn subtree_ids(&self, id: blitz_dom::NodeId, include_self: bool) -> BTreeSet<NodeId> {
+        let mut ids = BTreeSet::new();
+        if !self.shim_tracks_nodes() {
+            return ids;
+        }
+        if include_self {
+            ids.insert(domain_id(id));
+        }
+        let mut stack: Vec<blitz_dom::NodeId> = self
+            .doc
+            .get_node(id)
+            .into_iter()
+            .flat_map(|n| n.children.iter().copied())
+            .collect();
+        while let Some(next) = stack.pop() {
+            ids.insert(domain_id(next));
+            if let Some(node) = self.doc.get_node(next) {
+                stack.extend(node.children.iter().copied());
+            }
+        }
+        ids
     }
 
     /// True when the text under this node is a stylesheet: a `<style>` element, or a text
@@ -428,12 +479,15 @@ impl EngineDocument {
         self.limits.check_text(text.len())?;
         self.element(parent)?;
         self.check_growth(parent, 1)?;
+        let original = text;
+        let mut shimmed = None;
         let text = if self.holds_css(blitz_id(parent)) {
-            let checked = self.checked_css(text)?;
-            self.work.try_add(checked.work, &self.limits)?;
-            checked.text.into_owned()
+            let sheet = self.shim_checked(original, None)?;
+            shimmed = sheet.shimmed;
+            self.work.try_add(sheet.checked.work, &self.limits)?;
+            sheet.checked.text.into_owned()
         } else {
-            text.to_owned()
+            original.to_owned()
         };
         self.mark_layout_stale();
         let child = self.guard_mut("append_text", |doc| {
@@ -443,6 +497,9 @@ impl EngineDocument {
             domain_id(child)
         })?;
         self.nodes = self.nodes.saturating_add(1);
+        if let Some(out) = shimmed {
+            self.record_sheet(child, original, &out);
+        }
         Ok(child)
     }
 
@@ -511,9 +568,12 @@ impl EngineDocument {
             return Err(EngineError::RootNode(node));
         }
         let gone = self.descendants(id).saturating_add(1);
+        let forgotten = self.subtree_ids(id, true);
         self.mark_layout_stale();
         self.guard_mut("remove", |doc| doc.mutate().remove_and_drop_node(id))?;
         self.nodes = self.nodes.saturating_sub(gone);
+        // Blitz reuses the ids of dropped nodes, so the shim must not keep them.
+        self.forget_shim_nodes(&forgotten);
         Ok(())
     }
 }
