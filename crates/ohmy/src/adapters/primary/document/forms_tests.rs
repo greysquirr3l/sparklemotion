@@ -257,7 +257,10 @@ fn forms_enter_submits_an_input_and_breaks_a_line_in_a_textarea() {
     vcx.simulate_click(point(px(5.0), px(10.0)), Modifiers::default());
     vcx.simulate_input("x");
     vcx.simulate_keystrokes("enter");
-    assert_eq!(count(&seen, &DomEventKind::Submit), 1);
+    assert_eq!(
+        count(&seen, &DomEventKind::Submit { values: Vec::new() }),
+        1
+    );
     assert_eq!(
         count(&seen, &DomEventKind::Change),
         1,
@@ -270,7 +273,7 @@ fn forms_enter_submits_an_input_and_breaks_a_line_in_a_textarea() {
     vcx.simulate_input("b");
     assert_eq!(value(&page, vcx, "t"), "a\nb");
     assert_eq!(
-        count(&seen, &DomEventKind::Submit),
+        count(&seen, &DomEventKind::Submit { values: Vec::new() }),
         1,
         "a text area does not submit"
     );
@@ -409,4 +412,279 @@ fn forms_a_select_shows_its_label_and_chooses_from_its_menu() {
     assert_eq!(count(&seen, &DomEventKind::Change), 1);
     let open = vcx.read(|cx| page.read(cx).model.read(cx).menu().is_some());
     assert!(!open, "choosing closes the menu");
+}
+
+fn matches(page: &Entity<HtmlDocument>, vcx: &VisualTestContext, id: &str, selector: &str) -> bool {
+    let n = node(page, vcx, id);
+    vcx.read(|cx| {
+        page.read(cx)
+            .handle()
+            .read(cx, |doc| doc.matches(n, selector))
+            .expect("a valid selector")
+    })
+}
+
+#[test]
+fn forms_user_invalid_waits_for_the_user_and_user_valid_follows_a_value() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        "<style>input{display:block}input:user-invalid{color:rgb(255,0,0)}</style>\
+         <input id=a required><input id=b placeholder=' '>",
+    );
+    vcx.run_until_parked();
+    assert!(
+        matches(&page, vcx, "a", "[data-ohmy-invalid]"),
+        ":invalid matches at once"
+    );
+    assert!(
+        !matches(&page, vcx, "a", "[data-ohmy-user-invalid]"),
+        "but not :user-invalid"
+    );
+    assert!(
+        matches(&page, vcx, "b", "[data-ohmy-placeholder-shown]"),
+        "a one-space placeholder shows"
+    );
+    // Type into #a, clear it and leave: now it is user-invalid.
+    vcx.simulate_click(point(px(5.0), px(10.0)), Modifiers::default());
+    vcx.simulate_input("x");
+    vcx.simulate_keystrokes("backspace");
+    vcx.simulate_click(point(px(5.0), px(40.0)), Modifiers::default());
+    vcx.run_until_parked();
+    assert!(
+        !matches(&page, vcx, "a", "[data-ohmy-user-invalid]"),
+        "an unchanged value is not judged"
+    );
+    vcx.simulate_click(point(px(5.0), px(10.0)), Modifiers::default());
+    vcx.simulate_input("y");
+    vcx.simulate_click(point(px(5.0), px(40.0)), Modifiers::default());
+    vcx.run_until_parked();
+    assert!(
+        matches(&page, vcx, "a", "[data-ohmy-user-valid]"),
+        "a value the user left is user-valid"
+    );
+    assert!(matches(&page, vcx, "a", "[data-ohmy-valid]"));
+    vcx.simulate_click(point(px(5.0), px(10.0)), Modifiers::default());
+    vcx.simulate_keystrokes("backspace");
+    vcx.simulate_click(point(px(5.0), px(40.0)), Modifiers::default());
+    vcx.run_until_parked();
+    assert!(matches(&page, vcx, "a", "[data-ohmy-user-invalid]"));
+    let a = node(&page, vcx, "a");
+    let color = vcx.read(|cx| {
+        page.read(cx)
+            .handle()
+            .read(cx, |doc| doc.computed_style(a, "color"))
+            .expect("a style")
+    });
+    assert_eq!(
+        color, "rgb(255, 0, 0)",
+        "the shim's rewritten :user-invalid rule applies"
+    );
+    assert!(
+        !matches(&page, vcx, "b", "[data-ohmy-placeholder-shown]")
+            || value(&page, vcx, "b").is_empty()
+    );
+}
+
+#[test]
+fn forms_submit_carries_named_values_and_an_invalid_form_does_not_submit() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        "<form id=f><input id=t name=q value=rust inputmode=search autocomplete=off>\
+         <input type=checkbox name=c value=yes checked><input type=checkbox name=d>\
+         <input type=radio name=r value=one><input type=radio name=r value=two checked>\
+         <input type=hidden name=h value=secret><select name=s><option value=1>One</option>\
+         <option value=2 selected>Two</option></select><input name=off disabled value=x>\
+         <input id=e type=email name=e><button id=go name=go value=now>Go</button></form>",
+    );
+    let seen = record(&page, vcx);
+    let go = node(&page, vcx, "go");
+    let submit = |vcx: &mut VisualTestContext| {
+        vcx.update(|window, cx| {
+            let model = page.read(cx).model.clone();
+            let deliveries = model.update(cx, |model, cx| model.activate_node(go, cx));
+            super::events::deliver(deliveries, window, cx);
+        });
+        vcx.run_until_parked();
+    };
+    submit(vcx);
+    let values = seen.borrow().iter().find_map(|e| match &e.kind {
+        DomEventKind::Submit { values } => Some(values.clone()),
+        _ => None,
+    });
+    let pairs = |list: &[(&str, &str)]| {
+        list.iter()
+            .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        values,
+        Some(pairs(&[
+            ("q", "rust"),
+            ("c", "yes"),
+            ("r", "two"),
+            ("h", "secret"),
+            ("s", "2"),
+            ("e", ""),
+            ("go", "now"),
+        ]))
+    );
+    let t = node(&page, vcx, "t");
+    let hints = vcx.read(|cx| {
+        page.read(cx).handle().read(cx, |doc| {
+            (
+                doc.attribute(t, "inputmode"),
+                doc.attribute(t, "autocomplete"),
+            )
+        })
+    });
+    assert_eq!(
+        hints,
+        (Ok(Some("search".to_owned())), Ok(Some("off".to_owned())))
+    );
+    // An address that is not one blocks the next submission.
+    let e = node(&page, vcx, "e");
+    vcx.update(|_, cx| {
+        page.read(cx).handle().update(cx, |doc| {
+            doc.edit_text(
+                e,
+                crate::adapters::secondary::engine::TextEdit::Insert("nope".into()),
+            )
+        })
+    })
+    .expect("edits");
+    seen.borrow_mut().clear();
+    submit(vcx);
+    assert_eq!(
+        count(&seen, &DomEventKind::Submit { values: Vec::new() }),
+        0,
+        "blocked"
+    );
+    assert!(
+        matches(&page, vcx, "e", "[data-ohmy-user-invalid]"),
+        "submitting judges every control"
+    );
+}
+
+#[test]
+fn forms_field_sizing_content_grows_a_textarea_within_its_limits() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        // The app stylesheet's `font` shorthand resets `line-height`, so the rule needs an id
+        // to outrank it.
+        "<style>textarea#t{field-sizing:content;height:auto;min-height:2lh;max-height:4lh;\
+         line-height:20px;box-sizing:content-box}</style><textarea id=t></textarea>",
+    );
+    vcx.run_until_parked();
+    let t = node(&page, vcx, "t");
+    let height = |vcx: &VisualTestContext| {
+        vcx.read(|cx| {
+            page.read(cx)
+                .handle()
+                .read(cx, |doc| doc.rect_of(t).map(|r| r.size.height.0))
+                .expect("a box")
+        })
+    };
+    assert_eq!(height(vcx), 40.0, "an empty field is min-height, 2lh");
+    vcx.simulate_click(point(px(5.0), px(10.0)), Modifiers::default());
+    vcx.simulate_input("a");
+    for _ in 0..2 {
+        vcx.simulate_keystrokes("enter");
+        vcx.simulate_input("b");
+    }
+    vcx.run_until_parked();
+    assert_eq!(height(vcx), 60.0, "three lines");
+    for _ in 0..4 {
+        vcx.simulate_keystrokes("enter");
+        vcx.simulate_input("c");
+    }
+    vcx.run_until_parked();
+    assert_eq!(height(vcx), 80.0, "capped at max-height, 4lh");
+}
+
+#[test]
+fn forms_a_password_field_shows_bullets_copies_nothing_and_submits_its_value() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        "<form id=f><input id=p type=password name=pw></form>",
+    );
+    let seen = record(&page, vcx);
+    vcx.simulate_click(point(px(5.0), px(10.0)), Modifiers::default());
+    vcx.simulate_input("pa日🙂");
+    assert_eq!(
+        value(&page, vcx, "p"),
+        "\u{2022}".repeat(4),
+        "one bullet per character"
+    );
+    vcx.simulate_keystrokes("backspace");
+    vcx.write_to_clipboard(gpui::ClipboardItem::new_string("before".to_owned()));
+    vcx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-a cmd-c"
+    } else {
+        "ctrl-a ctrl-c"
+    });
+    let copied = vcx.read(|cx| cx.read_from_clipboard().and_then(|c| c.text()));
+    assert_eq!(
+        copied.as_deref(),
+        Some("before"),
+        "a password is not copied"
+    );
+    vcx.simulate_keystrokes("right enter");
+    vcx.run_until_parked();
+    let values = seen.borrow().iter().find_map(|e| match &e.kind {
+        DomEventKind::Submit { values } => Some(values.clone()),
+        _ => None,
+    });
+    assert_eq!(values, Some(vec![("pw".to_owned(), "pa日".to_owned())]));
+}
+
+#[test]
+fn forms_datalist_suggestions_follow_typing_and_fill_the_field() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        "<input id=i list=langs><datalist id=langs><option value=Rust>\
+         <option value=Ruby><option value=Go><option disabled value=Rexx></datalist>",
+    );
+    let seen = record(&page, vcx);
+    let suggested = |vcx: &VisualTestContext| {
+        vcx.read(|cx| {
+            page.read(cx).model.read(cx).menu().map(|m| {
+                m.options
+                    .iter()
+                    .map(|o| o.value.clone())
+                    .collect::<Vec<_>>()
+            })
+        })
+    };
+    vcx.simulate_click(point(px(5.0), px(10.0)), Modifiers::default());
+    assert_eq!(
+        suggested(vcx),
+        Some(vec!["Rust".to_owned(), "Ruby".to_owned(), "Go".to_owned()]),
+        "an empty field offers every enabled option"
+    );
+    vcx.simulate_input("RU");
+    assert_eq!(
+        suggested(vcx),
+        Some(vec!["Rust".to_owned(), "Ruby".to_owned()])
+    );
+    vcx.simulate_input("x");
+    assert_eq!(suggested(vcx), None, "nothing matches, so the menu closes");
+    vcx.simulate_keystrokes("backspace");
+    vcx.update(|window, cx| {
+        let model = page.read(cx).model.clone();
+        let deliveries = model.update(cx, |model, cx| model.choose(1, cx));
+        super::events::deliver(deliveries, window, cx);
+    });
+    vcx.run_until_parked();
+    assert_eq!(value(&page, vcx, "i"), "Ruby");
+    assert_eq!(suggested(vcx), None, "choosing closes the menu");
+    assert_eq!(
+        count(&seen, &DomEventKind::Input),
+        5,
+        "three typed, one deleted, one chosen"
+    );
 }

@@ -216,6 +216,10 @@ impl HtmlDocument {
     /// The focused field's selected text.
     fn field_selection_text(&self, cx: &Context<'_, Self>) -> Option<String> {
         let state = self.model.read(cx).field_state()?;
+        // As in browsers, a password cannot be copied or cut.
+        if state.masked {
+            return None;
+        }
         let text = state.value.get(state.selection)?;
         (!text.is_empty()).then(|| text.to_owned())
     }

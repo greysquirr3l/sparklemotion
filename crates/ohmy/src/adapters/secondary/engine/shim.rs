@@ -27,6 +27,7 @@ use crate::domain::viewport::MediaFeatures;
 
 use super::document::{CheckedCss, EngineDocument};
 use super::error::EngineError;
+use super::form_state::FormState;
 use super::limits::{LimitKind, Limits, widen};
 use super::query::{blitz_id, domain_id};
 
@@ -142,6 +143,8 @@ pub(super) struct ShimState {
     focused: BTreeSet<NodeId>,
     /// Elements that carry `data-ohmy-focus-within` now.
     within: BTreeSet<NodeId>,
+    /// Interaction with form controls, and whether their mirrors are up to date.
+    pub(super) forms: FormState,
 }
 
 impl ShimState {
@@ -157,6 +160,7 @@ impl ShimState {
             loaded,
             focused: BTreeSet::new(),
             within: BTreeSet::new(),
+            forms: FormState::default(),
         }
     }
 
@@ -189,6 +193,7 @@ impl ShimState {
         self.sheets.retain(|id, _| !ids.contains(id));
         self.focused.retain(|id| !ids.contains(id));
         self.within.retain(|id| !ids.contains(id));
+        self.forms.forget(ids);
     }
 }
 
@@ -286,18 +291,24 @@ impl EngineDocument {
             .and_then(|_| css_shim::moved_property(property, value))
     }
 
-    /// Forgets the sheets and focus state of `ids`, which are about to leave the tree.
-    pub(super) fn forget_shim_nodes(&mut self, ids: &BTreeSet<NodeId>) {
+    /// Forgets what is kept per node for `ids`, which are about to leave the tree: the shim's
+    /// sheets, focus and form state, and password values.
+    pub(super) fn forget_nodes(&mut self, ids: &BTreeSet<NodeId>) {
+        self.secrets.forget(ids);
         if let Some(state) = self.shim.as_mut() {
             state.forget(ids);
         }
     }
 
-    /// True when the shim tracks anything under a node about to be removed.
-    pub(super) fn shim_tracks_nodes(&self) -> bool {
-        self.shim
-            .as_ref()
-            .is_some_and(|s| !s.sheets.is_empty() || !s.focused.is_empty() || !s.within.is_empty())
+    /// True when anything is kept per node, so a removal must find the ids it forgets.
+    pub(super) fn tracks_nodes(&self) -> bool {
+        !self.secrets.is_empty()
+            || self.shim.as_ref().is_some_and(|s| {
+                !s.sheets.is_empty()
+                    || !s.focused.is_empty()
+                    || !s.within.is_empty()
+                    || !s.forms.is_empty()
+            })
     }
 
     /// Runs the shim over the `<style>` text and `style` attributes the parser produced. The

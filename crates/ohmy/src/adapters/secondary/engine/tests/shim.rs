@@ -112,16 +112,15 @@ fn shim_rewritten_guide_selectors_match_once_their_mirror_attributes_are_set() {
                .split:has(+ :popover-open) .chev{height:50px}\
                .split:has(:popover-open) .chev{height:40px}";
     let mut doc = page(html, css);
-    // No mirror attribute: the input is not showing its placeholder as far as CSS knows.
-    assert_eq!(height(&doc, "l"), 50.0);
+    // The engine mirrors `:placeholder-shown` itself: the empty input shows its placeholder.
+    assert_eq!(height(&doc, "l"), 10.0);
     let input = id(&doc, "i");
-    doc.set_attribute(input, "data-ohmy-placeholder-shown", "")
-        .expect("mirror");
+    doc.set_attribute(input, "value", "typed").expect("value");
     let button = id(&doc, "s");
     doc.set_attribute(button, "data-ohmy-popover-open", "")
         .expect("mirror");
     doc.resolve(0.1).expect("resolve");
-    assert_eq!(height(&doc, "l"), 10.0);
+    assert_eq!(height(&doc, "l"), 50.0, "a value hides the placeholder");
     assert_eq!(height(&doc, "c"), 40.0);
 }
 
@@ -195,8 +194,8 @@ fn shim_supports_answers_and_the_guides_fallbacks_run() {
     );
     assert_eq!(
         height(&doc, "a"),
-        1.0,
-        "accent-color is not implemented yet"
+        40.0,
+        "accent-color is implemented through `--ohmy-accent-color`"
     );
     assert_eq!(height(&doc, "s"), 15.0);
     assert!(!doc.supports("(animation-timeline: scroll())"));
@@ -415,4 +414,19 @@ fn shim_accent_color_reads_back_as_a_computed_colour() {
     let read = |n| doc.computed_style(n, "--ohmy-accent-color").expect("reads");
     assert_eq!(read(a).trim(), "rgb(255, 0, 0)", "inherited and computed");
     assert_eq!(read(b).trim(), "auto");
+}
+
+#[test]
+fn computed_style_before_the_first_resolve_asks_for_one_and_does_not_poison() {
+    let doc = EngineDocument::from_html("<p id=p>x</p>", EngineOptions::default()).expect("parses");
+    let p = doc.element_by_id("p").expect("exists");
+    assert_eq!(
+        doc.computed_style(p, "color"),
+        Err(
+            crate::adapters::secondary::engine::EngineError::NeedsResolve {
+                operation: "computed_style"
+            }
+        )
+    );
+    assert!(doc.root().is_some(), "the document is still usable");
 }

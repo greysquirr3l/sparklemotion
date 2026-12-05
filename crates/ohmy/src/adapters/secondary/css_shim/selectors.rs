@@ -54,6 +54,26 @@ const MIRRORED: &[Mirrored] = &[
         Capability::UserValidity,
     ),
     mirrored(
+        "valid",
+        "[data-ohmy-valid]",
+        Capability::ConstraintValidation,
+    ),
+    mirrored(
+        "invalid",
+        "[data-ohmy-invalid]",
+        Capability::ConstraintValidation,
+    ),
+    mirrored(
+        "required",
+        "[data-ohmy-required]",
+        Capability::ConstraintValidation,
+    ),
+    mirrored(
+        "optional",
+        "[data-ohmy-optional]",
+        Capability::ConstraintValidation,
+    ),
+    mirrored(
         "popover-open",
         "[data-ohmy-popover-open]",
         Capability::PopoverOpen,

@@ -50,9 +50,11 @@ impl DocumentModel {
         };
         let result = self.edit(cx, |engine| engine.edit_text(field, edit));
         match result {
-            Ok(true) => self
-                .handlers
-                .deliveries(&self.engine, &DomEventKind::Input, field, None),
+            Ok(true) => {
+                self.suggest(field, cx);
+                self.handlers
+                    .deliveries(&self.engine, &DomEventKind::Input, field, None)
+            }
             Ok(false) => Vec::new(),
             Err(error) => {
                 Self::report(Err(error), cx);
@@ -76,15 +78,10 @@ impl DocumentModel {
         let Some(field) = self.focused_field() else {
             return Vec::new();
         };
-        let mut out = self.changed(field, &state.value);
-        if let Some(form) = super::super::events::chain(&self.engine, field)
-            .into_iter()
-            .find(|n| self.engine.matches(*n, "form").unwrap_or(false))
-        {
-            out.extend(
-                self.handlers
-                    .deliveries(&self.engine, &DomEventKind::Submit, form, None),
-            );
+        let value = self.engine.control_value(field).unwrap_or_default();
+        let mut out = self.changed(field, &value);
+        if let Some(form) = self.form_of(field) {
+            out.extend(self.submit(form, None));
         }
         out
     }
@@ -92,26 +89,34 @@ impl DocumentModel {
     /// The `change` handlers for `field` when its value differs from the one it had when it
     /// took focus (or was last committed), and marks this value as committed.
     fn changed(&mut self, field: NodeId, value: &str) -> Vec<(Handler, DomEvent)> {
-        match &mut self.editing.field {
-            Some((node, committed)) if *node == field && committed != value => {
-                value.clone_into(committed);
-                self.handlers
-                    .deliveries(&self.engine, &DomEventKind::Change, field, None)
-            }
-            _ => Vec::new(),
+        let Some((node, committed)) = &mut self.editing.field else {
+            return Vec::new();
+        };
+        if *node != field || committed == value {
+            return Vec::new();
         }
+        value.clone_into(committed);
+        // A value the user changed and committed is judged by `:user-valid` from now on.
+        self.interacted(field);
+        self.handlers
+            .deliveries(&self.engine, &DomEventKind::Change, field, None)
     }
 
     /// Focus moved from `old` to `new`: a field that lost focus with a new value fires
     /// `change`, and a field that gained it remembers its value.
     pub(super) fn field_focus_moved(&mut self, old: Option<NodeId>, new: Option<NodeId>) {
+        self.close_suggestions_except(new);
         if let Some(old) = old
-            && let Some(state) = self.engine.text_field(old)
+            && self.engine.is_text_field(old)
+            && let Some(value) = self.engine.control_value(old)
         {
-            let events = self.changed(old, &state.value);
+            let events = self.changed(old, &value);
             self.queue(events);
         }
-        self.editing.field = new.and_then(|n| self.engine.text_field(n).map(|s| (n, s.value)));
+        // The control value, not the shown text, so a password's change is seen.
+        self.editing.field = new
+            .filter(|n| self.engine.is_text_field(*n))
+            .and_then(|n| self.engine.control_value(n).map(|v| (n, v)));
     }
 
     /// A press at `point` on `hit`: in a text field it places the caret.

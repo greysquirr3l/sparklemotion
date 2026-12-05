@@ -158,29 +158,24 @@ impl DocumentModel {
         let mut out =
             self.handlers
                 .deliveries(&self.engine, &DomEventKind::Click, target, Some(point));
-        if let Some(form) = self.submitted_form(target) {
-            out.extend(self.handlers.deliveries(
-                &self.engine,
-                &DomEventKind::Submit,
-                form,
-                Some(point),
-            ));
+        if let Some((button, form)) = self.submitted_form(target) {
+            out.extend(self.submit(form, Some(button)));
         }
         out.extend(self.toggle_control(target, cx));
         self.open_menu(target, cx);
+        if self.engine.is_text_field(target) {
+            self.suggest(target, cx);
+        }
         out
     }
 
     /// The form a click on `target` submits: the nearest form around the nearest submit button
     /// that holds the target.
-    pub(super) fn submitted_form(&self, target: NodeId) -> Option<NodeId> {
+    pub(super) fn submitted_form(&self, target: NodeId) -> Option<(NodeId, NodeId)> {
         let ancestors = chain(&self.engine, target);
-        let button = ancestors
+        let button = *ancestors
             .iter()
-            .position(|n| self.engine.matches(*n, SUBMITTER).unwrap_or(false))?;
-        ancestors
-            .into_iter()
-            .skip(button)
-            .find(|n| self.engine.matches(*n, "form").unwrap_or(false))
+            .find(|n| self.engine.matches(**n, SUBMITTER).unwrap_or(false))?;
+        Some((button, self.form_of(button)?))
     }
 }

@@ -19,10 +19,12 @@ mod controls;
 mod drag;
 mod field;
 mod focus;
+mod form_state;
 mod menu;
 mod observe;
 mod pointer;
 mod select;
+mod suggest;
 mod view;
 
 pub(super) use drag::Drag;
@@ -47,7 +49,7 @@ pub struct DocumentModel {
     focus: Focus,
     drag: Drag,
     editing: Editing,
-    /// The open `<select>` menu.
+    /// The open `<select>` menu, or an input's `<datalist>` suggestions.
     menu: Option<Menu>,
     /// The revision the `<select>` labels were last brought up to date at.
     labels_synced: Option<u64>,

@@ -1,6 +1,6 @@
 //! Matrix rows for properties, values, units, and functions.
 
-use super::probe::{Row, bare, computed_changes, near, obs, page, row, seen};
+use super::probe::{Row, bare, computed_changes, near, obs, page, raw, row, seen};
 use super::{Effect, Observation};
 use crate::domain::transform::Affine2;
 
@@ -39,6 +39,22 @@ fn timeline_honoured(timeline: &str) -> Observation {
 
 fn width_of(css: &str, html: &str) -> f32 {
     page(html, css).w("t")
+}
+
+/// A property the CSS shim moves to a custom property because the engine drops it: alone, the
+/// engine is asked about the property itself; with the shim, whether the value reaches the
+/// computed style under the name it was moved to.
+fn moved_changes(property: &str, value: &str, moved: &str) -> Observation {
+    if raw() {
+        return computed_changes(property, value, property);
+    }
+    let html = "<body><div id=t></div></body>";
+    let base = page(html, "").computed("t", moved);
+    let with = page(html, &format!("#t{{{property}:{value}}}")).computed("t", moved);
+    obs(
+        bare().declaration_is_valid(moved, value),
+        seen(base.trim() != with.trim()),
+    )
 }
 
 fn anchored() -> super::probe::Page {
@@ -189,23 +205,25 @@ pub fn rows() -> Vec<Row> {
         row(
             "`accent-color`",
             "(accent-color: red)",
-            "T13 (form controls)",
-            "computed value reaches the style",
-            || computed_changes("accent-color", "red", "accent-color"),
+            "T13 (document-forms)",
+            "the engine drops the declaration; the shim moves it to `--ohmy-accent-color`, whose computed colour the display list paints check boxes, radio buttons and range sliders with",
+            || moved_changes("accent-color", "red", "--ohmy-accent-color"),
         ),
         row(
             "`field-sizing: content`",
             "(field-sizing: content)",
-            "T13 (form controls)",
-            "an input with `field-sizing: content` is narrower than the fixed default",
+            "T13 (document-forms)",
+            "a five-line textarea with `field-sizing: content` grows past its default two rows; the shim moves the declaration to `--ohmy-field-sizing` and the engine sizes the field on resolve",
             || {
-                let html = "<body><input id=t value=a></body>";
-                let fixed = width_of("", html);
-                let content = width_of("#t{field-sizing:content}", html);
-                obs(
-                    bare().declaration_is_valid("field-sizing", "content"),
-                    seen(content < fixed),
-                )
+                let html = "<body><textarea id=t>1\n2\n3\n4\n5</textarea></body>";
+                let fixed = page(html, "").h("t");
+                let content = page(html, "#t{field-sizing:content}").h("t");
+                let parsed = if raw() {
+                    bare().declaration_is_valid("field-sizing", "content")
+                } else {
+                    bare().declaration_is_valid("--ohmy-field-sizing", "content")
+                };
+                obs(parsed, seen(content > fixed))
             },
         ),
         row(

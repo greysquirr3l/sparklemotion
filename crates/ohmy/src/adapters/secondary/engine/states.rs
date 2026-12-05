@@ -55,6 +55,8 @@ impl EngineDocument {
             return Err(EngineError::StateNotApplicable { node, state });
         }
         let bit = flag(state);
+        // `Checked` and `Disabled` change validity.
+        self.touch_forms();
         self.doc.snapshot_node_and(blitz_id(node), bit, |n| {
             if let Some(data) = n.element_data_mut() {
                 match state {

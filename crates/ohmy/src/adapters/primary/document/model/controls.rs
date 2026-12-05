@@ -35,7 +35,8 @@ impl DocumentModel {
     }
 
     /// The `input` and `change` handlers of a control whose value changed.
-    fn changed_control(&self, node: NodeId) -> Vec<(Handler, DomEvent)> {
+    fn changed_control(&mut self, node: NodeId) -> Vec<(Handler, DomEvent)> {
+        self.interacted(node);
         let mut out = self
             .handlers
             .deliveries(&self.engine, &DomEventKind::Input, node, None);

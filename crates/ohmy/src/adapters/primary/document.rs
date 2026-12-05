@@ -339,7 +339,12 @@ impl HtmlDocument {
         handler: impl Fn(&DomEvent, &mut Window, &mut App) + 'static,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), EngineError> {
-        self.on(DomEventKind::Submit, selector, handler, cx)
+        self.on(
+            DomEventKind::Submit { values: Vec::new() },
+            selector,
+            handler,
+            cx,
+        )
     }
 
     /// Calls `handler` as the value of a form control matching `selector` changes while the

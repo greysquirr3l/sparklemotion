@@ -97,67 +97,6 @@
         }
       },
       {
-        "PushStackingContext": {
-          "node": 1,
-          "bounds": {
-            "origin": {
-              "x": 16.0,
-              "y": 18.0
-            },
-            "size": {
-              "width": 58.0,
-              "height": 12.0
-            }
-          },
-          "border_box": {
-            "rect": {
-              "origin": {
-                "x": 16.0,
-                "y": 18.0
-              },
-              "size": {
-                "width": 58.0,
-                "height": 12.0
-              }
-            },
-            "radii": {
-              "top_left": {
-                "x": 0.0,
-                "y": 0.0
-              },
-              "top_right": {
-                "x": 0.0,
-                "y": 0.0
-              },
-              "bottom_right": {
-                "x": 0.0,
-                "y": 0.0
-              },
-              "bottom_left": {
-                "x": 0.0,
-                "y": 0.0
-              }
-            }
-          },
-          "opacity": 1.0,
-          "transform": {
-            "Affine": {
-              "a": 1.0,
-              "b": 0.0,
-              "c": 0.0,
-              "d": 1.0,
-              "e": 0.0,
-              "f": -10.0
-            }
-          },
-          "filters": [],
-          "backdrop_filters": [],
-          "blend_mode": "Normal",
-          "mask": null,
-          "isolation": "Auto"
-        }
-      },
-      {
         "GlyphRun": {
           "node": 1,
           "font": 0,
@@ -166,10 +105,10 @@
             "skew_degrees": null
           },
           "variations": [],
-          "size": 12.0,
+          "size": 16.0,
           "origin": {
             "x": 16.0,
-            "y": 28.0
+            "y": 31.0
           },
           "glyphs": {
             "count": 8,
@@ -179,15 +118,11 @@
                 0.0
               ],
               [
-                7.203125,
+                9.59375,
                 0.0
               ],
               [
-                14.40625,
-                0.0
-              ],
-              [
-                21.59375,
+                19.203125,
                 0.0
               ],
               [
@@ -195,15 +130,19 @@
                 0.0
               ],
               [
-                36.0,
+                38.40625,
                 0.0
               ],
               [
-                43.203125,
+                48.0,
                 0.0
               ],
               [
-                50.40625,
+                57.59375,
+                0.0
+              ],
+              [
+                67.203125,
                 0.0
               ]
             ]
@@ -217,11 +156,6 @@
           },
           "decorations": [],
           "shadows": []
-        }
-      },
-      {
-        "PopStackingContext": {
-          "node": 1
         }
       },
       {
@@ -349,23 +283,15 @@
         "clip": null
       },
       {
-        "spatial": 2,
-        "clip": null
-      },
-      {
-        "spatial": 2,
-        "clip": null
-      },
-      {
         "spatial": 1,
         "clip": null
       },
       {
-        "spatial": 3,
+        "spatial": 2,
         "clip": null
       },
       {
-        "spatial": 3,
+        "spatial": 2,
         "clip": null
       }
     ],
@@ -410,24 +336,6 @@
             "offset": {
               "x": 0.0,
               "y": 0.0
-            }
-          }
-        }
-      },
-      {
-        "parent": 1,
-        "node": 1,
-        "kind": {
-          "ReferenceFrame": {
-            "transform": {
-              "Affine": {
-                "a": 1.0,
-                "b": 0.0,
-                "c": 0.0,
-                "d": 1.0,
-                "e": 0.0,
-                "f": -10.0
-              }
             }
           }
         }

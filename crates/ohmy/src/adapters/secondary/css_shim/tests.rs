@@ -227,7 +227,8 @@ fn shim_answers_supports_from_the_capability_table() {
             "(animation-timeline: auto)",
             "(animation-timeline: auto)".to_owned(),
         ),
-        ("(accent-color: red)", f.to_owned()),
+        ("(accent-color: red)", t.to_owned()),
+        ("(field-sizing: content)", t.to_owned()),
         ("(position: sticky)", f.to_owned()),
         ("(position: -webkit-sticky)", f.to_owned()),
         ("(counter-increment: c)", f.to_owned()),
@@ -242,7 +243,11 @@ fn shim_answers_supports_from_the_capability_table() {
             "selector([data-ohmy-focus-within])".to_owned(),
         ),
         ("selector(:popover-open)", f.to_owned()),
-        ("selector(:user-valid, :focus-within)", f.to_owned()),
+        ("selector(:popover-open, :focus-within)", f.to_owned()),
+        (
+            "selector(:user-valid, :focus-within)",
+            "selector([data-ohmy-user-valid], [data-ohmy-focus-within])".to_owned(),
+        ),
         (
             "not (display: grid) or ((position: sticky) and (display: flex))",
             format!("not (display: grid) or ({f} and (display: flex))"),
@@ -256,10 +261,9 @@ fn shim_answers_supports_from_the_capability_table() {
             "{condition}"
         );
     }
-    let later = today
-        .with(Capability::AccentColor, true)
-        .with(Capability::PositionSticky, true);
-    assert_eq!(shim_supports_condition("(accent-color: red)", later), t);
+    let earlier = today.with(Capability::AccentColor, false);
+    assert_eq!(shim_supports_condition("(accent-color: red)", earlier), f);
+    let later = today.with(Capability::PositionSticky, true);
     // The engine parses `position: sticky`, so once it works the engine's answer stands.
     assert_eq!(
         shim_supports_condition("(position: sticky)", later),

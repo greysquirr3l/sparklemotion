@@ -1,4 +1,5 @@
-//! `<select>`: its label, and the menu of options the view shows over the document.
+//! `<select>`: its label, and the menu of options the view shows over the document. The same
+//! menu shows an input's `<datalist>` suggestions (see `suggest`).
 
 use gpui::Context;
 
@@ -15,14 +16,27 @@ pub struct MenuOption {
     pub node: NodeId,
     /// Its text.
     pub label: String,
+    /// The value choosing it gives: the `<option>`'s `value`, or its text.
+    pub value: String,
     /// It cannot be chosen.
     pub disabled: bool,
 }
 
-/// The open menu of a `<select>`.
+/// What an open menu chooses for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuKind {
+    /// The options of a `<select>`.
+    Select,
+    /// The `<datalist>` suggestions of a text input, filtered by what has been typed.
+    Suggestions,
+}
+
+/// The open menu of a `<select>`, or of an input's suggestions.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Menu {
-    /// The `<select>`.
+    /// What it chooses for.
+    pub kind: MenuKind,
+    /// The `<select>`, or the input.
     pub select: NodeId,
     /// Its border box in document CSS pixels, to anchor the menu below.
     pub anchor: Rect,
@@ -48,21 +62,30 @@ impl DocumentModel {
                     .any(|a| a == select)
             });
         let options: Vec<MenuOption> = nodes
-            .map(|node| MenuOption {
-                node,
-                label: engine
-                    .attribute(node, "label")
+            .map(|node| {
+                let text = engine
+                    .text_content(node)
                     .ok()
-                    .flatten()
-                    .or_else(|| engine.text_content(node).ok())
                     .unwrap_or_default()
                     .split_whitespace()
                     .collect::<Vec<_>>()
-                    .join(" "),
-                disabled: super::super::events::chain(engine, node)
-                    .into_iter()
-                    .take_while(|a| *a != select)
-                    .any(|a| engine.attribute(a, "disabled").ok().flatten().is_some()),
+                    .join(" ");
+                MenuOption {
+                    node,
+                    label: engine.attribute(node, "label").ok().flatten().map_or_else(
+                        || text.clone(),
+                        |l| l.split_whitespace().collect::<Vec<_>>().join(" "),
+                    ),
+                    value: engine
+                        .attribute(node, "value")
+                        .ok()
+                        .flatten()
+                        .unwrap_or(text),
+                    disabled: super::super::events::chain(engine, node)
+                        .into_iter()
+                        .take_while(|a| *a != select)
+                        .any(|a| engine.attribute(a, "disabled").ok().flatten().is_some()),
+                }
             })
             .collect();
         let selected = options
@@ -118,6 +141,7 @@ impl DocumentModel {
         }
         let (options, selected) = self.options(select);
         self.menu = Some(Menu {
+            kind: MenuKind::Select,
             select,
             anchor,
             options,
@@ -142,8 +166,9 @@ impl DocumentModel {
         }
     }
 
-    /// Chooses option `index` of the open menu: it becomes the selected option, the menu
-    /// closes, and `input` and `change` fire when the choice changed.
+    /// Chooses option `index` of the open menu, which closes. In a `<select>` it becomes the
+    /// selected option and `input` and `change` fire when the choice changed; a suggestion's
+    /// value goes into its input.
     pub(in crate::adapters::primary::document) fn choose(
         &mut self,
         index: usize,
@@ -156,6 +181,10 @@ impl DocumentModel {
         let Some(chosen) = menu.options.get(index).filter(|o| !o.disabled) else {
             return Vec::new();
         };
+        if menu.kind == MenuKind::Suggestions {
+            let value = chosen.value.clone();
+            return self.take_suggestion(menu.select, value, cx);
+        }
         if menu.selected == Some(index) {
             return Vec::new();
         }
@@ -170,6 +199,7 @@ impl DocumentModel {
             engine.set_attribute(chosen, "selected", "")
         });
         Self::report(result, cx);
+        self.interacted(menu.select);
         let mut out =
             self.handlers
                 .deliveries(&self.engine, &DomEventKind::Input, menu.select, None);

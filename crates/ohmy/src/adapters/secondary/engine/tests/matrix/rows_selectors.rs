@@ -26,6 +26,19 @@ fn tried_every_state(
     )
 }
 
+/// A fresh control does not match; once the user has interacted with it, it does.
+fn user_validity(html: &str, css: &str, selector: &str) -> super::Observation {
+    let mut p = page(html, css);
+    let fresh = p.h("t") == 10.0;
+    let t = p.id("t");
+    p.doc.mark_interacted(t);
+    p.resolve(0.1);
+    obs(
+        p.doc.query_selector(selector).is_ok(),
+        seen(fresh && p.h("t") == 50.0),
+    )
+}
+
 pub fn rows() -> Vec<Row> {
     vec![
         row(
@@ -96,47 +109,49 @@ pub fn rows() -> Vec<Row> {
         row(
             "`:placeholder-shown`",
             "selector(:placeholder-shown)",
-            "T13 (form pseudo-classes)",
-            "an empty input with a placeholder never matches",
+            "T13 (document-forms)",
+            "an empty input with a placeholder matches through the shim's `data-ohmy-placeholder-shown` mirror, and stops once it has a value",
             || {
-                let p = page(
+                let mut p = page(
                     "<body><input id=t placeholder=x></body>",
                     "input{display:block;box-sizing:border-box;height:10px}\
                      input:placeholder-shown{height:50px}",
                 );
+                let shown = p.h("t") == 50.0;
+                let t = p.id("t");
+                p.doc.set_attribute(t, "value", "typed").expect("value");
+                p.resolve(0.1);
                 obs(
                     p.doc.query_selector("input:placeholder-shown").is_ok(),
-                    seen(p.h("t") == 50.0),
+                    seen(shown && p.h("t") == 10.0),
                 )
             },
         ),
         row(
             "`:user-invalid`",
             "selector(:user-invalid)",
-            "T13 (form pseudo-classes)",
-            "a required empty input under every caller-supplied state never matches",
+            "T13 (document-forms)",
+            "a required empty input matches through the shim's `data-ohmy-user-invalid` mirror only after the user interacted with it",
             || {
-                tried_every_state(
+                user_validity(
                     "<body><input id=t required></body>",
                     "input{display:block;box-sizing:border-box;height:10px}\
                      input:user-invalid{height:50px}",
                     "input:user-invalid",
-                    None,
                 )
             },
         ),
         row(
             "`:user-valid`",
             "selector(:user-valid)",
-            "T13 (form pseudo-classes)",
-            "a valid input under every caller-supplied state never matches",
+            "T13 (document-forms)",
+            "a valid input matches through the shim's `data-ohmy-user-valid` mirror only after the user interacted with it",
             || {
-                tried_every_state(
+                user_validity(
                     "<body><input id=t value=ok></body>",
                     "input{display:block;box-sizing:border-box;height:10px}\
                      input:user-valid{height:50px}",
                     "input:user-valid",
-                    None,
                 )
             },
         ),

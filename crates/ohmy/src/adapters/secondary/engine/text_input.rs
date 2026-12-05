@@ -84,7 +84,7 @@ pub enum TextEdit {
 /// A text field's editing state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextFieldState {
-    /// The value.
+    /// The text the field shows: its value, or a password's mask.
     pub value: String,
     /// The selection as a byte range (empty for a caret).
     pub selection: Range<usize>,
@@ -92,6 +92,9 @@ pub struct TextFieldState {
     pub composition: Option<Range<usize>>,
     /// `<textarea>` rather than `<input>`.
     pub multiline: bool,
+    /// A password field: `value` is its mask, one bullet per character, and offsets are into
+    /// the mask. The value itself is [`EngineDocument::control_value`].
+    pub masked: bool,
 }
 
 /// Where a field's text starts, in viewport CSS pixels: its content box less its text scroll.
@@ -136,6 +139,7 @@ impl EngineDocument {
             selection: editor.raw_selection().text_range(),
             composition: editor.raw_compose().clone(),
             multiline: input.is_multiline,
+            masked: self.secrets.get(node).is_some(),
         })
     }
 
@@ -162,8 +166,18 @@ impl EngineDocument {
     /// a document whose engine panicked. An element that is not a text field is left alone.
     pub fn edit_text(&mut self, node: NodeId, edit: TextEdit) -> Result<bool, EngineError> {
         self.element(node)?;
-        let id = blitz_id(node);
+        if self.secrets.get(node).is_some() {
+            return self.edit_password(node, edit);
+        }
         let before = self.text_field(node).map(|s| s.value);
+        self.apply_edit(node, edit)?;
+        let after = self.text_field(node).map(|s| s.value);
+        Ok(before != after)
+    }
+
+    /// Applies an edit to a field's editor as it is.
+    pub(super) fn apply_edit(&mut self, node: NodeId, edit: TextEdit) -> Result<(), EngineError> {
+        let id = blitz_id(node);
         let origin = self.doc.get_node(id).and_then(text_origin);
         let scale = self.doc.viewport().scale().max(f32::MIN_POSITIVE);
         self.guard_mut("edit_text", |doc| {
@@ -236,8 +250,7 @@ impl EngineDocument {
             });
         })?;
         self.keep_caret_visible(node);
-        let after = self.text_field(node).map(|s| s.value);
-        Ok(before != after)
+        Ok(())
     }
 
     /// Scrolls a field's text so its caret stays inside the content box.
@@ -278,5 +291,28 @@ impl EngineDocument {
             at(b.x1 - b.x0),
             at(b.y1 - b.y0),
         ))
+    }
+}
+
+impl EngineDocument {
+    /// The height a text field's `height` must be for its box to fit its text, for
+    /// `field-sizing: content`: the text's height, plus padding and border under
+    /// `box-sizing: border-box`. `None` before the field is laid out.
+    #[must_use]
+    pub fn field_content_height(&self, node: NodeId) -> Option<f32> {
+        let n = self.doc.get_node(blitz_id(node))?;
+        let editor = &n.element_data()?.text_input_data()?.editor;
+        let layout = editor.try_layout()?;
+        let scale = editor.get_scale().max(f32::MIN_POSITIVE);
+        let text = layout.height() / scale;
+        let border_box = self
+            .doc
+            .resolved_style_value(blitz_id(node), "box-sizing")
+            .trim()
+            == "border-box";
+        let l = n.final_layout();
+        let frame = l.padding.top + l.padding.bottom + l.border.top + l.border.bottom;
+        let height = if border_box { text + frame } else { text };
+        height.is_finite().then_some(height.max(0.0))
     }
 }
