@@ -45,6 +45,7 @@
 
 mod background;
 mod border;
+mod caret;
 mod clip_path;
 mod clip_text;
 mod color;

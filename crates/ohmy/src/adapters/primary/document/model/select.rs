@@ -41,6 +41,9 @@ impl DocumentModel {
         point: Point,
         cx: &mut Context<'_, Self>,
     ) {
+        if self.field_drag(point, cx) {
+            return;
+        }
         // A changed selection needs a new display list; an unchanged one costs nothing.
         let before = self.engine.selected_text();
         match self.engine.select_to(point) {

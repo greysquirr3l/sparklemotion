@@ -159,12 +159,15 @@ pub(super) fn special_text(ctx: &mut Ctx<'_>, node: &Node, content: Point) {
         } else {
             (-input.scroll_offset, 0.0)
         };
-        text::emit_layout(
-            ctx,
-            layout,
-            node.id,
-            Point::new(Px(content.x.0 + finite(dx)), Px(content.y.0 + finite(dy))),
-        );
+        let origin = Point::new(Px(content.x.0 + finite(dx)), Px(content.y.0 + finite(dy)));
+        let style = node.primary_styles();
+        if let Some(style) = &style {
+            super::caret::under(ctx, node, style, &input.editor, origin);
+        }
+        text::emit_layout(ctx, layout, node.id, origin);
+        if let Some(style) = &style {
+            super::caret::over(ctx, node, style, &input.editor, origin);
+        }
     }
     if let Some(item) = element.list_item_data.as_deref()
         && let ListItemLayoutPosition::Outside(layout) = &item.position

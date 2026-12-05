@@ -114,6 +114,7 @@ impl DocumentModel {
         self.pointer.pressed = to;
         self.pointer.clicked = true;
         self.focus_from_click(hit, cx);
+        self.field_press(hit, point, cx);
         self.arm_drag(hit);
         if self.drag_armed() {
             // A press on a draggable element starts a drag, not a selection.
@@ -136,6 +137,7 @@ impl DocumentModel {
         point: Point,
         cx: &mut Context<'_, Self>,
     ) -> Vec<(Handler, DomEvent)> {
+        self.field_release();
         let pressed = std::mem::take(&mut self.pointer.pressed);
         self.move_state(ElementState::Active, &pressed, &[], cx);
         let Some(hit) = self.hit(point) else {

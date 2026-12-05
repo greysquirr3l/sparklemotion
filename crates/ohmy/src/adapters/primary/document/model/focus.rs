@@ -90,6 +90,9 @@ impl DocumentModel {
             node,
             visible: visible && node.is_some(),
         };
+        if old != node {
+            self.field_focus_moved(old, node);
+        }
     }
 
     /// Moves focus to the next (or previous) tab stop. Returns false when focus leaves the

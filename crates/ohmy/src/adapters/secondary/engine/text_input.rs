@@ -1,0 +1,282 @@
+//! Editing the text of `<input>` and `<textarea>` elements.
+//!
+//! Blitz keeps each text field's value, selection and IME composition in a Parley editor and
+//! paints it; these calls drive that editor. Offsets are UTF-8 byte offsets into the value;
+//! the document view converts the IME's UTF-16 offsets at its boundary (`domain::utf16`).
+
+use std::ops::Range;
+
+use crate::domain::geometry::{Point, Rect};
+use crate::domain::ids::NodeId;
+
+use super::document::EngineDocument;
+use super::error::EngineError;
+use super::query::blitz_id;
+
+/// Where a caret move goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaretMove {
+    /// One character back.
+    Left,
+    /// One character forward.
+    Right,
+    /// To the start of the word before.
+    WordLeft,
+    /// To the end of the word after.
+    WordRight,
+    /// One line up.
+    Up,
+    /// One line down.
+    Down,
+    /// The start of the line.
+    LineStart,
+    /// The end of the line.
+    LineEnd,
+    /// The start of the text.
+    TextStart,
+    /// The end of the text.
+    TextEnd,
+}
+
+/// One edit to a text field.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TextEdit {
+    /// Replaces the selection (or the composition) with text, ending any composition.
+    Insert(String),
+    /// Deletes the selection, or the character before the caret.
+    Backspace,
+    /// Deletes the selection, or the character after the caret.
+    Delete,
+    /// Deletes the selection, or the word before the caret.
+    BackspaceWord,
+    /// Deletes the selection, or the word after the caret.
+    DeleteWord,
+    /// Moves the caret, extending the selection when `select` is set.
+    Move {
+        /// Where to.
+        to: CaretMove,
+        /// Extend the selection instead of collapsing it.
+        select: bool,
+    },
+    /// Selects the whole value.
+    SelectAll,
+    /// Selects a byte range of the value.
+    Select(Range<usize>),
+    /// Sets the IME composition (marked text) at the selection, with its own cursor as a byte
+    /// range inside the composition text.
+    Compose {
+        /// The composition text; empty clears it.
+        text: String,
+        /// The cursor inside it.
+        cursor: Option<Range<usize>>,
+    },
+    /// Keeps the composition's text as typed text and ends the composition.
+    CommitCompose,
+    /// Places the caret at a point (viewport CSS pixels), or extends the selection to it.
+    PlacePoint {
+        /// The point.
+        at: Point,
+        /// Extend the selection instead of moving the caret.
+        extend: bool,
+    },
+}
+
+/// A text field's editing state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextFieldState {
+    /// The value.
+    pub value: String,
+    /// The selection as a byte range (empty for a caret).
+    pub selection: Range<usize>,
+    /// The IME composition as a byte range, while composing.
+    pub composition: Option<Range<usize>>,
+    /// `<textarea>` rather than `<input>`.
+    pub multiline: bool,
+}
+
+/// Where a field's text starts, in viewport CSS pixels: its content box less its text scroll.
+fn text_origin(node: &blitz_dom::Node) -> Option<Point> {
+    let input = node.element_data()?.text_input_data()?;
+    let layout = node.final_layout();
+    let at = node.absolute_position(0.0, 0.0);
+    let x = at.x + layout.border.left + layout.padding.left;
+    let y = at.y + layout.border.top + layout.padding.top;
+    let (dx, dy) = if input.is_multiline {
+        (0.0, -input.scroll_offset)
+    } else {
+        (-input.scroll_offset, 0.0)
+    };
+    Some(Point::new(
+        crate::domain::geometry::Px(x + dx),
+        crate::domain::geometry::Px(y + dy),
+    ))
+}
+
+impl EngineDocument {
+    /// True when the element is a text field (`<input>` of a text type, or `<textarea>`).
+    #[must_use]
+    pub fn is_text_field(&self, node: NodeId) -> bool {
+        self.doc
+            .get_node(blitz_id(node))
+            .and_then(blitz_dom::Node::element_data)
+            .is_some_and(|e| e.text_input_data().is_some())
+    }
+
+    /// The editing state of a text field, or `None` for anything else.
+    #[must_use]
+    pub fn text_field(&self, node: NodeId) -> Option<TextFieldState> {
+        let input = self
+            .doc
+            .get_node(blitz_id(node))?
+            .element_data()?
+            .text_input_data()?;
+        let editor = &input.editor;
+        Some(TextFieldState {
+            value: editor.raw_text().to_owned(),
+            selection: editor.raw_selection().text_range(),
+            composition: editor.raw_compose().clone(),
+            multiline: input.is_multiline,
+        })
+    }
+
+    /// Applies an edit to a text field. Returns true when the value changed.
+    ///
+    /// ```
+    /// # #[cfg(feature = "document")]
+    /// # {
+    /// use ohmy::adapters::secondary::engine::{EngineDocument, EngineOptions, TextEdit};
+    ///
+    /// let mut doc = EngineDocument::from_html("<input id=f value=ab>", EngineOptions::default())
+    ///     .expect("parses");
+    /// doc.resolve(0.0).expect("resolves");
+    /// let f = doc.element_by_id("f").expect("exists");
+    /// doc.edit_text(f, TextEdit::SelectAll).expect("selects");
+    /// assert!(doc.edit_text(f, TextEdit::Insert("日本".into())).expect("types"));
+    /// assert_eq!(doc.text_field(f).map(|s| s.value).as_deref(), Some("日本"));
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::NodeNotFound`] or [`EngineError::NotAnElement`], and the errors of
+    /// a document whose engine panicked. An element that is not a text field is left alone.
+    pub fn edit_text(&mut self, node: NodeId, edit: TextEdit) -> Result<bool, EngineError> {
+        self.element(node)?;
+        let id = blitz_id(node);
+        let before = self.text_field(node).map(|s| s.value);
+        let origin = self.doc.get_node(id).and_then(text_origin);
+        let scale = self.doc.viewport().scale().max(f32::MIN_POSITIVE);
+        self.guard_mut("edit_text", |doc| {
+            doc.with_text_input(id, |mut driver| match edit {
+                TextEdit::Insert(text) => {
+                    if driver.editor.is_composing() {
+                        driver.clear_compose();
+                    }
+                    driver.insert_or_replace_selection(&text);
+                }
+                TextEdit::Backspace => driver.backdelete(),
+                TextEdit::Delete => driver.delete(),
+                TextEdit::BackspaceWord => driver.backdelete_word(),
+                TextEdit::DeleteWord => driver.delete_word(),
+                TextEdit::SelectAll => driver.select_all(),
+                TextEdit::Select(range) => {
+                    let text = driver.editor.raw_text();
+                    let len = text.len();
+                    let fit = |v: usize| {
+                        let mut v = v.min(len);
+                        while !text.is_char_boundary(v) {
+                            v = v.saturating_sub(1);
+                        }
+                        v
+                    };
+                    let (start, end) = (fit(range.start), fit(range.end));
+                    driver.select_byte_range(start, end);
+                }
+                TextEdit::Compose { text, cursor } => {
+                    if text.is_empty() {
+                        driver.clear_compose();
+                    } else {
+                        driver.set_compose(&text, cursor.map(|c| (c.start, c.end)));
+                    }
+                }
+                TextEdit::CommitCompose => driver.finish_compose(),
+                TextEdit::PlacePoint { at, extend } => {
+                    if let Some(origin) = origin {
+                        let x = (at.x.0 - origin.x.0) * scale;
+                        let y = (at.y.0 - origin.y.0) * scale;
+                        if extend {
+                            driver.extend_selection_to_point(x, y);
+                        } else {
+                            driver.move_to_point(x, y);
+                        }
+                    }
+                }
+                TextEdit::Move { to, select } => match (to, select) {
+                    (CaretMove::Left, false) => driver.move_left(),
+                    (CaretMove::Left, true) => driver.select_left(),
+                    (CaretMove::Right, false) => driver.move_right(),
+                    (CaretMove::Right, true) => driver.select_right(),
+                    (CaretMove::WordLeft, false) => driver.move_word_left(),
+                    (CaretMove::WordLeft, true) => driver.select_word_left(),
+                    (CaretMove::WordRight, false) => driver.move_word_right(),
+                    (CaretMove::WordRight, true) => driver.select_word_right(),
+                    (CaretMove::Up, false) => driver.move_up(),
+                    (CaretMove::Up, true) => driver.select_up(),
+                    (CaretMove::Down, false) => driver.move_down(),
+                    (CaretMove::Down, true) => driver.select_down(),
+                    (CaretMove::LineStart, false) => driver.move_to_line_start(),
+                    (CaretMove::LineStart, true) => driver.select_to_line_start(),
+                    (CaretMove::LineEnd, false) => driver.move_to_line_end(),
+                    (CaretMove::LineEnd, true) => driver.select_to_line_end(),
+                    (CaretMove::TextStart, false) => driver.move_to_text_start(),
+                    (CaretMove::TextStart, true) => driver.select_to_text_start(),
+                    (CaretMove::TextEnd, false) => driver.move_to_text_end(),
+                    (CaretMove::TextEnd, true) => driver.select_to_text_end(),
+                },
+            });
+        })?;
+        self.keep_caret_visible(node);
+        let after = self.text_field(node).map(|s| s.value);
+        Ok(before != after)
+    }
+
+    /// Scrolls a field's text so its caret stays inside the content box.
+    fn keep_caret_visible(&mut self, node: NodeId) {
+        if let Some(n) = self.doc.get_node_mut(blitz_id(node)) {
+            let layout = n.final_layout();
+            let (w, h) = (layout.content_box_width(), layout.content_box_height());
+            if let Some(input) = n.element_data_mut().and_then(|e| e.text_input_data_mut()) {
+                input.clamp_scroll_offset(w, h);
+            }
+        }
+    }
+
+    /// The box of a byte range of a field's value, in viewport CSS pixels: the caret's box for
+    /// an empty range, and the first line's box otherwise. For placing an input method's
+    /// candidate window.
+    #[must_use]
+    pub fn text_field_bounds(&self, node: NodeId, range: Range<usize>) -> Option<Rect> {
+        let n = self.doc.get_node(blitz_id(node))?;
+        let origin = text_origin(n)?;
+        let editor = &n.element_data()?.text_input_data()?.editor;
+        let layout = editor.try_layout()?;
+        let scale = editor.get_scale().max(f32::MIN_POSITIVE);
+        let selection = parley::Selection::new(
+            parley::Cursor::from_byte_index(layout, range.start, parley::Affinity::Downstream),
+            parley::Cursor::from_byte_index(layout, range.end, parley::Affinity::Upstream),
+        );
+        let b = if range.is_empty() {
+            selection.focus().geometry(layout, 1.0)
+        } else {
+            selection.geometry(layout).first().map(|(b, _)| *b)?
+        };
+        #[expect(clippy::cast_possible_truncation, reason = "layout values fit f32")]
+        let at = |v: f64| v as f32 / scale;
+        Some(Rect::from_xywh(
+            origin.x.0 + at(b.x0),
+            origin.y.0 + at(b.y0),
+            at(b.x1 - b.x0),
+            at(b.y1 - b.y0),
+        ))
+    }
+}

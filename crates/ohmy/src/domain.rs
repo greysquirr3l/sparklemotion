@@ -50,4 +50,5 @@ pub mod split;
 pub mod stacking;
 pub mod text;
 pub mod transform;
+pub mod utf16;
 pub mod viewport;

@@ -16,6 +16,7 @@ use super::DocumentEvent;
 use super::events::{DomEventKind, Handler, Handlers};
 
 mod drag;
+mod field;
 mod focus;
 mod observe;
 mod pointer;
@@ -23,6 +24,7 @@ mod select;
 mod view;
 
 pub(super) use drag::Drag;
+pub(super) use field::Editing;
 pub(super) use focus::Focus;
 pub(super) use observe::Observers;
 pub use observe::{IntersectionEntry, IntersectionOptions, ObserverId};
@@ -41,6 +43,9 @@ pub struct DocumentModel {
     pointer: Pointer,
     focus: Focus,
     drag: Drag,
+    editing: Editing,
+    /// Events to deliver after the frame: `change` from a blur, and the like.
+    pending: Vec<(Handler, super::events::DomEvent)>,
     observers: Observers,
     handlers: Handlers,
     /// Where the document was painted last, in window pixels.
@@ -90,6 +95,8 @@ impl DocumentModel {
             pointer: Pointer::default(),
             focus: Focus::default(),
             drag: Drag::default(),
+            editing: Editing::default(),
+            pending: Vec::new(),
             observers: Observers::default(),
             origin: gpui::Point::default(),
             shift: false,
@@ -226,6 +233,16 @@ impl DocumentModel {
     }
 
     /// Adds a handler for events of `kind` on elements that match `selector`.
+    /// Queues events to deliver after the frame.
+    pub(super) fn queue(&mut self, events: Vec<(Handler, super::events::DomEvent)>) {
+        self.pending.extend(events);
+    }
+
+    /// The events waiting to be delivered.
+    pub(super) fn take_events(&mut self) -> Vec<(Handler, super::events::DomEvent)> {
+        std::mem::take(&mut self.pending)
+    }
+
     pub(super) fn add_handler(
         &mut self,
         kind: DomEventKind,

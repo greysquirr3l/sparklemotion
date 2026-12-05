@@ -5,9 +5,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, AvailableSpace, Bounds, ContentMask, Element, ElementId, Entity, FocusHandle,
-    GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, LayoutId, Pixels, Size, Style,
-    Window, px, relative,
+    App, AvailableSpace, Bounds, ContentMask, Element, ElementId, ElementInputHandler, Entity,
+    FocusHandle, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, LayoutId, Pixels,
+    Size, Style, Window, px, relative,
 };
 
 use crate::adapters::primary::paint::Painter;
@@ -25,6 +25,7 @@ pub struct DocumentElement {
     painter: Rc<RefCell<Painter>>,
     sizing: Sizing,
     focus: FocusHandle,
+    view: Entity<super::HtmlDocument>,
 }
 
 impl std::fmt::Debug for DocumentElement {
@@ -41,12 +42,14 @@ impl DocumentElement {
         painter: Rc<RefCell<Painter>>,
         sizing: Sizing,
         focus: FocusHandle,
+        view: Entity<super::HtmlDocument>,
     ) -> Self {
         Self {
             model,
             painter,
             sizing,
             focus,
+            view,
         }
     }
 }
@@ -172,13 +175,22 @@ impl Element for DocumentElement {
                 super::scrollbars::paint(window, bounds.origin, frame.placed.spatial());
             });
         }
+        if self.model.read(cx).focused_field().is_some() {
+            window.handle_input(
+                &self.focus,
+                ElementInputHandler::new(bounds, self.view.clone()),
+                cx,
+            );
+        }
         let reports = self.model.update(cx, |model, _| model.take_observations());
-        if !reports.is_empty() {
-            // Observers run after the frame, not inside paint.
+        let events = self.model.update(cx, |model, _| model.take_events());
+        if !reports.is_empty() || !events.is_empty() {
+            // Observers and queued events run after the frame, not inside paint.
             window.defer(cx, move |window, cx| {
                 for (callback, entries) in reports {
                     callback(&entries, window, cx);
                 }
+                super::events::deliver(events, window, cx);
             });
         }
         if self.model.read(cx).wants_frame() {

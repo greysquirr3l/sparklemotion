@@ -41,8 +41,11 @@ mod drag_tests;
 mod drops;
 mod element;
 mod events;
+mod fields;
 #[cfg(test)]
 mod focus_tests;
+#[cfg(test)]
+mod forms_tests;
 mod input;
 #[cfg(test)]
 mod input_tests;
@@ -521,14 +524,20 @@ impl Render for HtmlDocument {
             Rc::clone(&self.painter),
             self.sizing,
             self.focus.clone(),
+            cx.entity(),
         );
         let dragged = drag::DraggedElement {
             source: self.model.clone(),
         };
+        let context = if self.model.read(cx).focused_field().is_some() {
+            format!("{} {}", keys::KEY_CONTEXT, keys::FIELD_CONTEXT)
+        } else {
+            keys::KEY_CONTEXT.to_owned()
+        };
         let frame = div()
             .id("ohmy-document")
             .track_focus(&self.focus)
-            .key_context(keys::KEY_CONTEXT)
+            .key_context(context.as_str())
             .on_action(cx.listener(Self::on_focus_next))
             .on_action(cx.listener(Self::on_focus_previous))
             .on_action(cx.listener(Self::on_activate))
@@ -539,6 +548,33 @@ impl Render for HtmlDocument {
             .on_action(cx.listener(Self::on_top))
             .on_action(cx.listener(Self::on_bottom))
             .on_action(cx.listener(Self::on_copy))
+            .on_action(cx.listener(Self::on_backspace))
+            .on_action(cx.listener(Self::on_delete))
+            .on_action(cx.listener(Self::on_delete_word_left))
+            .on_action(cx.listener(Self::on_delete_word_right))
+            .on_action(cx.listener(Self::on_left))
+            .on_action(cx.listener(Self::on_right))
+            .on_action(cx.listener(Self::on_up))
+            .on_action(cx.listener(Self::on_down))
+            .on_action(cx.listener(Self::on_word_left))
+            .on_action(cx.listener(Self::on_word_right))
+            .on_action(cx.listener(Self::on_line_start))
+            .on_action(cx.listener(Self::on_line_end))
+            .on_action(cx.listener(Self::on_text_start))
+            .on_action(cx.listener(Self::on_text_end))
+            .on_action(cx.listener(Self::on_select_left))
+            .on_action(cx.listener(Self::on_select_right))
+            .on_action(cx.listener(Self::on_select_up))
+            .on_action(cx.listener(Self::on_select_down))
+            .on_action(cx.listener(Self::on_select_word_left))
+            .on_action(cx.listener(Self::on_select_word_right))
+            .on_action(cx.listener(Self::on_select_line_start))
+            .on_action(cx.listener(Self::on_select_line_end))
+            .on_action(cx.listener(Self::on_select_all))
+            .on_action(cx.listener(Self::on_copy_text))
+            .on_action(cx.listener(Self::on_cut))
+            .on_action(cx.listener(Self::on_paste))
+            .on_action(cx.listener(Self::on_newline))
             .on_drag(dragged, |dragged, _, window, cx| {
                 drops::start(dragged, window, cx)
             })

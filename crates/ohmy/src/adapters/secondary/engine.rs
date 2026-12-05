@@ -62,12 +62,14 @@ mod shim;
 mod snapshot;
 mod sniff;
 mod states;
+mod text_input;
 
 pub use document::{EngineDocument, EngineOptions, EngineParser};
 pub use error::{EngineError, NameKind};
 pub use guard::silence_contained_panics;
 pub use limits::{LimitKind, Limits};
 pub use loader::{ChainLoader, EmbeddedLoader, FileLoader, LoadError, ResourceLoader, ResourceUrl};
+pub use text_input::{CaretMove, TextEdit, TextFieldState};
 
 #[cfg(test)]
 mod tests;
