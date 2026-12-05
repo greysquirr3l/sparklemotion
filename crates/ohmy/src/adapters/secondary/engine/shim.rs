@@ -37,11 +37,27 @@ const MAX_DIAGNOSTICS: usize = 256;
 static REGISTRATIONS: LazyLock<UserAgentStylesheet> =
     LazyLock::new(|| UserAgentStylesheet::parse(&css_shim::registration_css()));
 
+/// Form controls Blitz leaves unstyled: a `<select>` gets the box of a field and shows its
+/// selected option's label, which the document view keeps in `data-ohmy-label`.
+const FORMS: &str = "select{display:inline-block;box-sizing:border-box;min-width:4em;\
+    min-height:1.6em;padding:2px 22px 2px 6px;border:1px solid #999;border-radius:4px;\
+    background-color:white;white-space:nowrap;overflow:hidden;vertical-align:middle}\
+    select::before{content:attr(data-ohmy-label)}\
+    input[type=checkbox],input[type=radio]{width:13px;height:13px;margin:3px;border:0;padding:0;\
+    background:none}input[type=range]{width:129px;height:16px;border:0;padding:0;background:none}";
+
+static FORM_SHEET: LazyLock<UserAgentStylesheet> =
+    LazyLock::new(|| UserAgentStylesheet::parse(FORMS));
+
 /// The user-agent stylesheets a document with the shim is built with: Blitz's own, then the
 /// registrations, so a moved property inherits as the real one does in every author sheet and
-/// `style` attribute.
+/// `style` attribute, then the form controls Blitz does not style.
 pub(super) fn user_agent_sheets() -> Vec<UserAgentStylesheet> {
-    vec![UserAgentStylesheet::default_sheet(), REGISTRATIONS.clone()]
+    vec![
+        UserAgentStylesheet::default_sheet(),
+        REGISTRATIONS.clone(),
+        FORM_SHEET.clone(),
+    ]
 }
 
 /// What the shim reported for stylesheets a loader returned. The provider writes it while the

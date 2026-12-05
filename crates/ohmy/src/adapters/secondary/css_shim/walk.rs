@@ -258,6 +258,7 @@ impl Walker<'_> {
         }
         let lower = name.to_ascii_lowercase();
         let moves = dropped_property(&lower).is_some()
+            || super::properties::ignored_property(&lower)
             || self.css.get(colon_end..end).is_some_and(value_uses_anchor);
         if moves {
             self.edit(Edit::owned(

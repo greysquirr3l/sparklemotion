@@ -127,7 +127,10 @@ impl DocumentModel {
 
     /// The handlers Enter or Space on the focused element calls: its click, and the submit of
     /// its form when it is a submit button. Empty when nothing is focused.
-    pub(in crate::adapters::primary::document) fn activate(&self) -> Vec<(Handler, DomEvent)> {
+    pub(in crate::adapters::primary::document) fn activate(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+    ) -> Vec<(Handler, DomEvent)> {
         let Some(target) = self.focus.node else {
             return Vec::new();
         };
@@ -140,6 +143,8 @@ impl DocumentModel {
                     .deliveries(&self.engine, &DomEventKind::Submit, form, None),
             );
         }
+        out.extend(self.toggle_control(target, cx));
+        self.open_menu(target, cx);
         out
     }
 }

@@ -136,8 +136,8 @@ fn shim_moved_properties_cascade_and_inherit_like_the_real_ones() {
         doc.computed_style(b, "--ohmy-accent-color")
             .expect("computed")
             .trim(),
-        "#415f91",
-        "accent-color inherits"
+        "rgb(65, 95, 145)",
+        "accent-color inherits, computed as a colour"
     );
     assert_eq!(
         doc.computed_style(b, "--ohmy-field-sizing")
@@ -167,7 +167,7 @@ fn shim_set_style_property_moves_a_dropped_property() {
         doc.computed_style(a, "--ohmy-accent-color")
             .expect("computed")
             .trim(),
-        "red"
+        "rgb(255, 0, 0)"
     );
     doc.set_attribute(a, "style", "field-sizing: content; height: 7px")
         .expect("sets");
@@ -400,4 +400,19 @@ fn shim_replacing_style_text_replaces_its_sheet() {
         9.0,
         "the new sheet re-runs on a media change"
     );
+}
+
+#[test]
+fn shim_accent_color_reads_back_as_a_computed_colour() {
+    let mut doc = EngineDocument::from_html(
+        "<style>form{accent-color:#ff0000}</style><form><input id=a type=checkbox></form><input id=b type=checkbox>",
+        EngineOptions::default(),
+    )
+    .expect("parses");
+    doc.resolve(0.0).expect("resolves");
+    let a = doc.element_by_id("a").expect("exists");
+    let b = doc.element_by_id("b").expect("exists");
+    let read = |n| doc.computed_style(n, "--ohmy-accent-color").expect("reads");
+    assert_eq!(read(a).trim(), "rgb(255, 0, 0)", "inherited and computed");
+    assert_eq!(read(b).trim(), "auto");
 }

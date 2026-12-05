@@ -51,6 +51,7 @@ mod input;
 mod input_tests;
 pub mod keys;
 mod media;
+mod menu_view;
 mod model;
 #[cfg(test)]
 mod observe_tests;
@@ -81,7 +82,9 @@ use crate::domain::viewport::MediaFeatures;
 pub use drag::{DragPreview, DraggedElement};
 pub use element::DocumentElement;
 pub use events::{DomEvent, DomEventKind};
-pub use model::{DocumentModel, IntersectionEntry, IntersectionOptions, ObserverId};
+pub use model::{
+    DocumentModel, IntersectionEntry, IntersectionOptions, Menu, MenuOption, ObserverId,
+};
 
 /// How the document is sized in its parent's layout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -582,6 +585,13 @@ impl Render for HtmlDocument {
             .on_drop(cx.listener(Self::on_files_drop))
             .w_full()
             .child(element);
+        let origin = self.model.read(cx).origin();
+        let menu = self
+            .model
+            .read(cx)
+            .menu()
+            .map(|menu| menu_view::overlay(menu, origin, &self.model));
+        let frame = frame.children(menu);
         match self.sizing {
             Sizing::Fill => frame.h_full(),
             Sizing::ContentHeight => frame,

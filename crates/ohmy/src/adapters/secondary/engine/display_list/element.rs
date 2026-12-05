@@ -27,6 +27,7 @@ fn content(
     id: crate::domain::ids::NodeId,
 ) {
     replaced::image(ctx, node, style, geom, id);
+    super::controls::paint(ctx, node, geom, id);
     let at = geom.content.rect.origin;
     if node.flags.is_inline_root()
         && let Some(inline) = node

@@ -206,7 +206,10 @@ fn shim_moves_dropped_properties_and_anchor_values_to_custom_properties() {
 #[test]
 fn shim_registers_every_moved_property_with_its_inheritance() {
     let css = registration_css();
-    assert!(css.contains("@property --ohmy-accent-color{syntax:\"*\";inherits:true}"));
+    assert!(css.contains(
+        "@property --ohmy-accent-color{syntax:\"auto | <color>\";inherits:true;initial-value:auto}"
+    ));
+    assert!(css.contains("@property --ohmy-appearance{syntax:\"*\";inherits:false}"));
     assert!(css.contains("@property --ohmy-field-sizing{syntax:\"*\";inherits:false}"));
     assert!(css.contains("@property --ohmy-top{syntax:\"*\";inherits:false}"));
     assert!(css.contains("@property --ohmy-text-wrap{syntax:\"*\";inherits:true}"));

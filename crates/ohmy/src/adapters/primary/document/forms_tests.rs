@@ -65,8 +65,8 @@ fn record(page: &Entity<HtmlDocument>, vcx: &mut VisualTestContext) -> Rc<RefCel
                     sink.borrow_mut().push(e.clone());
                 };
                 match kind {
-                    "input" => page.on_input("input, textarea", handler, cx),
-                    "change" => page.on_change("input, textarea", handler, cx),
+                    "input" => page.on_input("input, textarea, select", handler, cx),
+                    "change" => page.on_change("input, textarea, select", handler, cx),
                     _ => page.on_submit("form", handler, cx),
                 }
             })
@@ -278,4 +278,135 @@ fn forms_enter_submits_an_input_and_breaks_a_line_in_a_textarea() {
     vcx.simulate_click(point(px(5.0), px(10.0)), Modifiers::default());
     vcx.run_until_parked();
     assert_eq!(count(&seen, &DomEventKind::Change), 2);
+}
+
+fn node(
+    page: &Entity<HtmlDocument>,
+    vcx: &VisualTestContext,
+    id: &str,
+) -> crate::domain::ids::NodeId {
+    vcx.read(|cx| {
+        page.read(cx)
+            .handle()
+            .query_selector(cx, &format!("#{id}"))
+            .expect("parses")
+            .expect("found")
+    })
+}
+
+fn checked(page: &Entity<HtmlDocument>, vcx: &VisualTestContext, id: &str) -> bool {
+    let n = node(page, vcx, id);
+    vcx.read(|cx| {
+        page.read(cx)
+            .handle()
+            .read(cx, |doc| {
+                doc.has_state(n, crate::domain::element_state::ElementState::Checked)
+            })
+            .expect("an element")
+    })
+}
+
+#[test]
+fn forms_check_boxes_and_radio_groups_toggle() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        "<style>input{display:block;width:20px;height:20px;margin:0;accent-color:rgb(255,0,0)}</style>\
+         <input id=c type=checkbox><input id=r1 type=radio name=g checked><input id=r2 type=radio name=g>",
+    );
+    let seen = record(&page, vcx);
+    vcx.simulate_click(point(px(10.0), px(10.0)), Modifiers::default());
+    assert!(checked(&page, vcx, "c"));
+    assert_eq!(count(&seen, &DomEventKind::Change), 1);
+    vcx.run_until_parked();
+    let red = crate::domain::color::Rgba::srgb8(255, 0, 0, 255);
+    let painted = vcx.read(|cx| {
+        page.read(cx).handle().frame(cx).is_some_and(|frame| {
+            frame.flat.items().iter().any(|i| {
+                matches!(i, crate::domain::item::DisplayItem::Fill(f)
+                    if f.fill == crate::domain::fill::Fill::Solid(red))
+            })
+        })
+    });
+    assert!(painted, "a checked box is filled with accent-color");
+    vcx.simulate_keystrokes("space");
+    assert!(!checked(&page, vcx, "c"), "space toggles the focused box");
+    vcx.simulate_click(point(px(10.0), px(75.0)), Modifiers::default());
+    assert!(checked(&page, vcx, "r2"));
+    assert!(!checked(&page, vcx, "r1"), "one radio per group");
+}
+
+#[test]
+fn forms_a_range_follows_the_pointer() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        "<style>input{display:block;width:200px;height:20px;margin:0}</style>\
+         <input id=r type=range min=0 max=100 step=5>",
+    );
+    vcx.simulate_click(point(px(225.0), px(10.0)), Modifiers::default());
+    let r = node(&page, vcx, "r");
+    let value = vcx.read(|cx| {
+        page.read(cx)
+            .handle()
+            .read(cx, |doc| doc.attribute(r, "value"))
+            .expect("an element")
+    });
+    assert_eq!(value.as_deref(), Some("75"));
+}
+
+#[test]
+fn forms_a_select_shows_its_label_and_chooses_from_its_menu() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        "<select id=s><option>Apple</option><option selected>Banana</option>\
+         <option disabled>Cherry</option><option>Date</option></select>",
+    );
+    let seen = record(&page, vcx);
+    vcx.run_until_parked();
+    let s = node(&page, vcx, "s");
+    let label = |vcx: &VisualTestContext| {
+        vcx.read(|cx| {
+            page.read(cx)
+                .handle()
+                .read(cx, |doc| doc.attribute(s, "data-ohmy-label"))
+                .expect("an element")
+        })
+    };
+    assert_eq!(label(vcx).as_deref(), Some("Banana"));
+    vcx.simulate_click(point(px(10.0), px(8.0)), Modifiers::default());
+    let options = vcx.read(|cx| {
+        page.read(cx).model.read(cx).menu().map(|m| {
+            m.options
+                .iter()
+                .map(|o| (o.label.clone(), o.disabled))
+                .collect::<Vec<_>>()
+        })
+    });
+    assert_eq!(
+        options,
+        Some(vec![
+            ("Apple".to_owned(), false),
+            ("Banana".to_owned(), false),
+            ("Cherry".to_owned(), true),
+            ("Date".to_owned(), false),
+        ])
+    );
+    let deliveries = vcx.update(|_, cx| {
+        let model = page.read(cx).model.clone();
+        model.update(cx, |model, cx| model.choose(2, cx))
+    });
+    assert!(deliveries.is_empty(), "a disabled option is not chosen");
+    vcx.simulate_click(point(px(10.0), px(8.0)), Modifiers::default());
+    vcx.update(|window, cx| {
+        let model = page.read(cx).model.clone();
+        let deliveries = model.update(cx, |model, cx| model.choose(3, cx));
+        super::events::deliver(deliveries, window, cx);
+    });
+    vcx.run_until_parked();
+    assert_eq!(label(vcx).as_deref(), Some("Date"));
+    assert_eq!(count(&seen, &DomEventKind::Change), 1);
+    let open = vcx.read(|cx| page.read(cx).model.read(cx).menu().is_some());
+    assert!(!open, "choosing closes the menu");
 }

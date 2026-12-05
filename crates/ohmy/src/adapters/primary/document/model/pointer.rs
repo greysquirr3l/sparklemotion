@@ -21,6 +21,8 @@ pub(in crate::adapters::primary::document) struct Pointer {
     hovered: Vec<NodeId>,
     /// The pressed element and its ancestors, while the primary button is down.
     pressed: Vec<NodeId>,
+    /// The range slider the primary button is dragging.
+    pub(in crate::adapters::primary::document) sliding: Option<NodeId>,
     /// A press focused the document, so gaining window focus must not move it again.
     pub(in crate::adapters::primary::document) clicked: bool,
     /// The cursor the hovered element asks for.
@@ -35,6 +37,7 @@ impl Default for Pointer {
             pressed: Vec::new(),
             cursor: CursorStyle::Arrow,
             clicked: false,
+            sliding: None,
         }
     }
 }
@@ -115,6 +118,7 @@ impl DocumentModel {
         self.pointer.clicked = true;
         self.focus_from_click(hit, cx);
         self.field_press(hit, point, cx);
+        self.pointer.sliding = self.slide(hit, point, cx).then_some(hit);
         self.arm_drag(hit);
         if self.drag_armed() {
             // A press on a draggable element starts a drag, not a selection.
@@ -138,6 +142,7 @@ impl DocumentModel {
         cx: &mut Context<'_, Self>,
     ) -> Vec<(Handler, DomEvent)> {
         self.field_release();
+        self.pointer.sliding = None;
         let pressed = std::mem::take(&mut self.pointer.pressed);
         self.move_state(ElementState::Active, &pressed, &[], cx);
         let Some(hit) = self.hit(point) else {
@@ -161,6 +166,8 @@ impl DocumentModel {
                 Some(point),
             ));
         }
+        out.extend(self.toggle_control(target, cx));
+        self.open_menu(target, cx);
         out
     }
 

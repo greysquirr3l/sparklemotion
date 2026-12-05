@@ -15,9 +15,11 @@ use crate::domain::viewport::MediaFeatures;
 use super::DocumentEvent;
 use super::events::{DomEventKind, Handler, Handlers};
 
+mod controls;
 mod drag;
 mod field;
 mod focus;
+mod menu;
 mod observe;
 mod pointer;
 mod select;
@@ -26,6 +28,7 @@ mod view;
 pub(super) use drag::Drag;
 pub(super) use field::Editing;
 pub(super) use focus::Focus;
+pub use menu::{Menu, MenuOption};
 pub(super) use observe::Observers;
 pub use observe::{IntersectionEntry, IntersectionOptions, ObserverId};
 pub(super) use pointer::Pointer;
@@ -44,6 +47,12 @@ pub struct DocumentModel {
     focus: Focus,
     drag: Drag,
     editing: Editing,
+    /// The open `<select>` menu.
+    menu: Option<Menu>,
+    /// The revision the `<select>` labels were last brought up to date at.
+    labels_synced: Option<u64>,
+    /// Failures found outside a call that can return them, reported on the next frame.
+    failures: Vec<String>,
     /// Events to deliver after the frame: `change` from a blur, and the like.
     pending: Vec<(Handler, super::events::DomEvent)>,
     observers: Observers,
@@ -96,6 +105,9 @@ impl DocumentModel {
             focus: Focus::default(),
             drag: Drag::default(),
             editing: Editing::default(),
+            menu: None,
+            labels_synced: None,
+            failures: Vec::new(),
             pending: Vec::new(),
             observers: Observers::default(),
             origin: gpui::Point::default(),
@@ -152,6 +164,10 @@ impl DocumentModel {
         media: MediaFeatures,
         cx: &mut Context<'_, Self>,
     ) -> Option<Arc<Frame>> {
+        self.sync_select_labels();
+        for failure in std::mem::take(&mut self.failures) {
+            cx.emit(DocumentEvent::Failed(failure));
+        }
         let input = FrameInput {
             media,
             now_seconds: self.epoch.elapsed().as_secs_f64(),

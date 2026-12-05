@@ -89,6 +89,13 @@ with `computed_style(node, "--ohmy-<property>")`.
 | `anchor-name`, `anchor-scope`, `position-anchor`, `position-try`, `position-try-order`, `position-visibility` | no | T19 |
 | `text-wrap`, `text-wrap-style` | yes | T08 (known gap) |
 
+Two more properties move though the engine parses them: `appearance` and `-webkit-appearance`.
+Stylo keeps them behind a Servo pref that is off, so they parse and are never applied. The document
+view reads `--ohmy-appearance` (and `--ohmy--webkit-appearance`) to turn a control's native look
+off for `appearance: none`; `@supports` keeps the engine's answer. `--ohmy-accent-color` is
+registered as `auto | <color>`, so it reads back computed (`rgb(..)`) for the code that paints
+with it.
+
 A declaration of any property whose value calls `anchor()` or `anchor-size()` moves the same
 way (`top: anchor(bottom)` becomes `--ohmy-top: anchor(bottom)`). Its real property is then
 not set at all, so the engine does not apply a wrong value.
