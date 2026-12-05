@@ -1,11 +1,14 @@
-//! The open `<select>` menu, drawn by GPUI over everything else, below its select.
+//! The open `<select>` menu or input suggestions, drawn by GPUI over everything else below
+//! their element, and the keys that work them.
 
 use gpui::{
-    App, Entity, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels,
-    Styled as _, Window, anchored, deferred, div, point, px, rgb,
+    App, Context, Entity, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
+    Pixels, Styled as _, Window, anchored, deferred, div, point, px, rgb,
 };
 
+use super::HtmlDocument;
 use super::events;
+use super::keys::{Activate, MenuChoose, MenuClose, MenuNext, MenuPrevious, Newline};
 use super::model::{DocumentModel, Menu};
 
 /// The menu for `menu`, anchored below its select in a document painted at `origin`.
@@ -35,6 +38,7 @@ pub(super) fn overlay(
     for (index, option) in menu.options.iter().enumerate() {
         let chooser = model.clone();
         let selected = menu.selected == Some(index);
+        let active = menu.active == Some(index);
         let row = div()
             .id(("ohmy-select-option", index))
             .px(px(10.0))
@@ -45,6 +49,7 @@ pub(super) fn overlay(
                 |row| row.hover(|style| style.bg(rgb(0x00e8_f0fe))),
             )
             .when_else(selected, |row| row.bg(rgb(0x00d2_e3fc)), |row| row)
+            .when_else(active, |row| row.bg(rgb(0x00e8_f0fe)), |row| row)
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 cx.stop_propagation();
                 let deliveries = chooser.update(cx, |model, cx| model.choose(index, cx));
@@ -75,3 +80,54 @@ trait WhenElse: Sized {
 }
 
 impl<T: Sized> WhenElse for T {}
+
+impl HtmlDocument {
+    pub(super) fn on_menu_next(
+        &mut self,
+        _: &MenuNext,
+        _: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.model
+            .update(cx, |model, cx| model.move_active(true, cx));
+    }
+
+    pub(super) fn on_menu_previous(
+        &mut self,
+        _: &MenuPrevious,
+        _: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.model
+            .update(cx, |model, cx| model.move_active(false, cx));
+    }
+
+    /// Enter chooses the option moved to. With none, the menu closes and Enter does what it
+    /// would have: submits a field's form, or activates the focused element.
+    pub(super) fn on_menu_choose(
+        &mut self,
+        _: &MenuChoose,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(deliveries) = self.model.update(cx, DocumentModel::choose_active) {
+            events::deliver(deliveries, window, cx);
+            return;
+        }
+        self.model.update(cx, DocumentModel::close_menu);
+        if self.model.read(cx).focused_field().is_some() {
+            self.on_newline(&Newline, window, cx);
+        } else {
+            self.on_activate(&Activate, window, cx);
+        }
+    }
+
+    pub(super) fn on_menu_close(
+        &mut self,
+        _: &MenuClose,
+        _: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.model.update(cx, DocumentModel::close_menu);
+    }
+}

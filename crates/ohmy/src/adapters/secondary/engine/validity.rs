@@ -163,6 +163,33 @@ impl EngineDocument {
         Some(validate(&facts))
     }
 
+    /// The value an `<input type=number>` takes one step up or down (see
+    /// [`step_number`](crate::domain::validity::step_number)), or `None` for anything else and
+    /// for a field that is disabled or read-only.
+    #[must_use]
+    pub fn stepped_value(&self, node: NodeId, up: bool) -> Option<String> {
+        let number = self
+            .attribute(node, "type")
+            .ok()
+            .flatten()
+            .is_some_and(|t| t.trim().eq_ignore_ascii_case("number"));
+        if !number
+            || !self.is_text_field(node)
+            || self.matches(node, ":disabled").unwrap_or(false)
+            || self.attribute(node, "readonly").ok().flatten().is_some()
+        {
+            return None;
+        }
+        let value = self.control_value(node).unwrap_or_default();
+        Some(crate::domain::validity::step_number(
+            &value,
+            self.number_attr(node, "min"),
+            self.number_attr(node, "max"),
+            self.number_attr(node, "step"),
+            up,
+        ))
+    }
+
     /// For a radio button, whether any button of its group is checked; for a check box, itself.
     fn group_checked(&self, node: NodeId) -> bool {
         use crate::domain::element_state::ElementState::Checked;

@@ -44,6 +44,8 @@ pub struct Menu {
     pub options: Vec<MenuOption>,
     /// The index of the selected option.
     pub selected: Option<usize>,
+    /// The option the arrow keys have moved to, which Enter chooses.
+    pub active: Option<usize>,
 }
 
 impl DocumentModel {
@@ -146,9 +148,34 @@ impl DocumentModel {
             anchor,
             options,
             selected,
+            active: selected,
         });
         cx.notify();
         true
+    }
+
+    /// Moves the open menu's active option to the next enabled one down or up.
+    pub(in crate::adapters::primary::document) fn move_active(
+        &mut self,
+        down: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(menu) = self.menu.as_mut()
+            && let Some(next) = next_enabled(&menu.options, menu.active, down)
+        {
+            menu.active = Some(next);
+            cx.notify();
+        }
+    }
+
+    /// Chooses the open menu's active option. `None` when there is none, so Enter does what it
+    /// does without a menu.
+    pub(in crate::adapters::primary::document) fn choose_active(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Vec<(Handler, DomEvent)>> {
+        let active = self.menu.as_ref()?.active?;
+        Some(self.choose(active, cx))
     }
 
     /// The open menu.
@@ -210,5 +237,40 @@ impl DocumentModel {
             None,
         ));
         out
+    }
+}
+
+/// The next enabled option after `from` (down) or before it (up); from nothing, the first or
+/// last. `None` at the end of the list.
+fn next_enabled(options: &[MenuOption], from: Option<usize>, down: bool) -> Option<usize> {
+    let enabled = |i: &usize| options.get(*i).is_some_and(|o| !o.disabled);
+    match (from, down) {
+        (None, true) => (0..options.len()).find(enabled),
+        (None, false) => (0..options.len()).rev().find(enabled),
+        (Some(i), true) => (i.saturating_add(1)..options.len()).find(enabled),
+        (Some(i), false) => (0..i).rev().find(enabled),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MenuOption, next_enabled};
+    use crate::domain::ids::NodeId;
+
+    #[test]
+    fn the_active_option_skips_disabled_ones_and_stops_at_the_ends() {
+        let option = |disabled| MenuOption {
+            node: NodeId(1),
+            label: String::new(),
+            value: String::new(),
+            disabled,
+        };
+        let options = [option(true), option(false), option(true), option(false)];
+        assert_eq!(next_enabled(&options, None, true), Some(1));
+        assert_eq!(next_enabled(&options, None, false), Some(3));
+        assert_eq!(next_enabled(&options, Some(1), true), Some(3));
+        assert_eq!(next_enabled(&options, Some(3), true), None);
+        assert_eq!(next_enabled(&options, Some(1), false), None);
+        assert!(next_enabled(&[], None, true).is_none());
     }
 }

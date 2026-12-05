@@ -171,9 +171,97 @@ pub fn validate(facts: &ControlFacts<'_>) -> Validity {
     v
 }
 
+/// The decimal places a number is written with, at most 12.
+fn decimals(n: f64) -> usize {
+    format!("{n}")
+        .split_once('.')
+        .map_or(0, |(_, fraction)| fraction.len().min(12))
+}
+
+/// The value of a number field after one step up or down (the arrow keys): the next point of
+/// the `step` grid (which starts at `min`, else 0) above or below the value, held to `min` and
+/// `max`. An empty or unreadable value steps from 0. `step` defaults to 1.
+///
+/// ```
+/// use ohmy::domain::validity::step_number;
+///
+/// assert_eq!(step_number("4", None, None, Some(2.0), true), "6");
+/// assert_eq!(step_number("", Some(5.0), None, None, true), "5");
+/// assert_eq!(step_number("0.3", None, Some(0.5), Some(0.25), true), "0.5");
+/// ```
+#[must_use]
+pub fn step_number(
+    value: &str,
+    min: Option<f64>,
+    max: Option<f64>,
+    step: Option<f64>,
+    up: bool,
+) -> String {
+    const SLACK: f64 = 1e-7;
+    let step = step.filter(|s| s.is_finite() && *s > 0.0).unwrap_or(1.0);
+    let base = min.unwrap_or(0.0);
+    let n = value
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|n| n.is_finite())
+        .unwrap_or(0.0);
+    let steps = (n - base) / step;
+    let k = if up {
+        (steps + SLACK).floor() + 1.0
+    } else {
+        (steps - SLACK).ceil() - 1.0
+    };
+    let mut out = step.mul_add(k, base);
+    if let Some(max) = max {
+        out = out.min(max);
+    }
+    if let Some(min) = min {
+        out = out.max(min);
+    }
+    let places = decimals(step).max(decimals(base));
+    // Rounded to the grid's places, which hides float noise, then written as browsers write it.
+    let text = format!("{out:.places$}");
+    let text = if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        text.as_str()
+    };
+    if text == "-0" {
+        "0".to_owned()
+    } else {
+        text.to_owned()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steps_follow_the_grid_and_hold_to_the_range() {
+        assert_eq!(step_number("4", None, None, None, true), "5");
+        assert_eq!(step_number("4", None, None, None, false), "3");
+        assert_eq!(step_number("", None, None, None, false), "-1");
+        assert_eq!(step_number("x", None, None, None, true), "1");
+        assert_eq!(step_number("3", Some(1.0), None, Some(2.0), true), "5");
+        assert_eq!(
+            step_number("4", Some(1.0), None, Some(2.0), true),
+            "5",
+            "off grid goes to the next point"
+        );
+        assert_eq!(step_number("4", Some(1.0), None, Some(2.0), false), "3");
+        assert_eq!(step_number("10", None, Some(10.0), None, true), "10");
+        assert_eq!(step_number("1", Some(1.0), None, None, false), "1");
+        assert_eq!(step_number("0.1", None, None, Some(0.1), true), "0.2");
+        assert_eq!(step_number("0.1", None, None, Some(0.1), false), "0");
+        assert_eq!(step_number("2", None, None, Some(0.25), true), "2.25");
+        assert_eq!(
+            step_number("0.5", None, None, Some(1.0), false),
+            "0",
+            "not -0"
+        );
+    }
 
     fn facts(kind: ControlKind, value: &str) -> ControlFacts<'_> {
         ControlFacts {

@@ -688,3 +688,91 @@ fn forms_datalist_suggestions_follow_typing_and_fill_the_field() {
         "three typed, one deleted, one chosen"
     );
 }
+
+#[test]
+fn forms_up_and_down_step_a_number_field_within_its_range() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        "<input id=n type=number min=0 max=1 step=0.25 value=0.5>",
+    );
+    let seen = record(&page, vcx);
+    vcx.simulate_click(point(px(5.0), px(10.0)), Modifiers::default());
+    vcx.simulate_keystrokes("up");
+    assert_eq!(value(&page, vcx, "n"), "0.75");
+    vcx.simulate_keystrokes("up up");
+    assert_eq!(value(&page, vcx, "n"), "1", "held to max");
+    vcx.simulate_keystrokes("down");
+    assert_eq!(value(&page, vcx, "n"), "0.75");
+    assert_eq!(
+        count(&seen, &DomEventKind::Input),
+        3,
+        "no input when max holds the value"
+    );
+}
+
+#[test]
+fn forms_the_keyboard_works_a_select_menu() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        "<select id=s><option>Apple</option><option disabled>Banana</option>\
+         <option>Cherry</option></select>",
+    );
+    vcx.run_until_parked();
+    let s = node(&page, vcx, "s");
+    let label = |vcx: &VisualTestContext| {
+        vcx.read(|cx| {
+            page.read(cx)
+                .handle()
+                .read(cx, |doc| doc.attribute(s, "data-ohmy-label"))
+                .expect("an element")
+        })
+    };
+    let open_menu =
+        |vcx: &VisualTestContext| vcx.read(|cx| page.read(cx).model.read(cx).menu().is_some());
+    vcx.simulate_click(point(px(10.0), px(8.0)), Modifiers::default());
+    vcx.simulate_keystrokes("escape");
+    assert!(!open_menu(vcx), "escape closes");
+    vcx.simulate_click(point(px(10.0), px(8.0)), Modifiers::default());
+    vcx.simulate_keystrokes("down enter");
+    vcx.run_until_parked();
+    assert!(!open_menu(vcx));
+    assert_eq!(
+        label(vcx).as_deref(),
+        Some("Cherry"),
+        "down skips the disabled option"
+    );
+}
+
+#[test]
+fn forms_the_keyboard_picks_a_suggestion_and_enter_without_one_submits() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        "<form><input id=i name=q list=l></form>\
+         <datalist id=l><option value=Rust><option value=Ruby></datalist>",
+    );
+    let seen = record(&page, vcx);
+    vcx.simulate_click(point(px(5.0), px(10.0)), Modifiers::default());
+    vcx.simulate_input("r");
+    vcx.simulate_keystrokes("down down enter");
+    vcx.run_until_parked();
+    assert_eq!(value(&page, vcx, "i"), "Ruby");
+    assert_eq!(
+        count(&seen, &DomEventKind::Submit { values: Vec::new() }),
+        0
+    );
+    vcx.simulate_keystrokes("backspace");
+    assert!(
+        vcx.read(|cx| page.read(cx).model.read(cx).menu().is_some()),
+        "Rub offers Ruby"
+    );
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    assert_eq!(value(&page, vcx, "i"), "Rub", "no option was moved to");
+    assert_eq!(
+        count(&seen, &DomEventKind::Submit { values: Vec::new() }),
+        1
+    );
+}

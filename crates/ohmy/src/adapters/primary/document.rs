@@ -537,11 +537,16 @@ impl Render for HtmlDocument {
         let dragged = drag::DraggedElement {
             source: self.model.clone(),
         };
-        let context = if self.model.read(cx).focused_field().is_some() {
-            format!("{} {}", keys::KEY_CONTEXT, keys::FIELD_CONTEXT)
-        } else {
-            keys::KEY_CONTEXT.to_owned()
-        };
+        let model = self.model.read(cx);
+        let mut context = keys::KEY_CONTEXT.to_owned();
+        if model.focused_field().is_some() {
+            context.push(' ');
+            context.push_str(keys::FIELD_CONTEXT);
+        }
+        if model.menu().is_some() {
+            context.push(' ');
+            context.push_str(keys::MENU_CONTEXT);
+        }
         let frame = div()
             .id("ohmy-document")
             .track_focus(&self.focus)
@@ -583,6 +588,10 @@ impl Render for HtmlDocument {
             .on_action(cx.listener(Self::on_cut))
             .on_action(cx.listener(Self::on_paste))
             .on_action(cx.listener(Self::on_newline))
+            .on_action(cx.listener(Self::on_menu_next))
+            .on_action(cx.listener(Self::on_menu_previous))
+            .on_action(cx.listener(Self::on_menu_choose))
+            .on_action(cx.listener(Self::on_menu_close))
             .on_drag(dragged, |dragged, _, window, cx| {
                 drops::start(dragged, window, cx)
             })

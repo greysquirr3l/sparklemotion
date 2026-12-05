@@ -103,6 +103,20 @@ mod defined {
             Newline,
         ]
     );
+
+    actions!(
+        ohmy_menu,
+        [
+            /// Moves to the next option of the open menu.
+            MenuNext,
+            /// Moves to the previous option of the open menu.
+            MenuPrevious,
+            /// Chooses the option moved to.
+            MenuChoose,
+            /// Closes the menu without choosing.
+            MenuClose,
+        ]
+    );
 }
 
 /// The key context documents are rendered in.
@@ -110,6 +124,9 @@ pub const KEY_CONTEXT: &str = "HtmlDocument";
 
 /// Added to the key context while a text field has focus.
 pub const FIELD_CONTEXT: &str = "HtmlTextField";
+
+/// Added to the key context while a `<select>` menu or an input's suggestions are open.
+pub const MENU_CONTEXT: &str = "HtmlMenu";
 
 /// Document keys that a text field uses for itself.
 const NOT_IN_FIELD: &str = "HtmlDocument && !HtmlTextField";
@@ -143,8 +160,10 @@ impl Global for Bound {}
 /// Binds the default keys for documents, once per app.
 ///
 /// Tab and Shift-Tab move focus, Enter and Space activate, and the arrow, page and Home/End keys
-/// scroll; in a text field the platform's editing shortcuts edit. [`HtmlDocument`] calls it
-/// when the first document is made; an app that wants other keys binds the actions itself.
+/// scroll; in a text field the platform's editing shortcuts edit, and Up and Down step a number
+/// field. While a menu is open, Up and Down move through it, Enter chooses and Escape closes it.
+/// [`HtmlDocument`] calls it when the first document is made; an app that wants other keys binds
+/// the actions itself.
 ///
 /// [`HtmlDocument`]: super::HtmlDocument
 pub fn bind_keys(cx: &mut App) {
@@ -199,5 +218,14 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(cmd!("x"), Cut, field),
         KeyBinding::new(cmd!("v"), Paste, field),
         KeyBinding::new("enter", Newline, field),
+    ]);
+    // Bound last: at the same context depth GPUI prefers the later binding, so while a menu is
+    // open these keys work it instead of moving the caret, scrolling or activating.
+    let menu = Some(MENU_CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("down", MenuNext, menu),
+        KeyBinding::new("up", MenuPrevious, menu),
+        KeyBinding::new("enter", MenuChoose, menu),
+        KeyBinding::new("escape", MenuClose, menu),
     ]);
 }

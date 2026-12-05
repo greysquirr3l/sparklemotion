@@ -56,6 +56,7 @@ impl DocumentModel {
                 anchor,
                 options,
                 selected: None,
+                active: None,
             });
         if self.menu != next {
             self.menu = next;

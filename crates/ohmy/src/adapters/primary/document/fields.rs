@@ -81,11 +81,25 @@ impl HtmlDocument {
     }
 
     pub(super) fn on_up(&mut self, _: &Up, w: &mut Window, cx: &mut Context<'_, Self>) {
-        self.move_caret(CaretMove::Up, false, w, cx);
+        if !self.step(true, w, cx) {
+            self.move_caret(CaretMove::Up, false, w, cx);
+        }
     }
 
     pub(super) fn on_down(&mut self, _: &Down, w: &mut Window, cx: &mut Context<'_, Self>) {
-        self.move_caret(CaretMove::Down, false, w, cx);
+        if !self.step(false, w, cx) {
+            self.move_caret(CaretMove::Down, false, w, cx);
+        }
+    }
+
+    /// Steps a focused number field. Returns false when the field is not one.
+    fn step(&self, up: bool, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
+        let stepped = self.model.update(cx, |model, cx| model.step_field(up, cx));
+        let Some(deliveries) = stepped else {
+            return false;
+        };
+        events::deliver(deliveries, window, cx);
+        true
     }
 
     pub(super) fn on_word_left(

@@ -63,6 +63,20 @@ impl DocumentModel {
         }
     }
 
+    /// Up or Down in a number field steps its value, firing `input`. `None` when the focused
+    /// field is not a number field, so the key moves the caret instead.
+    pub(in crate::adapters::primary::document) fn step_field(
+        &mut self,
+        up: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Vec<(Handler, DomEvent)>> {
+        let field = self.focused_field()?;
+        let value = self.engine.stepped_value(field, up)?;
+        let mut out = self.edit_field(TextEdit::SelectAll, cx);
+        out.extend(self.edit_field(TextEdit::Insert(value), cx));
+        Some(out)
+    }
+
     /// Enter in the focused field: a new line in a text area; in an input, `change` and the
     /// submission of its form.
     pub(in crate::adapters::primary::document) fn field_enter(
