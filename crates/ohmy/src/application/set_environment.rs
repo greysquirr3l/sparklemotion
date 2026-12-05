@@ -114,6 +114,54 @@ pub fn apply_theme<S: EnvironmentSink>(
     Ok(())
 }
 
+/// Moves a pointer state (hover, active) from one chain of elements to another.
+///
+/// Elements only in `from` lose it and elements only in `to` gain it; elements in both are not touched. A
+/// chain is an element and its ancestors, because `:hover` and `:active` match the ancestors of
+/// the element under the pointer too.
+///
+/// # Errors
+///
+/// Returns the first error from the sink; earlier changes stay applied.
+///
+/// ```
+/// use ohmy::application::set_environment::{EnvironmentSink, move_pointer_state};
+/// use ohmy::domain::element_state::ElementState;
+/// use ohmy::domain::ids::NodeId;
+///
+/// #[derive(Default)]
+/// struct Sink(Vec<(u64, bool)>);
+/// impl EnvironmentSink for Sink {
+///     type Error = ();
+///     fn set_state(&mut self, node: NodeId, _: ElementState, on: bool) -> Result<(), ()> {
+///         self.0.push((node.0, on));
+///         Ok(())
+///     }
+///     fn set_custom_property(&mut self, _: NodeId, _: &str, _: &str) -> Result<(), ()> {
+///         Ok(())
+///     }
+/// }
+///
+/// let mut sink = Sink::default();
+/// let (a, b, root) = (NodeId(3), NodeId(4), NodeId(1));
+/// move_pointer_state(&mut sink, ElementState::Hover, &[a, root], &[b, root]).expect("moves");
+/// assert_eq!(sink.0, [(3, false), (4, true)]);
+/// ```
+pub fn move_pointer_state<S: EnvironmentSink>(
+    sink: &mut S,
+    state: ElementState,
+    from: &[NodeId],
+    to: &[NodeId],
+) -> Result<(), S::Error> {
+    for node in from.iter().filter(|n| !to.contains(n)) {
+        sink.set_state(*node, state, false)?;
+    }
+    for node in to.iter().filter(|n| !from.contains(n)) {
+        sink.set_state(*node, state, true)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,6 +191,14 @@ mod tests {
         assert_eq!(f.0, ["1 Hover false", "2 Hover true"]);
         assert_eq!(move_hover(&mut f, Some(NodeId(2)), Some(NodeId(2))), Ok(()));
         assert_eq!(f.0.len(), 2);
+    }
+
+    #[test]
+    fn pointer_state_moves_between_chains() {
+        let mut f = Fake::default();
+        let (a, b, root) = (NodeId(3), NodeId(4), NodeId(1));
+        move_pointer_state(&mut f, ElementState::Active, &[a, root], &[b, root]).expect("moves");
+        assert_eq!(f.0, ["3 Active false", "4 Active true"]);
     }
 
     #[test]

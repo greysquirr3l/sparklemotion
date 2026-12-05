@@ -19,6 +19,10 @@ hot-reload = []
 serde = ["dep:serde"]
 
 [[example]]
+name = "document_basic"
+required-features = ["document"]
+
+[[example]]
 name = "spike_coexist"
 required-features = ["document"]
 

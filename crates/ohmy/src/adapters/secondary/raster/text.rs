@@ -46,7 +46,8 @@ pub(super) fn paths(run: &GlyphRunItem, resources: &ResourceTable) -> Option<Run
         .iter()
         .filter_map(|d| decoration(run, d))
         .partition(|(line, _)| *line != DecorationLine::LineThrough);
-    let strip = |list: Vec<(DecorationLine, Decoration)>| list.into_iter().map(|(_, d)| d).collect();
+    let strip =
+        |list: Vec<(DecorationLine, Decoration)>| list.into_iter().map(|(_, d)| d).collect();
     Some(RunPaths {
         glyphs,
         bold: run.synthesis.embolden.then(|| bold_width(run.size.get())),
@@ -76,7 +77,10 @@ fn glyph_path(run: &GlyphRunItem, font: &FontData) -> Option<Outlines> {
     let mut face = ttf_parser::Face::parse(font.bytes(), font.face_index).ok()?;
     for variation in run.variations.iter() {
         // `None` means the face has no such axis, which a shaper ignores too.
-        face.set_variation(ttf_parser::Tag::from_bytes(&variation.tag.0), variation.value);
+        face.set_variation(
+            ttf_parser::Tag::from_bytes(&variation.tag.0),
+            variation.value,
+        );
     }
     let em = f32::from(face.units_per_em());
     if em <= 0.0 {
@@ -194,8 +198,17 @@ fn decoration(run: &GlyphRunItem, d: &TextDecoration) -> Option<(DecorationLine,
                     .take_while(|x| *x < right);
                 for (i, x) in starts.enumerate() {
                     let next = (x + step).min(right);
-                    let swing = if i.is_multiple_of(2) { -thickness } else { thickness };
-                    b.quad_to(f32::midpoint(x, next), swing.mul_add(2.0, middle), next, middle);
+                    let swing = if i.is_multiple_of(2) {
+                        -thickness
+                    } else {
+                        thickness
+                    };
+                    b.quad_to(
+                        f32::midpoint(x, next),
+                        swing.mul_add(2.0, middle),
+                        next,
+                        middle,
+                    );
                 }
             } else {
                 b.line_to(right, middle);

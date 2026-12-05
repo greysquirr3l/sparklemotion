@@ -119,38 +119,91 @@ impl Matrix {
             Filter::Grayscale(k) => {
                 let g = 1.0 - unit(k);
                 Self::rgb([
-                    [0.7874f32.mul_add(g, 0.2126), 0.7152f32.mul_add(-g, 0.7152), 0.0722f32.mul_add(-g, 0.0722)],
-                    [0.2126f32.mul_add(-g, 0.2126), 0.2848f32.mul_add(g, 0.7152), 0.0722f32.mul_add(-g, 0.0722)],
-                    [0.2126f32.mul_add(-g, 0.2126), 0.7152f32.mul_add(-g, 0.7152), 0.9278f32.mul_add(g, 0.0722)],
+                    [
+                        0.7874f32.mul_add(g, 0.2126),
+                        0.7152f32.mul_add(-g, 0.7152),
+                        0.0722f32.mul_add(-g, 0.0722),
+                    ],
+                    [
+                        0.2126f32.mul_add(-g, 0.2126),
+                        0.2848f32.mul_add(g, 0.7152),
+                        0.0722f32.mul_add(-g, 0.0722),
+                    ],
+                    [
+                        0.2126f32.mul_add(-g, 0.2126),
+                        0.7152f32.mul_add(-g, 0.7152),
+                        0.9278f32.mul_add(g, 0.0722),
+                    ],
                 ])
             }
-            Filter::Sepia(k) => {
-                let g = 1.0 - unit(k);
-                Self::rgb([
-                    [0.607f32.mul_add(g, 0.393), 0.769f32.mul_add(-g, 0.769), 0.189f32.mul_add(-g, 0.189)],
-                    [0.349f32.mul_add(-g, 0.349), 0.314f32.mul_add(g, 0.686), 0.168f32.mul_add(-g, 0.168)],
-                    [0.272f32.mul_add(-g, 0.272), 0.534f32.mul_add(-g, 0.534), 0.869f32.mul_add(g, 0.131)],
-                ])
-            }
+            Filter::Sepia(k) => Self::sepia(1.0 - unit(k)),
             Filter::Saturate(s) => {
                 let s = s.max(0.0);
                 Self::rgb([
-                    [0.787f32.mul_add(s, 0.213), 0.715f32.mul_add(-s, 0.715), 0.072f32.mul_add(-s, 0.072)],
-                    [0.213f32.mul_add(-s, 0.213), 0.285f32.mul_add(s, 0.715), 0.072f32.mul_add(-s, 0.072)],
-                    [0.213f32.mul_add(-s, 0.213), 0.715f32.mul_add(-s, 0.715), 0.928f32.mul_add(s, 0.072)],
+                    [
+                        0.787f32.mul_add(s, 0.213),
+                        0.715f32.mul_add(-s, 0.715),
+                        0.072f32.mul_add(-s, 0.072),
+                    ],
+                    [
+                        0.213f32.mul_add(-s, 0.213),
+                        0.285f32.mul_add(s, 0.715),
+                        0.072f32.mul_add(-s, 0.072),
+                    ],
+                    [
+                        0.213f32.mul_add(-s, 0.213),
+                        0.715f32.mul_add(-s, 0.715),
+                        0.928f32.mul_add(s, 0.072),
+                    ],
                 ])
             }
-            Filter::HueRotate(degrees) => {
-                let (sin, cos) = degrees.to_radians().sin_cos();
-                let at = |base: f32, c: f32, s: f32| s.mul_add(sin, c.mul_add(cos, base));
-                Self::rgb([
-                    [at(0.213, 0.787, -0.213), at(0.715, -0.715, -0.715), at(0.072, -0.072, 0.928)],
-                    [at(0.213, -0.213, 0.143), at(0.715, 0.285, 0.140), at(0.072, -0.072, -0.283)],
-                    [at(0.213, -0.213, -0.787), at(0.715, -0.715, 0.715), at(0.072, 0.928, 0.072)],
-                ])
-            }
+            Filter::HueRotate(degrees) => Self::hue_rotate(degrees),
             Filter::Blur(_) | Filter::DropShadow { .. } => return None,
         })
+    }
+
+    /// `sepia()` with `g` the part of the original colour kept.
+    fn sepia(g: f32) -> Self {
+        Self::rgb([
+            [
+                0.607f32.mul_add(g, 0.393),
+                0.769f32.mul_add(-g, 0.769),
+                0.189f32.mul_add(-g, 0.189),
+            ],
+            [
+                0.349f32.mul_add(-g, 0.349),
+                0.314f32.mul_add(g, 0.686),
+                0.168f32.mul_add(-g, 0.168),
+            ],
+            [
+                0.272f32.mul_add(-g, 0.272),
+                0.534f32.mul_add(-g, 0.534),
+                0.869f32.mul_add(g, 0.131),
+            ],
+        ])
+    }
+
+    /// `hue-rotate()` by `degrees`.
+    fn hue_rotate(degrees: f32) -> Self {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let at = |base: f32, c: f32, s: f32| s.mul_add(sin, c.mul_add(cos, base));
+        Self::rgb([
+            [
+                at(0.213, 0.787, -0.213),
+                at(0.715, -0.715, -0.715),
+                at(0.072, -0.072, 0.928),
+            ],
+            [
+                at(0.213, -0.213, 0.143),
+                at(0.715, 0.285, 0.140),
+                at(0.072, -0.072, -0.283),
+            ],
+            [
+                at(0.213, -0.213, -0.787),
+                at(0.715, -0.715, 0.715),
+                at(0.072, 0.928, 0.072),
+            ],
+        ])
     }
 
     const IDENTITY: Self = Self([
@@ -211,7 +264,11 @@ fn recolor(layer: &mut Pixmap, matrices: &[Matrix]) {
 const fn byte(value: f32) -> u8 {
     let v = value.round().clamp(0.0, 255.0);
     // Clamped to the byte range just above.
-    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to 0..=255")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to 0..=255"
+    )]
     let b = v as u8;
     b
 }
@@ -225,7 +282,11 @@ fn boxes(sigma: f32) -> Option<[(usize, usize); 3]> {
         return None;
     }
     // Wider than any raster the painter allows; a bigger box changes nothing.
-    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to 1..=65536")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to 1..=65536"
+    )]
     let d = d.min(65_536.0) as usize;
     let half = d / 2;
     Some(if d % 2 == 1 {
@@ -311,12 +372,23 @@ fn box_line(src: &[u8], out: &mut Vec<u8>, width: usize, left: usize) {
 
 /// Draws a blurred, coloured copy of the layer's alpha under it, moved by `offset` device
 /// pixels.
-fn drop_shadow(layer: &mut Pixmap, offset: tiny_skia::Point, sigma: f32, color: Rgba) -> Option<()> {
+fn drop_shadow(
+    layer: &mut Pixmap,
+    offset: tiny_skia::Point,
+    sigma: f32,
+    color: Rgba,
+) -> Option<()> {
     let tint = shader::color(color).premultiply();
     let tint = [tint.red(), tint.green(), tint.blue(), tint.alpha()];
     let mut shadow = Pixmap::new(layer.width(), layer.height())?;
     let source = layer.data().as_chunks::<4>().0;
-    for (out, src) in shadow.data_mut().as_chunks_mut::<4>().0.iter_mut().zip(source) {
+    for (out, src) in shadow
+        .data_mut()
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(source)
+    {
         let alpha = f32::from(src[3]);
         *out = tint.map(|t| byte(t * alpha));
     }
@@ -328,7 +400,14 @@ fn drop_shadow(layer: &mut Pixmap, offset: tiny_skia::Point, sigma: f32, color: 
     };
     let shift = Transform::from_translate(offset.x, offset.y);
     merged.draw_pixmap(0, 0, shadow.as_ref(), &moved, shift, None);
-    merged.draw_pixmap(0, 0, layer.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+    merged.draw_pixmap(
+        0,
+        0,
+        layer.as_ref(),
+        &PixmapPaint::default(),
+        Transform::identity(),
+        None,
+    );
     *layer = merged;
     Some(())
 }

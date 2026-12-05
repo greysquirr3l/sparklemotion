@@ -1,0 +1,284 @@
+//! The document model: the engine document, the stylesheets it was given, and the presenter that
+//! keeps its last frame.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use gpui::{Context, EventEmitter};
+
+use crate::adapters::secondary::engine::{EngineDocument, EngineError, EngineOptions};
+use crate::application::build_display_list::BuildListError;
+use crate::application::present_frame::{Frame, FrameInput, PresentStats, Presenter};
+use crate::domain::geometry::Point;
+use crate::domain::viewport::MediaFeatures;
+
+use super::DocumentEvent;
+use super::events::{DomEventKind, Handler, Handlers};
+
+mod drag;
+mod focus;
+mod observe;
+mod pointer;
+mod select;
+mod view;
+
+pub(super) use drag::Drag;
+pub(super) use focus::Focus;
+pub(super) use observe::Observers;
+pub use observe::{IntersectionEntry, IntersectionOptions, ObserverId};
+pub(super) use pointer::Pointer;
+
+/// The engine document behind an [`HtmlDocument`](super::HtmlDocument), in its own entity so a
+/// [`DocumentHandle`](super::DocumentHandle) can read and edit it without the view.
+pub struct DocumentModel {
+    engine: EngineDocument,
+    options: EngineOptions,
+    stylesheets: Vec<String>,
+    presenter: Presenter,
+    /// Changed by every edit, so the presenter knows the last frame is stale.
+    revision: u64,
+    epoch: Instant,
+    pointer: Pointer,
+    focus: Focus,
+    drag: Drag,
+    observers: Observers,
+    handlers: Handlers,
+    /// Where the document was painted last, in window pixels.
+    origin: gpui::Point<gpui::Pixels>,
+    /// Shift was held on the last key press in the window.
+    shift: bool,
+}
+
+impl EventEmitter<DocumentEvent> for DocumentModel {}
+
+impl std::fmt::Debug for DocumentModel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DocumentModel")
+            .field("revision", &self.revision)
+            .field("stats", &self.presenter.stats())
+            .finish_non_exhaustive()
+    }
+}
+
+fn parse(
+    html: &str,
+    stylesheets: &[String],
+    options: &EngineOptions,
+) -> Result<EngineDocument, EngineError> {
+    let mut engine = EngineDocument::from_html(html, options.clone())?;
+    for css in stylesheets {
+        engine.add_stylesheet(css)?;
+    }
+    Ok(engine)
+}
+
+impl DocumentModel {
+    /// Parses `html` and adds `css` (when not empty) as an author stylesheet.
+    pub(super) fn new(html: &str, css: &str, options: EngineOptions) -> Result<Self, EngineError> {
+        let stylesheets: Vec<String> = if css.is_empty() {
+            Vec::new()
+        } else {
+            vec![css.to_owned()]
+        };
+        Ok(Self {
+            engine: parse(html, &stylesheets, &options)?,
+            options,
+            stylesheets,
+            presenter: Presenter::default(),
+            revision: 0,
+            epoch: Instant::now(),
+            pointer: Pointer::default(),
+            focus: Focus::default(),
+            drag: Drag::default(),
+            observers: Observers::default(),
+            origin: gpui::Point::default(),
+            shift: false,
+            handlers: Handlers::default(),
+        })
+    }
+
+    /// The engine document.
+    pub(super) const fn engine(&self) -> &EngineDocument {
+        &self.engine
+    }
+
+    /// Runs `f` on the engine document and marks the last frame stale.
+    pub(super) fn edit<R>(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+        f: impl FnOnce(&mut EngineDocument) -> R,
+    ) -> R {
+        let result = f(&mut self.engine);
+        self.revision = self.revision.wrapping_add(1);
+        cx.notify();
+        result
+    }
+
+    /// Replaces the document, keeping the stylesheets added so far.
+    pub(super) fn set_html(
+        &mut self,
+        html: &str,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), EngineError> {
+        self.engine = parse(html, &self.stylesheets, &self.options)?;
+        self.presenter.reset();
+        self.revision = self.revision.wrapping_add(1);
+        cx.notify();
+        Ok(())
+    }
+
+    /// Adds an author stylesheet after the others, and keeps it for [`set_html`](Self::set_html).
+    pub(super) fn add_stylesheet(
+        &mut self,
+        css: &str,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), EngineError> {
+        self.edit(cx, |engine| engine.add_stylesheet(css))?;
+        self.stylesheets.push(css.to_owned());
+        Ok(())
+    }
+
+    /// The frame for `media`: the last one when nothing changed. A failure is reported as an
+    /// event and the last good frame, if any, is returned.
+    pub(super) fn frame(
+        &mut self,
+        media: MediaFeatures,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Arc<Frame>> {
+        let input = FrameInput {
+            media,
+            now_seconds: self.epoch.elapsed().as_secs_f64(),
+            revision: self.revision,
+        };
+        let before = self.presenter.stats().builds;
+        let result = self.presenter.present(&mut self.engine, input);
+        let built = self.presenter.stats().builds != before;
+        match result {
+            Ok(frame) => {
+                if built {
+                    self.report_loads(cx);
+                    self.observe();
+                    cx.emit(DocumentEvent::Presented {
+                        revision: frame.revision,
+                    });
+                }
+                Some(frame)
+            }
+            Err(error) => {
+                cx.emit(DocumentEvent::Failed(match error {
+                    BuildListError::Source(e) => e.to_string(),
+                    BuildListError::Invalid(e) => e.to_string(),
+                }));
+                self.presenter.current()
+            }
+        }
+    }
+
+    fn report_loads(&self, cx: &mut Context<'_, Self>) {
+        for error in self.engine.take_resource_errors() {
+            cx.emit(DocumentEvent::ResourceFailed(error));
+        }
+    }
+
+    /// Scrolls what is under `point` (document CSS pixels) by `by` without a resolve or a
+    /// display list build, and keeps the engine's offset in step for hit testing and the next
+    /// build. Returns false when nothing could scroll, so the event can go elsewhere.
+    pub(super) fn scroll(&mut self, point: Point, by: Point, cx: &mut Context<'_, Self>) -> bool {
+        let Some((moved, node)) = self.presenter.scroll(point, by) else {
+            return false;
+        };
+        self.scrolled(moved, node, cx);
+        true
+    }
+
+    /// Tells the engine a frame moved, and schedules a repaint and the observers.
+    pub(super) fn scrolled(
+        &mut self,
+        moved: crate::domain::scroll::Scrolled,
+        node: crate::domain::ids::NodeId,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let synced = if self.engine.root() == Some(node) {
+            self.engine.scroll_viewport_to(moved.to).map(drop)
+        } else {
+            self.engine.scroll_to(node, moved.to).map(drop)
+        };
+        if let Err(error) = synced {
+            cx.emit(DocumentEvent::Failed(error.to_string()));
+        }
+        self.observe();
+        cx.notify();
+    }
+
+    /// The height of the document laid out for `media`, in CSS pixels.
+    pub(super) fn content_height(
+        &mut self,
+        media: MediaFeatures,
+        cx: &mut Context<'_, Self>,
+    ) -> f32 {
+        if self.frame(media, cx).is_none() {
+            return 0.0;
+        }
+        self.engine
+            .root()
+            .and_then(|root| self.engine.rect_of(root).ok())
+            .map_or(0.0, |rect| rect.size.height.0.max(0.0))
+    }
+
+    /// Adds a handler for events of `kind` on elements that match `selector`.
+    pub(super) fn add_handler(
+        &mut self,
+        kind: DomEventKind,
+        selector: &str,
+        handler: Handler,
+    ) -> Result<(), EngineError> {
+        self.engine.query_selector(selector)?;
+        self.handlers.add(kind, selector.to_owned(), handler);
+        Ok(())
+    }
+
+    /// Records whether Shift was held on the last key press.
+    pub(super) const fn set_shift(&mut self, shift: bool) {
+        self.shift = shift;
+    }
+
+    /// Whether Shift was held on the last key press.
+    pub(super) const fn shift(&self) -> bool {
+        self.shift
+    }
+
+    /// Where the document was painted last, in window pixels.
+    pub(super) const fn set_origin(&mut self, origin: gpui::Point<gpui::Pixels>) {
+        self.origin = origin;
+    }
+
+    /// Where the document was painted last.
+    pub(super) const fn origin(&self) -> gpui::Point<gpui::Pixels> {
+        self.origin
+    }
+
+    /// Where the pointer was last.
+    pub(super) const fn pointer_at(&self) -> Point {
+        self.pointer.at
+    }
+
+    /// The cursor the element under the pointer asks for.
+    pub(super) const fn cursor(&self) -> gpui::CursorStyle {
+        self.pointer.cursor
+    }
+
+    /// The frame presented last.
+    pub(super) fn current(&self) -> Option<Arc<Frame>> {
+        self.presenter.current()
+    }
+
+    /// True while an animation runs or a resource is still to be taken in.
+    pub(super) const fn wants_frame(&self) -> bool {
+        self.presenter.wants_frame()
+    }
+
+    /// Work done so far.
+    pub(super) const fn stats(&self) -> PresentStats {
+        self.presenter.stats()
+    }
+}

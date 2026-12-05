@@ -61,7 +61,6 @@ fn sample_list() -> Result<DisplayList, Box<dyn std::error::Error>> {
         DisplayItem::PushClip(PushClipItem {
             node: NodeId(2),
             shape: ClipShape::Rounded(shape),
-            scroll: None,
         }),
         DisplayItem::Fill(FillItem {
             node: NodeId(3),
@@ -127,8 +126,67 @@ fn display_list_round_trips_through_json() -> TestResult {
 fn unbalanced_list_is_rejected_on_deserialize() -> TestResult {
     let list = sample_list()?;
     let mut value = serde_json::to_value(&list)?;
-    let items = value.as_array_mut().ok_or("list is an array")?;
-    items.pop();
+    value["items"]
+        .as_array_mut()
+        .ok_or("items are an array")?
+        .pop();
+    value["places"]
+        .as_array_mut()
+        .ok_or("places are an array")?
+        .pop();
+    assert!(serde_json::from_value::<DisplayList>(value).is_err());
+    Ok(())
+}
+
+fn placed_list() -> Result<DisplayList, Box<dyn std::error::Error>> {
+    use ohmy::domain::display_list::Parts;
+    use ohmy::domain::geometry::{Point, Px, Size};
+    use ohmy::domain::spatial::{ClipId, ClipNode, Place, SpatialId, SpatialKind, SpatialNode};
+    let fill = sample_list()?
+        .items()
+        .iter()
+        .find(|i| matches!(i, DisplayItem::Fill(_)))
+        .cloned()
+        .ok_or("a fill")?;
+    Ok(DisplayList::placed(Parts {
+        items: vec![fill],
+        places: vec![Place {
+            spatial: SpatialId(1),
+            clip: Some(ClipId(0)),
+        }],
+        spatial: vec![
+            SpatialNode::root(NodeId(1), Rect::from_xywh(0.0, 0.0, 80.0, 60.0)),
+            SpatialNode {
+                parent: Some(SpatialId::ROOT),
+                node: NodeId(2),
+                kind: SpatialKind::Scroll {
+                    scrollport: Rect::from_xywh(0.0, 0.0, 80.0, 60.0),
+                    content_size: Size::new(Px(80.0), Px(400.0)),
+                    offset: Point::new(Px(0.0), Px(12.0)),
+                },
+            },
+        ],
+        clips: vec![ClipNode {
+            parent: None,
+            spatial: SpatialId::ROOT,
+            node: NodeId(2),
+            shape: ClipShape::Rect(Rect::from_xywh(0.0, 0.0, 80.0, 60.0)),
+        }],
+    })?)
+}
+
+#[test]
+fn a_placed_list_round_trips_with_its_tables() -> TestResult {
+    let list = placed_list()?;
+    let back: DisplayList = serde_json::from_str(&serde_json::to_string(&list)?)?;
+    assert_eq!(back, list);
+    Ok(())
+}
+
+#[test]
+fn a_spatial_parent_after_its_child_is_rejected_on_deserialize() -> TestResult {
+    let mut value = serde_json::to_value(placed_list()?)?;
+    value["spatial"][1]["parent"] = serde_json::json!(1);
     assert!(serde_json::from_value::<DisplayList>(value).is_err());
     Ok(())
 }

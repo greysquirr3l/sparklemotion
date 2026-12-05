@@ -1,8 +1,6 @@
 //! Pixels from the tiny-skia rasteriser.
 
 use crate::adapters::primary::paint::RasterOutput;
-use crate::domain::resources::{Resource, ResourceTable};
-use crate::domain::stacking::{Mask, MaskMode, MaskSource};
 use crate::domain::border::{BorderItem, BorderSide, BorderStyle};
 use crate::domain::clip::{ClipShape, PopClipItem, PushClipItem};
 use crate::domain::color::{ColorSpace, Rgba};
@@ -11,9 +9,11 @@ use crate::domain::geometry::{CornerRadii, Px, Radius, Rect, RoundedRect};
 use crate::domain::ids::NodeId;
 use crate::domain::item::DisplayItem;
 use crate::domain::resources::ImageData;
+use crate::domain::resources::{Resource, ResourceTable};
 use crate::domain::stacking::{
     Filter, Opacity, PopStackingContextItem, PushStackingContextItem, Transform,
 };
+use crate::domain::stacking::{Mask, MaskMode, MaskSource};
 use crate::domain::transform::Affine2;
 
 const LIMIT: u64 = 4096 * 4096;
@@ -93,20 +93,28 @@ fn a_rounded_clip_cuts_the_corners() {
                 square,
                 CornerRadii::uniform(Radius::circular(Px(10.0))),
             )),
-            scroll: None,
         }),
         fill(square, RED),
         DisplayItem::PopClip(PopClipItem { node: NodeId(1) }),
     ];
     let output = draw(&items, 1.0);
-    assert_eq!(pixel(&output, 0, 0)[3], 0, "the corner is outside the circle");
+    assert_eq!(
+        pixel(&output, 0, 0)[3],
+        0,
+        "the corner is outside the circle"
+    );
     assert_eq!(pixel(&output, 10, 10), [255, 0, 0, 255]);
-    assert_eq!(pixel(&output, 10, 0)[3], 255, "the top edge meets the circle");
+    assert_eq!(
+        pixel(&output, 10, 0)[3],
+        255,
+        "the top edge meets the circle"
+    );
 }
 
 #[test]
 fn group_opacity_fades_the_group_not_each_item() {
-    let mut group = PushStackingContextItem::plain(NodeId(1), Rect::from_xywh(0.0, 0.0, 10.0, 10.0));
+    let mut group =
+        PushStackingContextItem::plain(NodeId(1), Rect::from_xywh(0.0, 0.0, 10.0, 10.0));
     group.opacity = Opacity::new(0.5);
     let items = context(
         group,
@@ -118,7 +126,11 @@ fn group_opacity_fades_the_group_not_each_item() {
     let output = draw(&items, 1.0);
     let overlap = pixel(&output, 7, 5);
     // Faded item by item, the overlap would reach 75% alpha and show red through blue.
-    assert!((126..=129).contains(&overlap[3]), "group alpha {}", overlap[3]);
+    assert!(
+        (126..=129).contains(&overlap[3]),
+        "group alpha {}",
+        overlap[3]
+    );
     assert_eq!((overlap[0], overlap[2]), (0, 255));
 }
 
@@ -130,7 +142,6 @@ fn a_clip_outside_a_faded_group_is_applied_once() {
     let mut items = vec![DisplayItem::PushClip(PushClipItem {
         node: NodeId(1),
         shape: ClipShape::Rect(Rect::from_xywh(0.0, 0.0, 10.0, 20.0)),
-        scroll: None,
     })];
     items.extend(context(group, vec![fill(square, RED)]));
     items.push(DisplayItem::PopClip(PopClipItem { node: NodeId(1) }));
@@ -145,7 +156,10 @@ fn a_transform_moves_the_content() {
     let mut moved = PushStackingContextItem::plain(NodeId(1), Rect::from_xywh(0.0, 0.0, 4.0, 4.0));
     moved.transform = Transform::Affine(Affine2::translate(6.0, 0.0));
     let mut items = vec![fill(Rect::from_xywh(0.0, 0.0, 4.0, 4.0), BLUE)];
-    items.extend(context(moved, vec![fill(Rect::from_xywh(0.0, 0.0, 4.0, 4.0), RED)]));
+    items.extend(context(
+        moved,
+        vec![fill(Rect::from_xywh(0.0, 0.0, 4.0, 4.0), RED)],
+    ));
     let output = draw(&items, 1.0);
     assert_eq!(output.rect, Rect::from_xywh(0.0, 0.0, 10.0, 4.0));
     assert_eq!(pixel(&output, 1, 1), [0, 0, 255, 255]);
@@ -259,12 +273,27 @@ fn a_blur_spreads_symmetrically_and_reaches_the_grown_area() {
     assert_eq!(output.rect, Rect::from_xywh(-12.0, -12.0, 44.0, 44.0));
     let alpha = |x: u32, y: u32| i32::from(pixel(&output, x, y)[3]);
     // 2.5 deviations from every edge, a gaussian keeps about 97.5% (249).
-    assert!((245..=255).contains(&alpha(22, 22)), "middle alpha {}", alpha(22, 22));
+    assert!(
+        (245..=255).contains(&alpha(22, 22)),
+        "middle alpha {}",
+        alpha(22, 22)
+    );
     assert_eq!(alpha(0, 22), 0, "nothing reaches three deviations out");
     // The square's edges sit at 12 and 32: half coverage there, the same on both sides.
-    assert!((110..=145).contains(&alpha(12, 22)), "edge alpha {}", alpha(12, 22));
-    assert!((alpha(11, 22) - alpha(32, 22)).abs() <= 2, "left and right edges match");
-    assert_eq!(pixel(&output, 12, 22)[0], 255, "colour does not darken at the edge");
+    assert!(
+        (110..=145).contains(&alpha(12, 22)),
+        "edge alpha {}",
+        alpha(12, 22)
+    );
+    assert!(
+        (alpha(11, 22) - alpha(32, 22)).abs() <= 2,
+        "left and right edges match"
+    );
+    assert_eq!(
+        pixel(&output, 12, 22)[0],
+        255,
+        "colour does not darken at the edge"
+    );
 }
 
 #[test]
@@ -273,7 +302,10 @@ fn a_blur_scales_with_the_device_and_the_transform() {
     let at_2x = draw(&filtered(vec![Filter::Blur(Px(4.0))], square, RED), 2.0);
     let mut grown = PushStackingContextItem::plain(NodeId(1), square);
     grown.transform = Transform::Affine(Affine2::scale(2.0, 2.0));
-    let scaled = draw(&context(grown, filtered(vec![Filter::Blur(Px(4.0))], square, RED)), 1.0);
+    let scaled = draw(
+        &context(grown, filtered(vec![Filter::Blur(Px(4.0))], square, RED)),
+        1.0,
+    );
     // Both are the same picture: twice the size, twice the spread.
     assert_eq!(size(&at_2x), size(&scaled));
     for x in [0, 16, 24, 30, 44] {
@@ -293,8 +325,16 @@ fn a_drop_shadow_is_a_tinted_copy_under_the_content() {
     };
     let output = draw(&filtered(vec![shadow], square, RED), 1.0);
     assert_eq!(output.rect, Rect::from_xywh(0.0, 0.0, 15.0, 10.0));
-    assert_eq!(pixel(&output, 7, 5), [255, 0, 0, 255], "the content covers its shadow");
-    assert_eq!(pixel(&output, 12, 5), [0, 0, 255, 255], "the shadow shows past it");
+    assert_eq!(
+        pixel(&output, 7, 5),
+        [255, 0, 0, 255],
+        "the content covers its shadow"
+    );
+    assert_eq!(
+        pixel(&output, 12, 5),
+        [0, 0, 255, 255],
+        "the shadow shows past it"
+    );
 }
 
 #[test]
@@ -371,14 +411,26 @@ fn a_luminance_mask_reads_brightness_and_hides_outside_its_area() {
         rect: area,
         mode: MaskMode::Luminance,
     };
-    let white = masked(luminance(Rgba::srgb(1.0, 1.0, 1.0, 1.0), rect), rect, &ResourceTable::new());
+    let white = masked(
+        luminance(Rgba::srgb(1.0, 1.0, 1.0, 1.0), rect),
+        rect,
+        &ResourceTable::new(),
+    );
     assert_eq!(pixel(&white, 5, 5), [255, 0, 0, 255]);
     let black = masked(luminance(Rgba::BLACK, rect), rect, &ResourceTable::new());
     assert_eq!(pixel(&black, 5, 5)[3], 0, "black has no luminance");
     let half = Rect::from_xywh(0.0, 0.0, 5.0, 10.0);
-    let clipped = masked(luminance(Rgba::srgb(1.0, 1.0, 1.0, 1.0), half), rect, &ResourceTable::new());
+    let clipped = masked(
+        luminance(Rgba::srgb(1.0, 1.0, 1.0, 1.0), half),
+        rect,
+        &ResourceTable::new(),
+    );
     assert_eq!(pixel(&clipped, 2, 5)[3], 255);
-    assert_eq!(pixel(&clipped, 7, 5)[3], 0, "outside the mask area nothing shows");
+    assert_eq!(
+        pixel(&clipped, 7, 5)[3],
+        0,
+        "outside the mask area nothing shows"
+    );
 }
 
 #[test]
@@ -455,7 +507,8 @@ fn a_blend_or_backdrop_filter_with_its_backdrop_outside_the_part_is_refused() {
 #[test]
 fn a_backdrop_filter_filters_what_is_behind_its_border_box() {
     let wide = Rect::from_xywh(0.0, 0.0, 20.0, 4.0);
-    let mut frosted = PushStackingContextItem::plain(NodeId(2), Rect::from_xywh(5.0, 0.0, 10.0, 4.0));
+    let mut frosted =
+        PushStackingContextItem::plain(NodeId(2), Rect::from_xywh(5.0, 0.0, 10.0, 4.0));
     frosted.backdrop_filters = vec![Filter::Grayscale(1.0)];
     let mut root = PushStackingContextItem::plain(NodeId(1), wide);
     // Faded a hair, which makes it a backdrop root.
@@ -566,8 +619,16 @@ mod text {
         };
         let output = draw(leaning, &table);
         // Near the top the box has moved right by about tan 20 x 33 = 12 px.
-        assert_eq!(at(&output, 17.5, 7.5)[3], 0, "the top-left corner has moved away");
-        assert_eq!(at(&output, 40.5, 7.5)[3], 255, "and reached past the upright box");
+        assert_eq!(
+            at(&output, 17.5, 7.5)[3],
+            0,
+            "the top-left corner has moved away"
+        );
+        assert_eq!(
+            at(&output, 40.5, 7.5)[3],
+            255,
+            "and reached past the upright box"
+        );
         assert_eq!(at(&output, 17.5, 38.5)[3], 255, "the baseline stays put");
 
         let mut heavy = run(font);
@@ -578,7 +639,10 @@ mod text {
         let plain = draw(run(font), &table);
         let bold = draw(heavy, &table);
         assert_eq!(at(&plain, 35.5, 20.5)[3], 0);
-        assert!(at(&bold, 35.5, 20.5)[3] > 100, "the stroke grows the box by about 0.8 px");
+        assert!(
+            at(&bold, 35.5, 20.5)[3] > 100,
+            "the stroke grows the box by about 0.8 px"
+        );
     }
 
     #[test]
@@ -594,9 +658,21 @@ mod text {
         let mut shadowed = run(font);
         shadowed.shadows = std::sync::Arc::from([shadow(10.0, BLUE), shadow(15.0, green)]);
         let output = draw(shadowed, &table);
-        assert_eq!(at(&output, 20.5, 20.5), [255, 0, 0, 255], "the text is on top");
-        assert_eq!(at(&output, 40.5, 20.5), [0, 0, 255, 255], "the first shadow over the second");
-        assert_eq!(at(&output, 48.5, 20.5), [0, 255, 0, 255], "the second shows past it");
+        assert_eq!(
+            at(&output, 20.5, 20.5),
+            [255, 0, 0, 255],
+            "the text is on top"
+        );
+        assert_eq!(
+            at(&output, 40.5, 20.5),
+            [0, 0, 255, 255],
+            "the first shadow over the second"
+        );
+        assert_eq!(
+            at(&output, 48.5, 20.5),
+            [0, 255, 0, 255],
+            "the second shows past it"
+        );
     }
 
     #[test]
@@ -611,8 +687,14 @@ mod text {
         }]);
         let output = draw(soft, &table);
         let edge = at(&output, 36.5, 20.5);
-        assert!(edge[3] > 40 && edge[2] == 255 && edge[0] == 0, "blue haze beside the box {edge:?}");
-        assert!(at(&output, 47.5, 20.5)[3] < 5, "gone by three deviations out (12 px)");
+        assert!(
+            edge[3] > 40 && edge[2] == 255 && edge[0] == 0,
+            "blue haze beside the box {edge:?}"
+        );
+        assert!(
+            at(&output, 47.5, 20.5)[3] < 5,
+            "gone by three deviations out (12 px)"
+        );
         assert_eq!(at(&output, 25.5, 20.5), [255, 0, 0, 255]);
     }
 
@@ -634,9 +716,21 @@ mod text {
             line(DecorationLine::LineThrough, -10.0),
         ];
         let output = draw(decorated, &table);
-        assert_eq!(at(&output, 25.5, 20.5), [255, 0, 0, 255], "the underline is hidden by the glyph");
-        assert_eq!(at(&output, 12.5, 20.5), [0, 0, 255, 255], "and shows beside it");
-        assert_eq!(at(&output, 25.5, 30.5), [0, 0, 255, 255], "the line-through crosses the glyph");
+        assert_eq!(
+            at(&output, 25.5, 20.5),
+            [255, 0, 0, 255],
+            "the underline is hidden by the glyph"
+        );
+        assert_eq!(
+            at(&output, 12.5, 20.5),
+            [0, 0, 255, 255],
+            "and shows beside it"
+        );
+        assert_eq!(
+            at(&output, 25.5, 30.5),
+            [0, 0, 255, 255],
+            "the line-through crosses the glyph"
+        );
     }
 
     #[test]
@@ -649,8 +743,12 @@ mod text {
     }
 }
 
-fn perspective(m: crate::domain::transform::Matrix3d, inside: Vec<DisplayItem>) -> Vec<DisplayItem> {
-    let mut deep = PushStackingContextItem::plain(NodeId(1), Rect::from_xywh(0.0, 0.0, 100.0, 100.0));
+fn perspective(
+    m: crate::domain::transform::Matrix3d,
+    inside: Vec<DisplayItem>,
+) -> Vec<DisplayItem> {
+    let mut deep =
+        PushStackingContextItem::plain(NodeId(1), Rect::from_xywh(0.0, 0.0, 100.0, 100.0));
     deep.transform = Transform::Matrix(m);
     context(deep, inside)
 }
@@ -680,8 +778,16 @@ fn perspective_shrinks_what_is_further_away() {
     let square = Rect::from_xywh(0.0, 0.0, 100.0, 100.0);
     let output = draw(&perspective(m, vec![fill(square, RED)]), 1.0);
     assert_eq!(output.rect, Rect::from_xywh(0.0, 0.0, 72.0, 100.0));
-    assert_eq!(pixel(&output, 2, 95), [255, 0, 0, 255], "the near edge keeps its height");
-    assert_eq!(pixel(&output, 65, 30), [255, 0, 0, 255], "the far side is still drawn");
+    assert_eq!(
+        pixel(&output, 2, 95),
+        [255, 0, 0, 255],
+        "the near edge keeps its height"
+    );
+    assert_eq!(
+        pixel(&output, 65, 30),
+        [255, 0, 0, 255],
+        "the far side is still drawn"
+    );
     assert_eq!(pixel(&output, 65, 95)[3], 0, "but shorter");
 }
 
@@ -736,30 +842,75 @@ mod boxes {
 
     #[test]
     fn an_outset_shadow_shows_only_outside_its_box() {
-        let output = draw(&[shadows(vec![layer(ShadowKind::Outset, 10.0, 0.0, 0.0, BLUE)])], 1.0);
+        let output = draw(
+            &[shadows(vec![layer(
+                ShadowKind::Outset,
+                10.0,
+                0.0,
+                0.0,
+                BLUE,
+            )])],
+            1.0,
+        );
         assert_eq!(at(&output, 25.5, 10.5), [0, 0, 255, 255], "past the box");
-        assert_eq!(at(&output, 15.5, 10.5)[3], 0, "under the box it is cut away");
+        assert_eq!(
+            at(&output, 15.5, 10.5)[3],
+            0,
+            "under the box it is cut away"
+        );
         assert_eq!(at(&output, -5.5, 10.5)[3], 0, "the offset moved it right");
     }
 
     #[test]
     fn spread_grows_the_shadow_and_blur_softens_it() {
-        let spread = draw(&[shadows(vec![layer(ShadowKind::Outset, 0.0, 0.0, 5.0, BLUE)])], 1.0);
+        let spread = draw(
+            &[shadows(vec![layer(
+                ShadowKind::Outset,
+                0.0,
+                0.0,
+                5.0,
+                BLUE,
+            )])],
+            1.0,
+        );
         assert_eq!(at(&spread, -3.5, 10.5), [0, 0, 255, 255]);
-        assert_eq!(spread.rect, Rect::from_xywh(-5.0, -5.0, 30.0, 30.0), "and no further");
+        assert_eq!(
+            spread.rect,
+            Rect::from_xywh(-5.0, -5.0, 30.0, 30.0),
+            "and no further"
+        );
 
-        let soft = draw(&[shadows(vec![layer(ShadowKind::Outset, 0.0, 10.0, 0.0, BLUE)])], 1.0);
+        let soft = draw(
+            &[shadows(vec![layer(
+                ShadowKind::Outset,
+                0.0,
+                10.0,
+                0.0,
+                BLUE,
+            )])],
+            1.0,
+        );
         // Blur 10 is a deviation of 5: half strength at the edge, faint 3 deviations out.
         let edge = at(&soft, 20.5, 10.5)[3];
         assert!((100..=150).contains(&edge), "edge alpha {edge}");
-        assert!(at(&soft, 34.5, 10.5)[3] < 8, "the tail is drawn to 1.5 blur radii");
+        assert!(
+            at(&soft, 34.5, 10.5)[3] < 8,
+            "the tail is drawn to 1.5 blur radii"
+        );
         assert_eq!(at(&soft, 10.5, 10.5)[3], 0);
     }
 
     #[test]
     fn an_inset_shadow_shows_only_inside_its_box() {
-        let output = draw(&[shadows(vec![layer(ShadowKind::Inset, 5.0, 0.0, 0.0, BLUE)])], 1.0);
-        assert_eq!(at(&output, 2.5, 10.5), [0, 0, 255, 255], "the strip the hole moved off");
+        let output = draw(
+            &[shadows(vec![layer(ShadowKind::Inset, 5.0, 0.0, 0.0, BLUE)])],
+            1.0,
+        );
+        assert_eq!(
+            at(&output, 2.5, 10.5),
+            [0, 0, 255, 255],
+            "the strip the hole moved off"
+        );
         assert_eq!(at(&output, 10.5, 10.5)[3], 0, "the hole");
     }
 
@@ -809,7 +960,12 @@ mod pictures {
         (table, id)
     }
 
-    fn draw(table: &ResourceTable, resource: ResourceId, fit: ImageFit, radii: CornerRadii) -> RasterOutput {
+    fn draw(
+        table: &ResourceTable,
+        resource: ResourceId,
+        fit: ImageFit,
+        radii: CornerRadii,
+    ) -> RasterOutput {
         let items = [DisplayItem::Image(ImageItem {
             node: NodeId(1),
             resource,
@@ -817,7 +973,9 @@ mod pictures {
             fit,
             radii,
         })];
-        let Some(output) = crate::adapters::secondary::raster::draw::part(&items, table, 1.0, LIMIT) else {
+        let Some(output) =
+            crate::adapters::secondary::raster::draw::part(&items, table, 1.0, LIMIT)
+        else {
             panic!("the image rasterises");
         };
         output
@@ -843,7 +1001,11 @@ mod pictures {
         assert_eq!(at(&output, 2.5, 2.5)[3], 0, "above the image");
         assert_eq!(at(&output, 2.5, 10.5), RED);
         assert_eq!(at(&output, 17.5, 10.5), BLUE);
-        assert_eq!(at(&output, 2.5, 17.5)[3], 0, "below it, not smeared edge pixels");
+        assert_eq!(
+            at(&output, 2.5, 17.5)[3],
+            0,
+            "below it, not smeared edge pixels"
+        );
     }
 
     #[test]
@@ -883,6 +1045,12 @@ fn a_blurred_box_and_an_offset_drop_shadow_are_not_cut_off() {
     // The shadow's far edge sits at x 120 and fades out by 120 + 3 x 4.
     assert!(shadowed.rect.right().get() >= 132.0, "{:?}", shadowed.rect);
     // 2.9 deviations inside the shadow's blurred edge: solid.
-    assert!(at(&shadowed, 108.5, 50.5)[3] > 250, "the shadow past the box");
-    assert!(at(&shadowed, 131.5, 50.5)[3] <= 1, "faded out before the raster's edge");
+    assert!(
+        at(&shadowed, 108.5, 50.5)[3] > 250,
+        "the shadow past the box"
+    );
+    assert!(
+        at(&shadowed, 131.5, 50.5)[3] <= 1,
+        "faded out before the raster's edge"
+    );
 }

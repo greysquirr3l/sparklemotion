@@ -196,11 +196,7 @@ impl Matrix3d {
     #[must_use]
     pub const fn plane(&self) -> [[f32; 3]; 3] {
         let [x, y, _, t] = self.columns;
-        [
-            [x[0], y[0], t[0]],
-            [x[1], y[1], t[1]],
-            [x[3], y[3], t[3]],
-        ]
+        [[x[0], y[0], t[0]], [x[1], y[1], t[1]], [x[3], y[3], t[3]]]
     }
 
     /// Where a point of the z = 0 plane lands on screen. `None` when it lands at or behind the

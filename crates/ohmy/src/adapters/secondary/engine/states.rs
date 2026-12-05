@@ -70,6 +70,7 @@ impl EngineDocument {
             }
             n.mark_ancestors_dirty();
         });
+        self.restyle_has_anchors(node);
         match state {
             ElementState::Focus => self.mirror_focus(node, on),
             ElementState::FocusVisible => self.mirror_state(node, state.pseudo_class(), on),
@@ -118,5 +119,51 @@ impl EngineDocument {
     pub fn remove_custom_property(&mut self, node: NodeId, name: &str) -> Result<(), EngineError> {
         names::custom_property(name)?;
         self.remove_style_property(node, name)
+    }
+}
+
+/// Selector flag bits Stylo sets on an element that anchors a `:has()`: as the subject of its
+/// selector, and anywhere else in it.
+const HAS_SUBJECT: usize = 1 << 6;
+const HAS_NON_SUBJECT: usize = 1 << 7;
+
+impl EngineDocument {
+    /// Restyles the ancestors of `node` that anchor a `:has()`. Blitz snapshots only the
+    /// element whose state changed, so `.card:has(.handle:hover)` would not match again
+    /// otherwise. Only flagged ancestors are touched: the anchor itself when it is the subject,
+    /// its subtree when the `:has()` sits earlier in the selector.
+    pub(super) fn restyle_has_anchors(&mut self, node: NodeId) {
+        use style::invalidation::element::restyle_hints::RestyleHint;
+
+        let mut current = self.doc.get_node(blitz_id(node)).and_then(|n| n.parent);
+        let mut steps = 0_usize;
+        while let Some(id) = current {
+            steps = steps.saturating_add(1);
+            if steps > self.limits.max_dom_depth {
+                break;
+            }
+            let Some(ancestor) = self.doc.get_node(id) else {
+                break;
+            };
+            let parent = ancestor.parent;
+            let flags = if ancestor.is_element() {
+                ancestor.selector_flags().get().bits()
+            } else {
+                0
+            };
+            let hint = if flags & HAS_NON_SUBJECT != 0 {
+                Some(RestyleHint::restyle_subtree())
+            } else if flags & HAS_SUBJECT != 0 {
+                Some(RestyleHint::RESTYLE_SELF)
+            } else {
+                None
+            };
+            if let Some(hint) = hint
+                && let Some(ancestor) = self.doc.get_node_mut(id)
+            {
+                ancestor.set_restyle_hint(hint);
+            }
+            current = parent;
+        }
     }
 }

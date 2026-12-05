@@ -15,20 +15,21 @@
 //! A node that forms a stacking context here (opacity below 1, a transform, filter,
 //! backdrop-filter, blend mode, mask, clip-path, `isolation: isolate`, a positioned box with a
 //! `z-index`, a fixed or sticky box, `will-change`, or `contain: paint`) is wrapped in a
-//! push/pop pair that carries those effects. Blitz does not treat a blend mode, `will-change`
-//! or `contain: paint` as a context root on its own, so a descendant with a non-zero `z-index`
-//! under such a node is ordered against the nearest context Blitz knows, not against it. A
-//! static flex or grid item with a non-zero `z-index` is a context too. Two more Blitz gaps (an
-//! out-of-flow box hoisted out of a plain `opacity` ancestor, and floats painted after the
-//! inline text of their block) are described in `docs/architecture.md`.
+//! push/pop pair that carries those effects. A static flex or grid item with a non-zero
+//! `z-index` is a context too. Where Blitz lists a box outside the group CSS paints it in (an
+//! out-of-flow box whose containing block is outside an `opacity` wrapper, a `z-index` box under
+//! a blend mode), the walk moves it into the group (see `walk`). Floats painted after the inline
+//! text of their block are a remaining Blitz gap, described in `docs/architecture.md`.
 //!
 //! # Coordinates
 //!
-//! Every item is in document CSS pixels with scroll offsets already applied to the content of
-//! scroll containers (a clip carries the offset it used, see [`ScrollRegion`](crate::domain::clip::ScrollRegion)).
-//! A stacking context's `transform` maps document-space points of its subtree, so it already
-//! includes the move to and from the transform origin. The viewport scroll is not applied:
-//! `position: fixed` content is placed as if the viewport were at the top.
+//! The list is placed (see [`spatial`](crate::domain::spatial)): every item is in unscrolled
+//! document CSS pixels, local to a spatial node, with its clips in the clip table. Scroll
+//! containers and the document are scroll frames, `position: fixed` content sits on the root,
+//! sticky boxes get sticky frames and transformed boxes reference frames, so a scroll changes
+//! the spatial table and no item. An element's place comes from its containing block (see
+//! `place`). A stacking context's `transform` maps document-space points of its subtree, so it
+//! already includes the move to and from the transform origin.
 //!
 //! The walk uses an explicit stack, so the document depth cannot overflow the thread stack; the
 //! number of items is capped by [`Limits::max_display_items`](super::Limits) and the payload
@@ -53,21 +54,26 @@ mod element;
 mod font_meta;
 mod geometry;
 mod gradient;
+mod place;
 mod replaced;
 mod resources;
+mod selection;
 mod text;
 mod walk;
 
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use blitz_dom::BaseDocument;
 
 use crate::domain::build_report::DisplayListBuild;
-use crate::domain::display_list::DisplayList;
+use crate::domain::clip::ClipShape;
+use crate::domain::display_list::{DisplayList, Parts};
+use crate::domain::ids::NodeId as DomainNodeId;
 use crate::domain::item::DisplayItem;
+use crate::domain::spatial::{ClipId, ClipNode, Place, SpatialId, SpatialKind, SpatialNode};
 
 use super::document::EngineDocument;
 use super::error::EngineError;
@@ -109,6 +115,24 @@ pub(super) struct Ctx<'a> {
     canvas_source: Option<blitz_dom::NodeId>,
     /// Elements whose CSS says `background-clip: text`, which the style engine drops.
     clip_text: HashSet<blitz_dom::NodeId>,
+    /// The spatial tree so far, root first.
+    spatial: Vec<SpatialNode>,
+    /// The clip table so far.
+    clips: Vec<ClipNode>,
+    /// One place per emitted item.
+    places: Vec<Place>,
+    /// Where the next emitted item goes.
+    place: Place,
+    /// The clips [`Ctx::push_clip`] replaced, innermost last.
+    clip_stack: Vec<Option<ClipId>>,
+    /// The scroll frame of the document.
+    doc_scroll: SpatialId,
+    /// Each element's places, computed once.
+    contexts: HashMap<blitz_dom::NodeId, place::NodeCtx>,
+    /// The selected text: byte ranges by inline root.
+    selection: Vec<(blitz_dom::NodeId, usize, usize)>,
+    /// Boxes listed elsewhere that CSS paints inside a stacking context, by that context.
+    relocated: HashMap<blitz_dom::NodeId, Vec<(blitz_dom::NodeId, i32)>>,
 }
 
 impl Ctx<'_> {
@@ -122,6 +146,62 @@ impl Ctx<'_> {
             );
         } else if self.charge(1) {
             self.items.push(item);
+            self.places.push(self.place);
+        }
+    }
+
+    /// Adds a spatial node under `parent` and returns its id. Past the payload cap the build
+    /// is refused and `parent` is returned, so the caller's place stays valid.
+    fn add_spatial(
+        &mut self,
+        parent: SpatialId,
+        node: DomainNodeId,
+        kind: SpatialKind,
+    ) -> SpatialId {
+        let Ok(id) = u32::try_from(self.spatial.len()) else {
+            return parent;
+        };
+        if !self.charge(1) {
+            return parent;
+        }
+        self.spatial.push(SpatialNode {
+            parent: Some(parent),
+            node,
+            kind,
+        });
+        SpatialId(id)
+    }
+
+    /// Adds a clip inside `at`'s clip, in `at`'s spatial coordinates, and returns its id. Past
+    /// the payload cap the build is refused and `at`'s clip is returned.
+    fn add_clip(&mut self, at: Place, node: DomainNodeId, shape: ClipShape) -> ClipId {
+        let fallback = at.clip.unwrap_or(ClipId(0));
+        let Ok(id) = u32::try_from(self.clips.len()) else {
+            return fallback;
+        };
+        if !self.charge(1) {
+            return fallback;
+        }
+        self.clips.push(ClipNode {
+            parent: at.clip,
+            spatial: at.spatial,
+            node,
+            shape,
+        });
+        ClipId(id)
+    }
+
+    /// Clips the items emitted until the matching [`pop_clip`](Self::pop_clip).
+    fn push_clip(&mut self, node: DomainNodeId, shape: ClipShape) {
+        let clip = self.add_clip(self.place, node, shape);
+        self.clip_stack.push(self.place.clip);
+        self.place.clip = Some(clip);
+    }
+
+    /// Ends the clip of the last [`push_clip`](Self::push_clip).
+    fn pop_clip(&mut self) {
+        if let Some(previous) = self.clip_stack.pop() {
+            self.place.clip = previous;
         }
     }
 
@@ -194,7 +274,7 @@ impl EngineDocument {
         self.check_resolved("build_display_list")?;
         let limits = self.limits;
         let image_budget = limits.max_total_image_pixels.saturating_mul(4);
-        let (items, refusal, resources, diag) = self.guard("build_display_list", |doc| {
+        let (parts, refusal, resources, diag) = self.guard("build_display_list", |doc| {
             let mut ctx = Ctx {
                 doc,
                 items: Vec::new(),
@@ -207,9 +287,27 @@ impl EngineDocument {
                 scale: doc.viewport().scale(),
                 canvas_source: None,
                 clip_text: clip_text::elements(doc),
+                spatial: vec![SpatialNode::root(
+                    DomainNodeId(0),
+                    crate::domain::geometry::Rect::default(),
+                )],
+                clips: Vec::new(),
+                places: Vec::new(),
+                place: Place::default(),
+                clip_stack: Vec::new(),
+                doc_scroll: SpatialId::ROOT,
+                contexts: HashMap::new(),
+                relocated: HashMap::new(),
+                selection: selection::ranges(doc),
             };
             walk::run(&mut ctx);
-            (ctx.items, ctx.refusal, ctx.resources.into_table(), ctx.diag)
+            let parts = Parts {
+                items: ctx.items,
+                places: ctx.places,
+                spatial: ctx.spatial,
+                clips: ctx.clips,
+            };
+            (parts, ctx.refusal, ctx.resources.into_table(), ctx.diag)
         })?;
         if let Some(refusal) = refusal {
             return Err(EngineError::LimitExceeded {
@@ -218,9 +316,9 @@ impl EngineDocument {
                 max: widen(refusal.max),
             });
         }
-        let list = DisplayList::new(items).map_err(|_| EngineError::EnginePanic {
+        let list = DisplayList::placed(parts).map_err(|e| EngineError::EnginePanic {
             stage: "build_display_list",
-            message: "the builder produced an unbalanced display list".to_owned(),
+            message: format!("the builder produced an invalid display list: {e}"),
         })?;
         Ok(DisplayListBuild {
             list,

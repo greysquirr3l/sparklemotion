@@ -16,22 +16,22 @@ mod shadow;
 use super::filter::{self, Similarity};
 use super::project::Projection;
 use super::{shader, shapes, text};
-use crate::domain::color::Rgba;
-use crate::domain::shadow::TextShadow;
-use crate::domain::text::GlyphRunItem;
 use crate::adapters::primary::paint::RasterOutput;
 use crate::domain::border::{BorderItem, BorderStyle, mitre_trapezoids};
 use crate::domain::clip::ClipShape;
+use crate::domain::color::Rgba;
 use crate::domain::fill::{Fill, FillItem};
 use crate::domain::geometry::{CornerRadii, Px, Radius, Rect, RoundedRect};
 use crate::domain::item::DisplayItem;
 use crate::domain::path::{FillRule, LineCap, LineJoin, PathItem, PathPaint};
 use crate::domain::region::drawn_area;
 use crate::domain::resources::{ImageData, ResourceTable};
+use crate::domain::shadow::TextShadow;
 use crate::domain::stacking::{
     BlendMode, Filter, Mask as CssMask, MaskMode, MaskSource, PushStackingContextItem,
     Transform as CssTransform,
 };
+use crate::domain::text::GlyphRunItem;
 
 /// Rasterises `items` at `scale` device pixels per CSS pixel. `None` when the part holds
 /// something not drawn here, paints nothing, or needs more than `max_pixels`.
@@ -320,7 +320,10 @@ impl<'a> Canvas<'a> {
             self.transform = saved;
             return;
         };
-        let (width, height) = self.layers.last().map_or((0, 0), |p| (p.width(), p.height()));
+        let (width, height) = self
+            .layers
+            .last()
+            .map_or((0, 0), |p| (p.width(), p.height()));
         let Some(layer) = Pixmap::new(width, height) else {
             self.refused = true;
             self.transform = saved;
@@ -398,7 +401,11 @@ impl<'a> Canvas<'a> {
         let (w, h) = (rect.size.width.get(), rect.size.height.get());
         let outer = RoundedRect::new(rect, shapes::fitted(border.shape.radii, w, h));
         let width = |side: &crate::domain::border::BorderSide| {
-            if side.is_visible() { side.width.get() } else { 0.0 }
+            if side.is_visible() {
+                side.width.get()
+            } else {
+                0.0
+            }
         };
         let (top, right, bottom, left) = (
             width(&border.top),
@@ -506,7 +513,10 @@ impl<'a> Canvas<'a> {
             ClipShape::Rounded(rounded) => shapes::rounded_rect(rounded),
             ClipShape::Path(path) => shapes::path(path),
         };
-        let (width, height) = self.layers.last().map_or((0, 0), |p| (p.width(), p.height()));
+        let (width, height) = self
+            .layers
+            .last()
+            .map_or((0, 0), |p| (p.width(), p.height()));
         let next = match (path, self.mask.take()) {
             // A clip with no area hides everything inside it.
             (None, _) => Mask::new(width, height),
@@ -525,7 +535,10 @@ impl<'a> Canvas<'a> {
 
     fn push_context(&mut self, context: &PushStackingContextItem, isolated: bool) {
         let outer = self.transform;
-        let canvas = self.layers.last().map_or((0, 0), |p| (p.width(), p.height()));
+        let canvas = self
+            .layers
+            .last()
+            .map_or((0, 0), |p| (p.width(), p.height()));
         let (local, projection) = match context.transform {
             CssTransform::Identity => (None, None),
             CssTransform::Affine(t) => (Some(t), None),
@@ -572,9 +585,7 @@ impl<'a> Canvas<'a> {
         let layer = if plain {
             None
         } else {
-            let (width, height) = projection
-                .as_ref()
-                .map_or(canvas, |p| (p.width, p.height));
+            let (width, height) = projection.as_ref().map_or(canvas, |p| (p.width, p.height));
             let space = if context.filters.is_empty() {
                 Similarity::of(Transform::identity())
             } else {
@@ -644,7 +655,11 @@ impl<'a> Canvas<'a> {
             return Some(layer);
         }
         let mut backdrop = self.layers.last()?.clone();
-        filter::apply(&mut backdrop, &context.backdrop_filters, Similarity::of(inner)?)?;
+        filter::apply(
+            &mut backdrop,
+            &context.backdrop_filters,
+            Similarity::of(inner)?,
+        )?;
         let mut region = Mask::new(width, height)?;
         region.fill_path(
             &shapes::rounded_rect(&context.border_box)?,
@@ -690,8 +705,10 @@ impl<'a> Canvas<'a> {
                         if let Some(own) = &layer.mask {
                             apply_mask(&mut group, own);
                         }
-                        let canvas =
-                            self.layers.last().map_or((0, 0), |p| (p.width(), p.height()));
+                        let canvas = self
+                            .layers
+                            .last()
+                            .map_or((0, 0), |p| (p.width(), p.height()));
                         match projection.resample(&group, canvas) {
                             Some(device) => group = device,
                             None => self.refused = true,

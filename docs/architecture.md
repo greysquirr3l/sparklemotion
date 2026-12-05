@@ -100,20 +100,40 @@ resolved document into the domain display list. The application layer reaches it
 image an item names is in the returned table. The domain types it fills are `DisplayList`,
 `ResourceTable` and `BuildDiagnostic` (`domain::build_report`).
 
-**Coordinates.** Items are in document CSS pixels. A scroll container's content is already moved
-by its scroll offset; the `PushClip` carries a `ScrollRegion` (the offset used and the size of
-the scrollable overflow) so the application layer knows the node scrolls, bounds the range and
-rebuilds with a new offset. A stacking context's `transform` is a document-space matrix: the
-move to the transform origin, the CSS transform, and the move back are already composed.
-Viewport scroll is not applied, so `position: fixed` content sits as if the viewport were at the
-top; T11 and T12 own it. A text decoration's `offset` is the distance from the baseline to the
-top edge of the line, positive downward.
+**Coordinates: the spatial tree and the clip table.** The list is placed, after `WebRender`'s
+spatial tree and clip chains (`domain::spatial`). Next to the items it holds a spatial table and a
+clip table, and one place per item: the spatial node its coordinates are local to and the
+innermost clip that applies to it. Spatial nodes are the root (the viewport), reference frames
+(a transformed box), scroll frames (scrollport, content size, current offset) and sticky frames
+(insets and constraint rectangle); clips have ids and name their parent clip and the spatial node
+their shape is in. `DisplayList::placed` checks that every referenced node and clip exists, that
+the root comes first, and that parents come before children, which rules out cycles.
+
+Items are in unscrolled document CSS pixels. A scroll container's content sits under its scroll
+frame and the document's content under the document's scroll frame (the viewport scroll), so a
+scroll changes one entry of the spatial table and no item. `position: fixed` content whose
+containing block is the root sits on the root node and stays put when the document scrolls. A
+`position: sticky` box gets a sticky frame; resolving the tree moves it to keep its insets inside
+the nearest scrollport without leaving its containing block. An element's place comes from its
+containing block, not from where the walk visits it (`display_list/place.rs`), so a box keeps the
+clips of its containing block wherever it paints.
+
+Stacking contexts stay as push and pop items, because groups nest for compositing. A
+stacking context's `transform` is a document-space matrix: the move to the transform origin, the
+CSS transform, and the move back are already composed; the box's reference frame records the
+same transform for point mapping. `clip-path` is the clip of the group, opened around it, so it
+cuts what the group paints after its filters. The paint backend resolves the tree at paint time:
+`DisplayList::resolved` moves every item by its spatial node and opens each item's clip chain as
+push and pop pairs, giving the flat list the classifier, the painter and the rasteriser walk.
+Clips open when a group starts stay open until it ends; an item inside a group whose own clips do
+not include them is clipped by both. A text decoration's `offset` is the distance from the
+baseline to the top edge of the line, positive downward.
 
 **Painting order.** The builder does not sort. Blitz builds a paint tree after layout, and the
 walk reads it: each node lists the children it paints in Appendix E order (in-flow, floats,
 positioned `z-index: auto` and `0` in tree order), and each stacking-context root lists the
 descendants with a non-zero `z-index` that were hoisted into it, sorted by `z-index`. A box
-paints, in this order: stacking-context push, `clip-path` clip, outline, outer box shadows,
+paints, in this order: `clip-path` clip, stacking-context push, outline, outer box shadows,
 background colour and layers (last layer first), inner box shadows, border, overflow clip, its
 image, its inline text (inline backgrounds before the run they sit behind), list marker and text
 input text, then negative-`z-index` contexts, the paint children, and positive contexts, then the
@@ -126,20 +146,17 @@ property that makes one, `position: fixed` or `sticky`, or `position: relative` 
 with a `z-index`, or a non-zero `z-index` on a static flex or grid item (the hoisted visit asks the
 item's parent, so the item gets its own push/pop pair; `tests/order.rs` pins it).
 
-Known gaps, all from Blitz's paint tree, none fixed here:
+**Boxes Blitz lists outside their group.** Blitz lists an out-of-flow box (absolute, fixed) with
+its containing block, and a box with a `z-index` with the nearest stacking context Blitz knows,
+which leaves out blend modes, `will-change` and `contain: paint`. When an element that forms a
+stacking context sits between the box and that list's owner, CSS paints the box inside that
+element's group. The walk moves it there: a `position: fixed` navbar inside a fading page wrapper,
+or an absolutely positioned tooltip inside a faded card, paints inside the wrapper's group, at its
+opacity, before the wrapper's later siblings; a box without a `z-index` comes after the group's
+other children, one with a `z-index` among its sorted contexts. `tests/order.rs` pins both.
 
-- Blitz does not treat a blend mode, `will-change` or `contain: paint` as a context root, so a
-  descendant with a non-zero `z-index` under such a node is ordered against the nearest context
-  Blitz knows.
-- Blitz hoists an out-of-flow box (absolute, fixed) to the ancestor that contains it. When that
-  containing block lies outside a plain `opacity` ancestor, the box paints after the ancestor's
-  group, after later in-flow siblings, and without the opacity. Concrete cases: a `position:
-  fixed` navbar or modal inside a fading page wrapper (`opacity: .5` on the wrapper): the navbar
-  paints at full opacity after everything in the wrapper; a tooltip anchored with `position:
-  absolute` to an element outside a faded card, placed in the card: it paints after the card's
-  group, at full opacity. The fix is to re-parent hoisted descendants into the nearest
-  stacking-context group while walking, and it belongs to T10 and T11 (the paint backends), which
-  own composing groups. `tests/order.rs` pins the current order.
+Known gaps, from Blitz's paint tree:
+
 - Floats paint after the inline text of the same block. CSS 2.1 Appendix E paints floats before
   the inline content of the block; Blitz lists them after it and the builder keeps Blitz's order.
   It shows only when a float and text overlap (a negative margin) and `tests/order.rs` pins it.
@@ -371,6 +388,75 @@ tests only.
 family with an installed font is checked against the installed one and stays unresolved if they
 differ, and a document font that is a later face of a collection cannot be registered. When the
 engine picks a face GPUI cannot match, the run is reported and not drawn.
+
+## Document view
+
+`adapters/primary/document` is the GPUI view that shows a document (feature `document`).
+`HtmlDocument` is an entity that implements `Render`; it holds the document model in an entity
+of its own (`DocumentModel`, which owns the `EngineDocument`, the stylesheets added so far and the
+presenter) and the `Painter`, shared with the `DocumentElement` it renders each frame. With
+`raster-effects` the painter gets the CPU rasteriser.
+
+**Frames.** `DocumentElement` takes part in GPUI layout like any element: `Sizing::Fill` fills
+its parent and uses that size as the viewport, `Sizing::ContentHeight` asks
+`request_measured_layout` for the document's height at the offered width. In prepaint it reads
+the viewport, the scale factor and the window appearance (`prefers-color-scheme`), and calls the
+application's `present_frame::Presenter` through the `FrameEngine` port. The presenter keeps the
+last frame (the placed list, the flat list resolved from it, the resources) and hands it back
+while the media features, the edit revision and the clock-driven state are unchanged; new media
+features are one `set_media`, one resolve and one build. A resolve that leaves an animation
+running or a resource just answered (`EngineDocument::has_pending_resources`) asks for another
+frame, and the element requests an animation frame. Paint hands the flat list to the painter at
+the element's origin, clipped to its bounds. `tests/document_idle.rs` measures an idle frame with
+dhat: no resolve, no build, and presenting allocates no more than an empty entity update.
+
+**API.** `HtmlDocument::new(html, css, cx)` and `with_options` (base URL, loader, limits,
+capability table, raw CSS), `set_html` (the stylesheets added so far are kept), `add_stylesheet`,
+`set_variable` (a custom property on the root), and `handle()`, a `DocumentHandle` that reads and
+edits the `EngineDocument` away from the view; an edit marks the next frame stale. The view
+emits `DocumentEvent`s: `Presented`, `ResourceFailed`, `Failed`. Input is described under
+"Document input".
+
+**Flex trap.** A document in a flex column needs `min_h_0().flex_1()` on its parent, or a tall
+document grows the column instead of being clipped to it; `examples/document_basic.rs` shows the
+layout.
+
+## Document input
+
+`adapters/primary/document` turns GPUI input into document state and typed DOM events (T12).
+
+**Scrolling without a rebuild.** A wheel or trackpad delta goes to the innermost scroll frame
+under the pointer and chains outwards at its ends (`domain::scroll::scroll_target`, which reads
+only the spatial table). `Presenter::scroll` moves that frame's offset in the last frame and
+resolves the flat list again: no resolve and no display list build, which the 2,000-node test
+counts. The engine's offsets follow (`EngineDocument::scroll_to`, `scroll_viewport_to`), so hit
+testing and the next build agree. Sticky offsets are computed when the tree is resolved
+(`domain::spatial::sticky_shift`, property-tested). Scroll state (offset and range) is exposed
+per element for scroll timelines, and overlay scrollbar thumbs (`domain::scrollbar`) are painted
+over each overflowing scroll container.
+
+**Pointer.** The element inserts a hitbox in prepaint and registers mouse listeners in paint.
+The engine's `node_at_point` finds the element; `:hover` and `:active` are set on it and its
+ancestors (`application::set_environment::move_pointer_state`), and the CSS `cursor` maps to
+GPUI's cursor. Handlers registered by selector (`on_click`, `on_submit`, `on_input`,
+`on_change`, `on_drag_start`, `on_drag_over`, `on_drop`) bubble from the target. A state change
+restyles only the element, plus the ancestors Stylo flagged as `:has()` anchors.
+
+**Keyboard and focus.** The view tracks a GPUI `FocusHandle` that is a tab stop, so focus moves
+between native views and documents. Inside, the tab order is HTML's (`domain::focus`). Keyboard
+focus sets `:focus` and `:focus-visible`, a click only `:focus`, and the shim's mirror gives
+`:focus-within` to every ancestor. Keys are GPUI actions in the `HtmlDocument` key context
+(`keys::bind_keys`): Tab, Shift-Tab, Enter and Space, arrows, Page Up and Down, Home, End, and
+copy. Keyboard focus scrolls the element into view below the document's `scroll-padding-top`.
+
+**Selection, drag and drop.** Blitz keeps the text selection; the builder paints its boxes behind
+the text. Drag and drop uses the wrapper's GPUI `on_drag` and `on_drop`: a press in a
+`draggable=true` element arms a drag with a `Render` preview, other drags are cancelled so text
+selection works, and `ExternalPaths` from the system arrive as drop events with paths.
+
+**Intersection observers.** `domain::intersection` gives the ratio and threshold band; observers
+are evaluated after a build and after a scroll, never on an idle frame, and their callbacks run
+after the frame.
 
 ## Font context
 

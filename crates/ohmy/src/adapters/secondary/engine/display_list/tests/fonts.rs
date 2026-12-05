@@ -2,8 +2,8 @@
 
 use std::sync::LazyLock;
 
-use crate::adapters::secondary::test_font::{fvar_weight, ttf, ttf_with};
 use crate::adapters::secondary::engine::{EmbeddedLoader, EngineDocument, EngineOptions};
+use crate::adapters::secondary::test_font::{fvar_weight, ttf, ttf_with};
 use crate::domain::build_report::{DiagnosticKind, DisplayListBuild};
 use crate::domain::font::{FontStyle, FontTag, FontVariation};
 use crate::domain::item::DisplayItem;
@@ -30,7 +30,7 @@ fn build(html: &str) -> DisplayListBuild {
     let mut doc = EngineDocument::from_html(html, options).expect("parses");
     doc.resolve(0.0).expect("resolves");
     doc.resolve(0.1).expect("resolves again, so fonts are in");
-    doc.build_display_list().expect("builds")
+    super::support::flat(doc.build_display_list().expect("builds"))
 }
 
 fn runs(b: &DisplayListBuild) -> Vec<&GlyphRunItem> {

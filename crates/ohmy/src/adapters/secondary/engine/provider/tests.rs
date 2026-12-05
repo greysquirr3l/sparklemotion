@@ -8,7 +8,14 @@ fn provider(
     limits: Limits,
     errors: &ErrorSink,
 ) -> LoaderNetProvider {
-    LoaderNetProvider::new(loader, limits, Arc::clone(errors), Arc::default(), None)
+    LoaderNetProvider::new(
+        loader,
+        limits,
+        Arc::clone(errors),
+        Arc::default(),
+        None,
+        Arc::default(),
+    )
 }
 
 fn embedded(

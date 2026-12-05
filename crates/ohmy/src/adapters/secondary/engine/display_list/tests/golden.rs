@@ -22,10 +22,10 @@ use std::sync::LazyLock;
 use serde_json::{Map, Value, json};
 
 use super::png::solid;
-use crate::adapters::secondary::test_font;
 use crate::adapters::secondary::engine::{
     EmbeddedLoader, EngineDocument, EngineError, EngineOptions,
 };
+use crate::adapters::secondary::test_font;
 use crate::domain::build_report::DisplayListBuild;
 use crate::domain::classifier::classify_list;
 use crate::domain::resources::Resource;

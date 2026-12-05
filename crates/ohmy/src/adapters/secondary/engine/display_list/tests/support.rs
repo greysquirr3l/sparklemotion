@@ -4,16 +4,21 @@ use std::collections::HashMap;
 
 use crate::adapters::secondary::engine::{EngineDocument, EngineOptions};
 use crate::domain::build_report::DisplayListBuild;
+use crate::domain::display_list::DisplayList;
 use crate::domain::ids::NodeId;
 use crate::domain::item::DisplayItem;
 
 /// A resolved page and its display list.
 pub(super) struct Built {
     pub(super) doc: EngineDocument,
+    /// The build with its list resolved to the flat form a paint backend walks.
     pub(super) build: DisplayListBuild,
+    /// The list as the engine built it, placed in its spatial tree and clip table.
+    pub(super) placed: DisplayList,
 }
 
-/// Builds the display list of a page with a stylesheet at the default 800 by 600 viewport.
+/// Builds the display list of a page with a stylesheet at the default 800 by 600 viewport, in
+/// the flat form.
 pub(super) fn build(html: &str, css: &str) -> DisplayListBuild {
     built(html, css).build
 }
@@ -25,8 +30,10 @@ pub(super) fn built(html: &str, css: &str) -> Built {
         doc.add_stylesheet(css).expect("adds");
     }
     doc.resolve(0.0).expect("resolves");
-    let build = doc.build_display_list().expect("builds");
-    Built { doc, build }
+    let mut build = doc.build_display_list().expect("builds");
+    let placed = build.list.clone();
+    build.list = placed.resolved().into_owned();
+    Built { doc, build, placed }
 }
 
 impl Built {
@@ -68,4 +75,10 @@ impl Built {
 /// The items of a build.
 pub(super) fn items(build: &DisplayListBuild) -> &[DisplayItem] {
     build.list.items()
+}
+
+/// `build` with its list resolved to the flat form a paint backend walks.
+pub(super) fn flat(mut build: DisplayListBuild) -> DisplayListBuild {
+    build.list = build.list.resolved().into_owned();
+    build
 }

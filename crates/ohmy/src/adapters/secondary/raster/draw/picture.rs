@@ -49,7 +49,10 @@ impl Canvas<'_> {
         let Some(corners) = shapes::rounded_rect(&rounded) else {
             return;
         };
-        let (width, height) = self.layers.last().map_or((0, 0), |p| (p.width(), p.height()));
+        let (width, height) = self
+            .layers
+            .last()
+            .map_or((0, 0), |p| (p.width(), p.height()));
         let Some(mut cut) = Mask::new(width, height) else {
             self.refused = true;
             return;

@@ -92,7 +92,7 @@ const WILL_CHANGE_CONTEXT: WillChangeBits = WillChangeBits::STACKING_CONTEXT_UNC
 
 /// True when the style makes a stacking context. This is the CSS Positioned Layout 3 list,
 /// extended with the properties Blitz leaves out (blend mode, `will-change`, `contain: paint`).
-fn forms_context(style: &ComputedValues, flex_item: bool, has_transform: bool) -> bool {
+pub(super) fn forms_context(style: &ComputedValues, flex_item: bool, has_transform: bool) -> bool {
     use style::computed_values::position::T as Position;
     let effects = style.get_effects();
     let z = !style.clone_z_index().is_auto();
@@ -120,7 +120,7 @@ fn forms_context(style: &ComputedValues, flex_item: bool, has_transform: bool) -
 }
 
 /// Blitz's local transform, about the box origin, moved into document space.
-fn document_transform(node: &Node, origin: Point) -> Option<Transform> {
+pub(super) fn document_transform(node: &Node, origin: Point) -> Option<Transform> {
     let local = node.transform().as_deref()?.as_coeffs();
     #[expect(
         clippy::cast_possible_truncation,

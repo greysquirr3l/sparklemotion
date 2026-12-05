@@ -190,7 +190,7 @@ fn box_shadows_split_into_outset_and_inset_items_in_order() {
 }
 
 #[test]
-fn overflow_hidden_pushes_a_padding_box_clip_and_pops_after_the_children() {
+fn overflow_hidden_clips_the_children_to_the_padding_box() {
     let b = page(
         "<div id=o><div id=k></div></div>",
         "#o{width:40px;height:20px;border:2px solid red;overflow:hidden;border-radius:5px}\
@@ -204,30 +204,38 @@ fn overflow_hidden_pushes_a_padding_box_clip_and_pops_after_the_children() {
         panic!("rounded")
     };
     assert_eq!(rounded.rect.size.width.0, 40.0);
-    assert!(clip.scroll.is_none());
     assert!(matches!(list[2], DisplayItem::Fill(_)));
     assert!(matches!(list[3], DisplayItem::PopClip(_)));
 }
 
 #[test]
-fn a_scroll_container_carries_its_offset_and_content_size() {
-    let mut doc = crate::adapters::secondary::engine::EngineDocument::from_html(
+fn a_scroll_container_is_a_scroll_frame_with_its_offset_and_content_size() {
+    let b = super::support::built(
         "<body><div id=s><div id=k></div></div></body>",
-        crate::adapters::secondary::engine::EngineOptions::default(),
-    )
-    .expect("parses");
-    doc.add_stylesheet(&format!(
-        "{RESET}#s{{width:50px;height:50px;overflow:auto}}#k{{width:50px;height:200px;background:red}}"
-    ))
-    .expect("adds");
-    doc.resolve(0.0).expect("resolves");
-    let list = doc.build_display_list().expect("builds").list;
-    let DisplayItem::PushClip(clip) = &list.items()[0] else {
-        panic!("clip")
+        &format!(
+            "{RESET}#s{{width:50px;height:50px;overflow:auto}}#k{{width:50px;height:200px;background:red}}"
+        ),
+    );
+    let frame = b.placed.scroll_frame(b.node("s")).expect("a scroll frame");
+    let node = b.placed.spatial()[frame.0 as usize];
+    let crate::domain::spatial::SpatialKind::Scroll {
+        scrollport,
+        content_size,
+        offset,
+    } = node.kind
+    else {
+        panic!("{node:?}")
     };
-    let scroll = clip.scroll.expect("a scroll container");
-    assert_eq!((scroll.offset.x.0, scroll.offset.y.0), (0.0, 0.0));
-    assert!(scroll.content_size.height.0 >= 200.0);
+    assert_eq!((offset.x.0, offset.y.0), (0.0, 0.0));
+    assert_eq!(scrollport.size.height.0, 50.0);
+    assert!(content_size.height.0 >= 200.0);
+    let fill = b
+        .placed
+        .items()
+        .iter()
+        .position(|i| i.node() == b.node("k"))
+        .expect("the child paints");
+    assert_eq!(b.placed.places()[fill].spatial, frame);
 }
 
 #[test]
@@ -327,15 +335,13 @@ fn clip_path_becomes_a_path_clip_around_the_element() {
         "div{width:40px;height:40px;background:red;clip-path:circle(50%)}",
     );
     let list = items(&b);
-    assert!(matches!(list[0], DisplayItem::PushStackingContext(_)));
-    let DisplayItem::PushClip(c) = &list[1] else {
+    // The clip cuts the whole group, after its effects, so it opens outside the context.
+    let DisplayItem::PushClip(c) = &list[0] else {
         panic!()
     };
     assert!(matches!(c.shape, ClipShape::Path(_)));
-    assert!(matches!(
-        list.last(),
-        Some(DisplayItem::PopStackingContext(_))
-    ));
+    assert!(matches!(list[1], DisplayItem::PushStackingContext(_)));
+    assert!(matches!(list.last(), Some(DisplayItem::PopClip(_))));
 }
 
 #[test]

@@ -23,17 +23,43 @@ pub(super) fn rounded_rect(shape: &RoundedRect) -> Option<SkPath> {
             x0, y0, x1, y1,
         )?));
     }
-    let [tl, tr, br, bl] = fitted(shape.radii, w, h).all().map(|r| (r.x.get(), r.y.get()));
+    let [tl, tr, br, bl] = fitted(shape.radii, w, h)
+        .all()
+        .map(|r| (r.x.get(), r.y.get()));
     let mut b = PathBuilder::new();
     b.move_to(x0 + tl.0, y0);
     b.line_to(x1 - tr.0, y0);
-    corner(&mut b, (x1 - tr.0, y0), (x1, y0 + tr.1), (tr.0, 0.0), (0.0, tr.1));
+    corner(
+        &mut b,
+        (x1 - tr.0, y0),
+        (x1, y0 + tr.1),
+        (tr.0, 0.0),
+        (0.0, tr.1),
+    );
     b.line_to(x1, y1 - br.1);
-    corner(&mut b, (x1, y1 - br.1), (x1 - br.0, y1), (0.0, br.1), (-br.0, 0.0));
+    corner(
+        &mut b,
+        (x1, y1 - br.1),
+        (x1 - br.0, y1),
+        (0.0, br.1),
+        (-br.0, 0.0),
+    );
     b.line_to(x0 + bl.0, y1);
-    corner(&mut b, (x0 + bl.0, y1), (x0, y1 - bl.1), (-bl.0, 0.0), (0.0, -bl.1));
+    corner(
+        &mut b,
+        (x0 + bl.0, y1),
+        (x0, y1 - bl.1),
+        (-bl.0, 0.0),
+        (0.0, -bl.1),
+    );
     b.line_to(x0, y0 + tl.1);
-    corner(&mut b, (x0, y0 + tl.1), (x0 + tl.0, y0), (0.0, -tl.1), (tl.0, 0.0));
+    corner(
+        &mut b,
+        (x0, y0 + tl.1),
+        (x0 + tl.0, y0),
+        (0.0, -tl.1),
+        (tl.0, 0.0),
+    );
     b.close();
     b.finish()
 }

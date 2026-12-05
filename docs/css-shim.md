@@ -189,8 +189,8 @@ document takes it from `EngineOptions::capabilities`, and `css_capabilities()` r
 | `AnchorPositioning` | `anchor-name`, `position-anchor`, `anchor()`, `anchor-size()`, `position-area`, `position-try*` | false | T19 |
 | `ScrollDrivenAnimations` | `scroll-timeline-*`, `view-timeline-*`, `timeline-scope`, `animation-range*`, `animation-timeline: scroll()` / `view()` / a named timeline | false | T14 (css-animations) |
 | `StartingStyle` | `@starting-style` | false | T14 |
-| `PositionSticky` | `position: sticky` | false | T12 (document-input) |
-| `ScrollPadding` | `scroll-padding*`, `scroll-margin*` | false | T12 |
+| `PositionSticky` | `position: sticky` | true in `HtmlDocument` | T12 (document-input) |
+| `ScrollPadding` | `scroll-padding*`, `scroll-margin*` | true in `HtmlDocument` (`scroll-padding-top` of the document) | T12 |
 | `AccentColor` | `accent-color` | false | T13 |
 | `FieldSizing` | `field-sizing` | false | T13 |
 | `Counters` | `counter-increment`, `counter-reset`, `counter-set`, `content: counter()` | false | known gap: generated counter content is not implemented |
@@ -198,7 +198,11 @@ document takes it from `EngineOptions::capabilities`, and `css_capabilities()` r
 | `ContainerQueries` | `@container`, `container-type`, `container-name`, `container` | false | known gap: an optional polyfill |
 
 When an owning task lands its behaviour, it flips the default in `Capabilities::default()` and
-adds a test that the `@supports` answer is now true and the behaviour works.
+adds a test that the `@supports` answer is now true and the behaviour works. A capability that
+only the document view provides (sticky positioning resolves when the view paints, focus
+scrolling is the view's) is flipped in `HtmlDocument::capabilities()` instead, so a bare
+`EngineDocument`, whose own geometry does not include it, keeps answering false. The view reads
+`scroll-padding-top` from the property the shim moves it to, `--ohmy-scroll-padding-top`.
 `engine::tests::matrix` renders the support matrix for the engine alone and with the shim, and
 fails on any `@supports` answer that claims support the engine and ohmy lack.
 

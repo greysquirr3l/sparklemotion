@@ -11,7 +11,8 @@
 //! - [`ids`], [`geometry`], [`transform`], [`color`], [`oklab`], [`gamut`]: value objects
 //! - [`fill`], [`border`], [`shadow`], [`text`], [`image`], [`path`], [`clip`], [`stacking`]:
 //!   the parts of a display item
-//! - [`item`], [`display_list`]: the item enum and the validated list
+//! - [`item`], [`display_list`], [`spatial`]: the item enum, the validated list, and the
+//!   spatial tree and clip table its items are placed in
 //! - [`viewport`], [`element_state`], [`layout_snapshot`]: what the caller tells the engine
 //!   and what comes back
 //! - [`resources`]: font and image bytes keyed by [`ids::ResourceId`]
@@ -27,19 +28,24 @@ pub mod color;
 pub mod display_list;
 pub mod element_state;
 pub mod fill;
+pub mod focus;
 pub mod font;
 pub mod gamut;
 pub mod geometry;
 pub mod hash;
 pub mod ids;
 pub mod image;
+pub mod intersection;
 pub mod item;
 pub mod layout_snapshot;
 pub mod oklab;
 pub mod path;
 pub mod region;
 pub mod resources;
+pub mod scroll;
+pub mod scrollbar;
 pub mod shadow;
+pub mod spatial;
 pub mod split;
 pub mod stacking;
 pub mod text;

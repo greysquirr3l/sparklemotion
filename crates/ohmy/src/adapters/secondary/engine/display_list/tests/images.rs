@@ -29,7 +29,7 @@ fn page(body: &str, css: &str) -> DisplayListBuild {
     doc.resolve(0.0).expect("resolves");
     // CSS images are not critical resources: they arrive after the first resolve.
     doc.resolve(0.1).expect("resolves again");
-    doc.build_display_list().expect("builds")
+    super::support::flat(doc.build_display_list().expect("builds"))
 }
 
 fn images(b: &DisplayListBuild) -> Vec<&crate::domain::image::ImageItem> {

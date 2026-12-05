@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use blitz_dom::{DocumentConfig, QualName, local_name, ns};
@@ -149,6 +150,10 @@ pub struct EngineDocument {
     pub(super) blobs: RefCell<super::display_list::BlobCache>,
     /// The CSS shim's state, or `None` for a document that reads CSS raw (see `shim`).
     pub(super) shim: Option<ShimState>,
+    /// Fetches the provider has answered.
+    fetches: Arc<AtomicU64>,
+    /// The fetch count when the last resolve started: answers up to it are taken in.
+    drained: Cell<u64>,
 }
 
 impl std::fmt::Debug for EngineOptions {
@@ -272,6 +277,7 @@ impl EngineDocument {
                 .push(refused);
         }
         let loaded = Arc::new(Mutex::new(LoadedSheetLog::default()));
+        let fetches = Arc::new(AtomicU64::new(0));
         let shim = (!options.raw_css)
             .then(|| ShimState::new(options.capabilities, options.media, Arc::clone(&loaded)));
         let provider = LoaderNetProvider::new(
@@ -280,6 +286,7 @@ impl EngineDocument {
             Arc::clone(&errors),
             Arc::clone(&work),
             shim.as_ref().map(|s| (s.env(), loaded)),
+            Arc::clone(&fetches),
         );
         let mut config = DocumentConfig {
             viewport: Some(blitz_viewport(&options.media)),
@@ -313,6 +320,8 @@ impl EngineDocument {
             resolved: Cell::new(false),
             blobs: RefCell::default(),
             shim,
+            fetches,
+            drained: Cell::new(0),
         };
         document.shim_parsed_tree()?;
         Ok(document)
@@ -504,11 +513,20 @@ impl EngineDocument {
     /// estimated to cost more than [`Limits::max_selector_work`].
     pub fn resolve(&mut self, now_seconds: f64) -> Result<(), EngineError> {
         self.work.check(&self.limits)?;
+        let fetched = self.fetches.load(Ordering::Relaxed);
         self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        self.drained.set(fetched);
         self.layout_stale.set(false);
         self.resolved.set(true);
         self.report_undecoded_images();
         Ok(())
+    }
+
+    /// True when a resource was answered after the last resolve started, so the next resolve
+    /// has something to take in: an image or a font that arrived while styles were computed.
+    #[must_use]
+    pub fn has_pending_resources(&self) -> bool {
+        self.fetches.load(Ordering::Relaxed) != self.drained.get()
     }
 
     /// Forces pending style changes through the cascade at `now_seconds`. Call it between
