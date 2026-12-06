@@ -9,8 +9,8 @@
 // Only the engine's and the rasteriser's tests set text.
 #![cfg(any(feature = "document", feature = "raster-effects"))]
 #![cfg_attr(
-    not(all(feature = "document", feature = "raster-effects")),
-    expect(dead_code, reason = "each feature's tests use part of the builder")
+    all(feature = "raster-effects", not(feature = "document")),
+    expect(dead_code, reason = "the rasteriser's tests use part of the builder")
 )]
 
 /// Units per em.
@@ -190,7 +190,11 @@ pub(super) const BOX: [i16; 4] = [100, 0, 500, 700];
 
 /// Like [`ttf`], but every glyph after the space is a filled box ([`BOX`]), so a rasteriser
 /// has an outline to draw. Advances and metrics are unchanged.
-pub(super) fn ttf_boxes(family: &str) -> Vec<u8> {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "unreachable_pub forbids plain `pub` in this private module; the document tests use it"
+)]
+pub(crate) fn ttf_boxes(family: &str) -> Vec<u8> {
     let [x0, y0, x1, y1] = BOX;
     let mut glyph = Vec::new();
     for v in [1, x0, y0, x1, y1, 3, 0] {

@@ -23,7 +23,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
 use parley::FontContext;
 use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache, SourceKind};
@@ -46,6 +46,24 @@ static REORDERED: LazyLock<Vec<Blob<u8>>> = LazyLock::new(|| {
     blobs
 });
 
+/// Font files the application bundles, registered with every document made after them.
+static BUNDLED: RwLock<Vec<Blob<u8>>> = RwLock::new(Vec::new());
+
+/// Adds a font file (TTF, OTF, TTC, WOFF or WOFF2 bytes) to every document made from now on. A
+/// bundled family takes precedence over a system family of the same name.
+///
+/// ```
+/// // The bytes of a font the application ships, for example from `include_bytes!`.
+/// let bytes: Vec<u8> = Vec::new();
+/// ohmy::adapters::secondary::engine::register_font(bytes);
+/// ```
+pub fn register_font(bytes: Vec<u8>) {
+    BUNDLED
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(Blob::new(Arc::new(bytes)));
+}
+
 /// A font context like the one Blitz builds by default (system fonts and Blitz's list-bullet
 /// font), with the families that tie across files registered in a fixed order.
 pub(super) fn font_context() -> FontContext {
@@ -55,6 +73,13 @@ pub(super) fn font_context() -> FontContext {
     });
     collection.register_fonts(Blob::new(Arc::new(blitz_dom::BULLET_FONT)), None);
     for blob in REORDERED.iter() {
+        collection.register_fonts(blob.clone(), None);
+    }
+    for blob in BUNDLED
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+    {
         collection.register_fonts(blob.clone(), None);
     }
     FontContext {

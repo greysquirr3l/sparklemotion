@@ -69,6 +69,9 @@ mod template;
 mod template_tests;
 #[cfg(test)]
 mod tests;
+mod theme;
+#[cfg(test)]
+mod window_tests;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -208,6 +211,8 @@ pub struct HtmlDocument {
     /// What keeps a bound document following its state: the subscription, and the state
     /// itself, which lives as long as the document showing it.
     bindings: Vec<(Subscription, gpui::AnyEntity)>,
+    /// The theme whose tokens the root holds, when one was applied.
+    theme: Option<crate::domain::theme::Theme>,
 }
 
 impl EventEmitter<DocumentEvent> for HtmlDocument {}
@@ -271,7 +276,7 @@ impl HtmlDocument {
     ) -> Result<Self, EngineError> {
         let model = DocumentModel::new(html, css, options)?;
         keys::bind_keys(cx);
-        Ok(Self {
+        let mut document = Self {
             model: cx.new(|_| model),
             painter: Rc::new(RefCell::new(painter())),
             sizing: Sizing::default(),
@@ -280,7 +285,10 @@ impl HtmlDocument {
             subscriptions: Vec::new(),
             template: None,
             bindings: Vec::new(),
-        })
+            theme: None,
+        };
+        document.follow_theme(cx)?;
+        Ok(document)
     }
 
     /// Sets how the document is sized in its parent.
@@ -527,6 +535,13 @@ impl HtmlDocument {
         );
         self.subscriptions
             .push(cx.observe_window_appearance(window, |_, _, cx| cx.notify()));
+        // The app's theme, written into the document before the frame that switches it.
+        self.subscriptions.push(
+            cx.observe_global::<crate::adapters::primary::theme::ActiveTheme>(
+                Self::on_theme_changed,
+            ),
+        );
+        self.on_theme_changed(cx);
         let focus = self.focus.clone();
         self.subscriptions
             .push(cx.on_focus(&focus, window, Self::on_focus_in));

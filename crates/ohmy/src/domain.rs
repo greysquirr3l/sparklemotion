@@ -53,6 +53,7 @@ pub mod split;
 pub mod stacking;
 pub mod template;
 pub mod text;
+pub mod theme;
 pub mod timeline;
 pub mod transform;
 pub mod transform_list;
