@@ -256,3 +256,49 @@ fn every_golden_run_is_set_in_the_bundled_font() {
     }
     assert!(runs >= 5, "the fixtures hold text");
 }
+
+/// The times `animation_frames` is frozen at, in seconds after its animations start.
+const FROZEN_AT: [f64; 4] = [0.25, 0.5, 0.75, 1.0];
+
+/// `animation_frames` at each of [`FROZEN_AT`]: the engine runs the keyframe animations, and
+/// the opacity transition started at time 0 is a binding, applied to the list as the presenter
+/// applies it. The same clock values give the same frames.
+fn frozen_frames() -> String {
+    let (mut doc, _) = load("animation_frames");
+    let fade = doc.element_by_id("f").expect("exists");
+    doc.add_class(fade, "on").expect("starts the transition");
+    // The keyframe animations started at the load's first resolve, at 0.
+    doc.resolve(0.0).expect("resolves");
+    let mut frames = Vec::new();
+    for at in FROZEN_AT {
+        doc.resolve(at).expect("resolves");
+        let mut build = doc.build_display_list().expect("builds");
+        for binding in &build.bindings {
+            if let Some(value) = binding.value_at(at) {
+                build.list.bind(binding.node, value);
+            }
+        }
+        let frame: Value = serde_json::from_str(&serialise(&build)).expect("json");
+        frames.push(json!({ "at": at, "frame": frame }));
+    }
+    let mut text = serde_json::to_string_pretty(&json!({ "frames": frames })).expect("prints");
+    text.push('\n');
+    text
+}
+
+#[test]
+fn animation_frozen_at_fixed_times_matches_its_golden() {
+    let got = frozen_frames();
+    assert_eq!(got, frozen_frames(), "the same times give the same frames");
+    let path = dir().join("animation_frames.json");
+    if std::env::var("OHMY_BLESS").is_ok_and(|v| v == "1") {
+        std::fs::write(&path, &got).expect("writes the golden");
+        return;
+    }
+    let want = std::fs::read_to_string(&path)
+        .unwrap_or_else(|_| panic!("{} is missing; run with OHMY_BLESS=1", path.display()));
+    assert!(
+        got == want,
+        "animation_frames differs from its golden; rerun with OHMY_BLESS=1 if intended"
+    );
+}
