@@ -175,3 +175,20 @@ fn animation_under_reduced_motion_the_fallback_applies_and_nothing_is_scroll_lin
         );
     }
 }
+
+#[test]
+fn animation_a_scroll_timeline_animates_a_registered_custom_property() {
+    let mut doc = styled(
+        HEADER_HTML,
+        &format!(
+            "{HEADER_CSS}@property --hue{{syntax:'<number>';inherits:false;initial-value:0}}\
+             @keyframes tint{{to{{--hue:200}}}}\
+             .appbar{{animation:tint linear both;animation-timeline:--page;\
+               animation-range:0 100px;width:calc(var(--hue) * 1px)}}"
+        ),
+    );
+    scroll(&mut doc, 25.0);
+    assert_eq!(rect(&doc, "bar").size.width.0, 50.0);
+    scroll(&mut doc, 100.0);
+    assert_eq!(rect(&doc, "bar").size.width.0, 200.0);
+}

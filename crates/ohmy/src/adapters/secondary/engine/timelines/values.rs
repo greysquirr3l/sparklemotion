@@ -6,8 +6,9 @@ use style::properties::parse_style_attribute;
 use style::stylesheets::{CssRuleType, UrlExtraData};
 
 /// The longhands `declarations` (`background: #e9eef6; height: 64px`) set, each with its value
-/// as the engine serialises it. Properties keyframes ignore (`animation-*`, `transition-*`,
-/// custom properties) and anything the engine rejects are left out.
+/// as the engine serialises it; custom properties too, which a registered type makes
+/// interpolable. Properties keyframes ignore (`animation-*`, `transition-*`) and anything the
+/// engine rejects are left out.
 pub(in crate::adapters::secondary::engine) fn longhands(
     declarations: &str,
     url_data: &UrlExtraData,
@@ -22,8 +23,7 @@ pub(in crate::adapters::secondary::engine) fn longhands(
     let mut out = Vec::new();
     for declaration in block.declarations() {
         let name = declaration.id().name().into_owned();
-        if name.starts_with("--") || name.starts_with("animation") || name.starts_with("transition")
-        {
+        if name.starts_with("animation") || name.starts_with("transition") {
             continue;
         }
         let mut value = String::new();

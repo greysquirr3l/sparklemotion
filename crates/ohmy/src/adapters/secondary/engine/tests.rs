@@ -17,3 +17,4 @@ mod shim;
 mod starting_style;
 mod support;
 mod timelines;
+mod typed_animation;
