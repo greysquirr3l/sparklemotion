@@ -128,3 +128,35 @@ pub struct Diagnostic {
     /// Where it is.
     pub location: SourceLocation,
 }
+
+/// A `@keyframes` rule, reported for the animations ohmy runs itself.
+///
+/// Those are the scroll-driven ones, whose progress the engine cannot compute. Unlike an
+/// [`ExtractedRule`] it stays in the stylesheet, where the engine runs time-driven animations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyframesRule {
+    /// The animation name, unquoted.
+    pub name: String,
+    /// The `@media`, `@supports` and `@layer` headers around it, outermost first, as the shim
+    /// rewrote them.
+    pub conditions: Vec<String>,
+    /// One entry per keyframe block, in source order: `selectors` holds its single keyframe
+    /// selector list as written (`from`, `50%, 75%`).
+    pub frames: Vec<ExtractedStyle>,
+    /// Where its at-keyword starts in the original text.
+    pub location: SourceLocation,
+}
+
+/// What a stylesheet asks of ohmy beyond what the engine runs, so the engine can skip the work
+/// for documents that ask for none of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ShimFeatures {
+    /// A declaration asks for a scroll-driven animation (`animation-timeline: scroll()`) or
+    /// sets up a timeline (`scroll-timeline-name`).
+    pub scroll_driven: bool,
+    /// A transition has `allow-discrete`, so `display` may change part way through one.
+    pub allow_discrete: bool,
+    /// A transition names `opacity` or a transform property, which ohmy can run without the
+    /// engine.
+    pub bindable: bool,
+}

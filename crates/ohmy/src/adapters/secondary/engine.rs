@@ -36,12 +36,14 @@
 
 mod admission;
 mod attr_text;
+mod bindings;
 mod css_lengths;
 mod css_scan;
 mod css_tokens;
 mod data_url;
 mod datalist;
 mod diagnostics;
+mod discrete;
 mod display_list;
 mod document;
 mod dom_check;
@@ -52,6 +54,7 @@ mod form_state;
 mod guard;
 mod html_lengths;
 mod html_scan;
+mod keyframe_bindings;
 mod limits;
 mod loader;
 mod mutation;
@@ -67,8 +70,10 @@ mod selector_work;
 mod shim;
 mod snapshot;
 mod sniff;
+mod starting_style;
 mod states;
 mod text_input;
+mod timelines;
 mod validity;
 
 pub use datalist::DatalistOption;

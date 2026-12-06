@@ -41,13 +41,15 @@ fn style_blocks(html: &str) -> Vec<&str> {
     blocks
 }
 
-/// Undoes the selector and property rewrites.
+/// Undoes the selector and property rewrites, and the zero duration added after a
+/// scroll-driven `animation-timeline`.
 fn undo(css: &str) -> String {
     let mut out = css.to_owned();
     for pseudo in MIRRORED {
         out = out.replace(&format!("[data-ohmy-{pseudo}]"), &format!(":{pseudo}"));
     }
     out.replace("--ohmy-", "")
+        .replace(";animation-duration:0s", "")
 }
 
 /// Shims every stylesheet of `html` and checks it. Returns the number of rewrites.
@@ -89,8 +91,9 @@ fn shim_fixture_guides_change_only_where_the_shim_rewrites() {
     };
     // `:focus-within` three times and `:placeholder-shown` once.
     assert_eq!(rewrites_of("input_field.html"), 4);
-    // `scroll-timeline-name` and `animation-range`.
-    assert_eq!(rewrites_of("collapsing_header.html"), 2);
+    // `scroll-timeline-name`, `animation-range`, and the zero duration after
+    // `animation-timeline`.
+    assert_eq!(rewrites_of("collapsing_header.html"), 3);
     assert_eq!(rewrites_of("colours.html"), 0);
 }
 

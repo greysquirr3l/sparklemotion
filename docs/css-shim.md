@@ -91,6 +91,13 @@ with `computed_style(node, "--ohmy-<property>")`.
 | `anchor-name`, `anchor-scope`, `position-anchor`, `position-try`, `position-try-order`, `position-visibility` | no | T19 |
 | `text-wrap`, `text-wrap-style` | yes | T08 (known gap) |
 
+One declaration is added rather than moved: after an `animation-timeline` that names a scroll
+or view timeline the shim writes `animation-duration:0s`. The engine would otherwise run an
+animation that has a duration on the clock as well, and an engine animation outranks the inline
+overrides ohmy writes for the scroll-driven one (`engine/timelines.rs`). A single-iteration
+scroll-driven animation spans its whole range whatever its duration says, so nothing is lost;
+a later `animation` shorthand resets the timeline to `auto` along with the duration.
+
 Two more properties move though the engine parses them: `appearance` and `-webkit-appearance`.
 Stylo keeps them behind a Servo pref that is off, so they parse and are never applied. The document
 view reads `--ohmy-appearance` (and `--ohmy--webkit-appearance`) to turn a control's native look
@@ -128,6 +135,16 @@ or Stylo upgrade starts parsing a listed property. That property must then leave
 stylesheet and returned as `ExtractedRule`s. `EngineDocument::css_extracted_rules()` lists
 them, for T14 and an optional container-query polyfill. The engine would otherwise parse
 `@starting-style` and never apply it, and Blitz's container-size query is a stub.
+
+ohmy adds the `@starting-style` rules back as one generated stylesheet
+(`engine/starting_style.rs`), each rule matching only an element marked
+`data-ohmy-starting` through `:where()`, so it adds no specificity and keeps its `@media` and
+`@supports` headers. A resolve after an edit marks the elements those rules match that are
+appearing (never styled, or not displayed at the last resolve) for one cascade and unmarks them
+for a second at the same time, so the engine transitions from the starting values.
+
+`@keyframes` rules stay in the stylesheet and are also reported (`css_keyframes(name)`), for the
+scroll-driven animations ohmy runs itself (`engine/timelines.rs`).
 
 ```rust
 pub struct ExtractedRule {
@@ -197,8 +214,8 @@ document takes it from `EngineOptions::capabilities`, and `css_capabilities()` r
 | `PopoverOpen` | `:popover-open` | false | T19 (window-integration) |
 | `Open` | `:open` | false | T19 |
 | `AnchorPositioning` | `anchor-name`, `position-anchor`, `anchor()`, `anchor-size()`, `position-area`, `position-try*` | false | T19 |
-| `ScrollDrivenAnimations` | `scroll-timeline-*`, `view-timeline-*`, `timeline-scope`, `animation-range*`, `animation-timeline: scroll()` / `view()` / a named timeline | false | T14 (css-animations) |
-| `StartingStyle` | `@starting-style` | false | T14 |
+| `ScrollDrivenAnimations` | `scroll-timeline-*`, `view-timeline-*`, `timeline-scope`, `animation-range*`, `animation-timeline: scroll()` / `view()` / a named timeline | true | T14 (css-animations) |
+| `StartingStyle` | `@starting-style` | true | T14 |
 | `PositionSticky` | `position: sticky` | true in `HtmlDocument` | T12 (document-input) |
 | `ScrollPadding` | `scroll-padding*`, `scroll-margin*` | true in `HtmlDocument` (`scroll-padding-top` of the document) | T12 |
 | `AccentColor` | `accent-color` | true | T13 |

@@ -49,6 +49,7 @@ pub enum BuildListError<E> {
 ///             list: DisplayList::default(),
 ///             resources: ResourceTable::new(),
 ///             diagnostics: Vec::new(),
+///             bindings: Vec::new(),
 ///         })
 ///     }
 /// }
@@ -99,6 +100,7 @@ mod tests {
             list: DisplayList::new(vec![item]).expect("balanced"),
             resources: ResourceTable::new(),
             diagnostics: Vec::new(),
+            bindings: Vec::new(),
         }
     }
 

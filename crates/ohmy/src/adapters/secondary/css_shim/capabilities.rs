@@ -121,6 +121,8 @@ impl Default for Capabilities {
             .with(Capability::ConstraintValidation, true)
             .with(Capability::AccentColor, true)
             .with(Capability::FieldSizing, true)
+            .with(Capability::ScrollDrivenAnimations, true)
+            .with(Capability::StartingStyle, true)
     }
 }
 

@@ -59,7 +59,7 @@ pub use capabilities::{Capabilities, Capability};
 pub use properties::registration_css;
 pub use report::{
     Diagnostic, DiagnosticKind, ExtractedDeclaration, ExtractedKind, ExtractedRule, ExtractedStyle,
-    Severity, SourceLocation,
+    KeyframesRule, Severity, ShimFeatures, SourceLocation,
 };
 pub use selectors::mirror_attribute;
 
@@ -153,6 +153,10 @@ pub struct Shimmed {
     pub media_dependent: bool,
     /// The rules taken out, in source order.
     pub extracted: Vec<ExtractedRule>,
+    /// The `@keyframes` rules, in source order. They stay in `css`.
+    pub keyframes: Vec<KeyframesRule>,
+    /// What the stylesheet asks of ohmy beyond what the engine runs.
+    pub features: ShimFeatures,
     /// What the shim could not rewrite.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -221,6 +225,8 @@ fn run(
         rewrites: walked.edits.len(),
         media_dependent: walked.media_dependent,
         extracted: walked.extracted,
+        keyframes: walked.keyframes,
+        features: walked.features,
         diagnostics: walked.diagnostics,
     })
 }

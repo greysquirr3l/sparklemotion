@@ -106,9 +106,9 @@ Outside the generated table, these are known and not being chased:
 ## Matrix
 
 <!-- matrix:start -->
-Totals with the shim: 35 supported, 8 parsed-but-ignored, 10 unsupported, 3 unknown.
+Totals with the shim: 44 supported, 4 parsed-but-ignored, 6 unsupported, 2 unknown.
 
-Totals for the engine alone: 27 supported, 11 parsed-but-ignored, 15 unsupported, 3 unknown.
+Totals for the engine alone: 27 supported, 12 parsed-but-ignored, 15 unsupported, 2 unknown.
 
 | Feature | Engine | With the shim | `@supports` probe | Engine answer | Answer with the shim | Gap owner | Evidence |
 |---|---|---|---|---|---|---|---|
@@ -134,19 +134,19 @@ Totals for the engine alone: 27 supported, 11 parsed-but-ignored, 15 unsupported
 | `caret-color` | supported | supported | `(caret-color: red)` | true; honest | true; honest | - | computed value reaches the style; the caret is painted by T13 |
 | `accent-color` | unsupported | supported | `(accent-color: red)` | false; honest | true; honest | - | the engine drops the declaration; the shim moves it to `--ohmy-accent-color`, whose computed colour the display list paints check boxes, radio buttons and range sliders with |
 | `field-sizing: content` | unsupported | supported | `(field-sizing: content)` | false; honest | true; honest | - | a five-line textarea with `field-sizing: content` grows past its default two rows; the shim moves the declaration to `--ohmy-field-sizing` and the engine sizes the field on resolve |
-| `scroll-timeline-name` | unsupported | unsupported | `(scroll-timeline-name: --s)` | false; honest | false; honest | T14 (animations) | declaration parse only |
-| `animation-timeline` | parsed-but-ignored | parsed-but-ignored | `(animation-timeline: scroll())` | true; DEFECT: claims support | false; honest | T14 (animations) | animation with `scroll()` is not time-driven (opacity at 0.5s is not 0.5) |
-| `animation-range` | unsupported | unsupported | `(animation-range: entry 0% exit 100%)` | false; honest | false; honest | T14 (animations) | declaration parse only |
-| view() timeline | parsed-but-ignored | parsed-but-ignored | `(animation-timeline: view())` | true; DEFECT: claims support | false; honest | T14 (animations) | animation with `view()` is not time-driven (opacity at 0.5s is not 0.5) |
-| view() named ranges (entry, cover, contain, exit) | unsupported | unsupported | `(animation-range: contain 0% cover 50%)` | false; honest | false; honest | T14 (animations) | declaration parse only |
-| `timeline-scope` | unsupported | unsupported | `(timeline-scope: --s)` | false; honest | false; honest | T14 (animations) | declaration parse only |
+| `scroll-timeline-name` | unsupported | supported | `(scroll-timeline-name: --s)` | false; honest | true; honest | - | a named scroll timeline is half way at half the scroll range |
+| `animation-timeline` | parsed-but-ignored | supported | `(animation-timeline: scroll())` | true; DEFECT: claims support | true; honest | - | `scroll()` follows the nearest scroller, and a duration does not put it on the clock |
+| `animation-range` | unsupported | supported | `(animation-range: entry 0% exit 100%)` | false; honest | true; honest | - | `0 100px` is half way at 50px of scroll |
+| view() timeline | parsed-but-ignored | supported | `(animation-timeline: view())` | true; DEFECT: claims support | true; honest | - | half way through its cover range as the subject crosses the scrollport |
+| view() named ranges (entry, cover, contain, exit) | unsupported | supported | `(animation-range: contain 0% cover 50%)` | false; honest | true; honest | - | `contain 0% contain 100%` is half way in the middle of the contain range |
+| `timeline-scope` | unsupported | supported | `(timeline-scope: --s)` | false; honest | true; honest | - | an element outside the scroller reads a view timeline hoisted to `body` |
 | `anchor-name` | unsupported | unsupported | `(anchor-name: --a)` | false; honest | false; honest | T19 (anchor positioning) | declaration parse only |
 | `position-anchor` | unsupported | unsupported | `(position-anchor: --a)` | false; honest | false; honest | T19 (anchor positioning) | declaration parse only |
 | `anchor()` | unsupported | unsupported | `(top: anchor(bottom))` | false; honest | false; honest | T19 (anchor positioning) | box with `top: anchor(bottom)` lands under its anchor at 50,60 |
 | `anchor-size()` | unsupported | unsupported | `(width: anchor-size(width))` | false; honest | false; honest | T19 (anchor positioning) | box with `width: anchor-size(width)` is as wide as its 100px anchor |
 | `transition-behavior: allow-discrete` | supported | supported | `(transition-behavior: allow-discrete)` | true; honest | true; honest | - | `visibility` stays visible 0.3s into a transition to hidden |
-| `overlay` transition | unknown (needs the T14 animation driver to observe a run) | unknown (needs the T14 animation driver to observe a run) | `(transition: overlay 1s allow-discrete)` | true; unverified | true; unverified | T14 (animations) | parses; running it needs the animation driver |
-| `display` transition | unknown (needs the T14 animation driver to observe a run) | unknown (needs the T14 animation driver to observe a run) | `(transition: display 1s allow-discrete)` | true; unverified | true; unverified | T14 (animations) | parses; running it needs the animation driver |
+| `overlay` transition | unknown (there is no top layer to leave yet) | unknown (there is no top layer to leave yet) | `(transition: overlay 1s allow-discrete)` | true; unverified | true; unverified | T19 (window-integration) | parses; `overlay` only matters with a top layer, which T19 adds |
+| `display` transition | parsed-but-ignored | supported | `(transition: display 1s allow-discrete)` | true; DEFECT: claims support | true; honest | - | a closing element stays `display: block` 0.3s into a 1s `allow-discrete` transition |
 | `sibling-index()` | supported | supported | `(width: calc(sibling-index() * 10px))` | true; honest | true; honest | - | third child is 30px wide |
 | `sibling-count()` | supported | supported | `(width: calc(sibling-count() * 10px))` | true; honest | true; honest | - | three children give 30px |
 | `clip-path: polygon()` | supported | supported | `(clip-path: polygon(0 0, 100% 0, 50% 100%))` | true; honest | true; honest | - | computed value reaches the style; painting is T08/T10 |
@@ -162,8 +162,8 @@ Totals for the engine alone: 27 supported, 11 parsed-but-ignored, 15 unsupported
 | `clamp()`/`min()`/`max()`/`calc()` with units | supported | supported | `(width: clamp(10px, 50vw, 300px))` | true; honest | true; honest | - | four widths resolve to 300, 100, 100 and 180 |
 | `<video>` with a poster | unknown (only the box size is observable; poster painting is a T08/T09 concern) | unknown (only the box size is observable; poster painting is a T08/T09 concern) | - | n/a | n/a | T08 | a 100x50 box is laid out; the poster image is not observable through the API |
 | CSS nesting | supported | supported | `selector(&)` | true; honest | true; honest | - | `&.n` nested in `#t` raises the box |
-| `@starting-style` | unsupported | parsed-but-ignored | - | n/a | n/a | T14 (animations) | opacity transitions from the starting value, half way at 0.5s |
-| nested `@starting-style` | unsupported | parsed-but-ignored | - | n/a | n/a | T14 (animations) | same, with the rule nested inside `#t` |
+| `@starting-style` | unsupported | supported | - | n/a | n/a | - | opacity transitions from the starting value, half way at 0.5s |
+| nested `@starting-style` | unsupported | supported | - | n/a | n/a | - | same, with the rule nested inside `#t` |
 | `@supports` rule | supported | supported | `(display: flex)` | true; honest | true; honest | - | a true condition applies, a false one and `not` of it behave |
 | `@media (prefers-reduced-motion)` | parsed-but-ignored | supported | - | n/a | n/a | - | caller sets `reduce`; the engine never matches either value, the shim answers both from the caller |
 | `@property` | supported | supported | - | n/a | n/a | - | an unset typed property takes its registered initial value |
@@ -184,6 +184,7 @@ None.
 - `position: sticky` is parsed-but-ignored but `@supports (position: sticky)` is true. Fix: T12 (scroll state).
 - `animation-timeline` is parsed-but-ignored but `@supports (animation-timeline: scroll())` is true. Fix: T14 (animations).
 - view() timeline is parsed-but-ignored but `@supports (animation-timeline: view())` is true. Fix: T14 (animations).
+- `display` transition is parsed-but-ignored but `@supports (transition: display 1s allow-discrete)` is true. Fix: T14 (animations).
 - CSS counters is parsed-but-ignored but `@supports (counter-increment: c)` is true. Fix: T08.
 <!-- matrix:end -->
 

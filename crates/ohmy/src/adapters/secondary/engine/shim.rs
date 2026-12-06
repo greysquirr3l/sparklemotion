@@ -19,8 +19,8 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use blitz_dom::{LocalName, QualName, UserAgentStylesheet, local_name, ns};
 
 use crate::adapters::secondary::css_shim::{
-    self, Capabilities, Diagnostic, ExtractedRule, ShimCache, ShimEnvironment, ShimError,
-    ShimLimits, ShimMedia, Shimmed,
+    self, Capabilities, Diagnostic, ExtractedRule, KeyframesRule, ShimCache, ShimEnvironment,
+    ShimError, ShimLimits, ShimMedia, Shimmed,
 };
 use crate::domain::ids::NodeId;
 use crate::domain::viewport::MediaFeatures;
@@ -66,12 +66,20 @@ pub(super) fn user_agent_sheets() -> Vec<UserAgentStylesheet> {
 #[derive(Debug, Default)]
 pub(super) struct LoadedSheetLog {
     pub(super) extracted: Vec<ExtractedRule>,
+    pub(super) keyframes: Vec<KeyframesRule>,
+    pub(super) scroll_driven: bool,
+    pub(super) allow_discrete: bool,
+    pub(super) bindable: bool,
     pub(super) diagnostics: Vec<Diagnostic>,
 }
 
 impl LoadedSheetLog {
     pub(super) fn record(&mut self, shimmed: &Shimmed) {
         self.extracted.extend(shimmed.extracted.iter().cloned());
+        self.keyframes.extend(shimmed.keyframes.iter().cloned());
+        self.scroll_driven |= shimmed.features.scroll_driven;
+        self.allow_discrete |= shimmed.features.allow_discrete;
+        self.bindable |= shimmed.features.bindable;
         let room = MAX_DIAGNOSTICS.saturating_sub(self.diagnostics.len());
         self.diagnostics
             .extend(shimmed.diagnostics.iter().copied().take(room));
@@ -103,6 +111,7 @@ struct Sheet {
     /// The hash of the output now in the DOM.
     output: u64,
     extracted: Vec<ExtractedRule>,
+    keyframes: Vec<KeyframesRule>,
 }
 
 impl Sheet {
@@ -113,6 +122,7 @@ impl Sheet {
             original: out.media_dependent.then(|| original.to_owned()),
             output: hash_of(&out.css),
             extracted: out.extracted.clone(),
+            keyframes: out.keyframes.clone(),
         }
     }
 }
@@ -145,6 +155,21 @@ pub(super) struct ShimState {
     within: BTreeSet<NodeId>,
     /// Interaction with form controls, and whether their mirrors are up to date.
     pub(super) forms: FormState,
+    /// Some CSS the document was given asks for a scroll-driven animation. It stays set:
+    /// the scan that finds the animated elements is cheap to skip and harmless to run.
+    scroll_driven: bool,
+    /// Some CSS the document was given has a transition with `allow-discrete`.
+    allow_discrete: bool,
+    /// Some CSS the document was given transitions `opacity` or a transform property.
+    bindable: bool,
+    /// The opacity and transform transitions ohmy runs, and the elements it runs them for.
+    pub(super) bindings: super::bindings::BindingState,
+    /// Elements kept displayed while their exit transitions run.
+    pub(super) discrete: super::discrete::DiscreteState,
+    /// The scroll-driven animations ohmy runs, and the style overrides it wrote for them.
+    pub(super) timelines: super::timelines::TimelineState,
+    /// The `@starting-style` rules added back, and which elements they matched.
+    pub(super) starting: super::starting_style::StartingState,
 }
 
 impl ShimState {
@@ -161,6 +186,13 @@ impl ShimState {
             focused: BTreeSet::new(),
             within: BTreeSet::new(),
             forms: FormState::default(),
+            scroll_driven: false,
+            allow_discrete: false,
+            bindable: false,
+            bindings: super::bindings::BindingState::default(),
+            discrete: super::discrete::DiscreteState::default(),
+            timelines: super::timelines::TimelineState::default(),
+            starting: super::starting_style::StartingState::default(),
         }
     }
 
@@ -184,6 +216,9 @@ impl ShimState {
     }
 
     fn note(&mut self, shimmed: &Shimmed) {
+        self.scroll_driven |= shimmed.features.scroll_driven;
+        self.allow_discrete |= shimmed.features.allow_discrete;
+        self.bindable |= shimmed.features.bindable;
         let room = MAX_DIAGNOSTICS.saturating_sub(self.diagnostics.len());
         self.diagnostics
             .extend(shimmed.diagnostics.iter().copied().take(room));
@@ -194,6 +229,10 @@ impl ShimState {
         self.focused.retain(|id| !ids.contains(id));
         self.within.retain(|id| !ids.contains(id));
         self.forms.forget(ids);
+        self.timelines.forget(ids);
+        self.starting.forget(ids);
+        self.discrete.forget(ids);
+        self.bindings.forget(ids);
     }
 }
 
@@ -308,6 +347,10 @@ impl EngineDocument {
                     || !s.focused.is_empty()
                     || !s.within.is_empty()
                     || !s.forms.is_empty()
+                    || !s.timelines.is_empty()
+                    || !s.starting.is_empty()
+                    || !s.discrete.is_empty()
+                    || !s.bindings.is_empty()
             })
     }
 
@@ -495,6 +538,101 @@ impl EngineDocument {
                 .cloned(),
         );
         rules
+    }
+
+    /// True when the document's CSS asks for a scroll-driven animation (`animation-timeline:
+    /// scroll()`, a named scroll or view timeline). Its values follow scroll offsets, so a
+    /// caller that scrolls without resolving (moving the last frame) must resolve after all.
+    ///
+    /// ```
+    /// # #[cfg(feature = "document")]
+    /// # {
+    /// use ohmy::adapters::secondary::engine::{EngineDocument, EngineOptions};
+    ///
+    /// let mut doc = EngineDocument::from_html("<p>x</p>", EngineOptions::default()).expect("parses");
+    /// assert!(!doc.has_scroll_driven_animations());
+    /// doc.add_stylesheet("p { animation: grow linear; animation-timeline: scroll() }")
+    ///     .expect("adds");
+    /// assert!(doc.has_scroll_driven_animations());
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn has_scroll_driven_animations(&self) -> bool {
+        self.wants_scroll_driven()
+    }
+
+    /// True when some CSS the document was given transitions `opacity` or a transform property,
+    /// so the engine looks for those transitions when it resolves.
+    pub(super) fn wants_bindings(&self) -> bool {
+        self.shim.as_ref().is_some_and(|state| {
+            state.bindable
+                || state
+                    .loaded
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .bindable
+        })
+    }
+
+    /// True when some CSS the document was given has a transition with `allow-discrete`, so the
+    /// engine looks for elements leaving with an exit transition when it resolves.
+    pub(super) fn wants_discrete(&self) -> bool {
+        self.shim.as_ref().is_some_and(|state| {
+            state.allow_discrete
+                || state
+                    .loaded
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .allow_discrete
+        })
+    }
+
+    /// True when some CSS the document was given asks for a scroll-driven animation, so the
+    /// engine looks for animated elements when it resolves.
+    pub(super) fn wants_scroll_driven(&self) -> bool {
+        self.shim.as_ref().is_some_and(|state| {
+            state.scroll_driven
+                || state
+                    .loaded
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .scroll_driven
+        })
+    }
+
+    /// The `@keyframes` rule named `name` that applies: the last one defined, as in the
+    /// cascade. Sheets a loader returned count as defined after the others. `None` when there
+    /// is none, or the document reads CSS raw.
+    ///
+    /// ```
+    /// # #[cfg(feature = "document")]
+    /// # {
+    /// use ohmy::adapters::secondary::engine::{EngineDocument, EngineOptions};
+    ///
+    /// let mut doc = EngineDocument::from_html("<p>x</p>", EngineOptions::default()).expect("parses");
+    /// doc.add_stylesheet("@keyframes fade { from { opacity: 0 } 50%, to { opacity: 1 } }")
+    ///     .expect("adds");
+    /// let fade = doc.css_keyframes("fade").expect("found");
+    /// assert_eq!(fade.frames.len(), 2);
+    /// assert_eq!(fade.frames[1].selectors, ["50%, to"]);
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn css_keyframes(&self, name: &str) -> Option<KeyframesRule> {
+        let state = self.shim.as_ref()?;
+        let loaded = state.loaded.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = loaded.keyframes.iter().rev().find(|k| k.name == name);
+        if let Some(rule) = found {
+            return Some(rule.clone());
+        }
+        drop(loaded);
+        state
+            .sheets
+            .values()
+            .rev()
+            .flat_map(|s| s.keyframes.iter().rev())
+            .find(|k| k.name == name)
+            .cloned()
     }
 
     /// Takes what the shim could not rewrite since the last call: unparseable rules, and the

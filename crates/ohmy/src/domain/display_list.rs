@@ -9,6 +9,7 @@
 
 use std::borrow::Cow;
 
+use super::binding::BoundValue;
 use super::clip::{PopClipItem, PushClipItem};
 use super::geometry::{Point, Px, Rect};
 use super::ids::{NodeId, ResourceId};
@@ -18,6 +19,8 @@ use super::resources::ResourceTable;
 use super::spatial::{
     self, ClipId, ClipNode, Place, SpatialError, SpatialId, SpatialKind, SpatialNode,
 };
+use super::stacking::{Opacity, Transform};
+use super::transform::Affine2;
 
 /// Why a list of items is not a valid display list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -297,6 +300,68 @@ impl DisplayList {
             Px(clamp(offset.y.0, range.height.0)),
         );
         Some(*current)
+    }
+
+    /// Gives `node`'s stacking context the value an animation binds, without a new list: its
+    /// group opacity, or its transform (and the reference frame that records it). The next
+    /// [`resolved`](Self::resolved) paints with it. Returns false when `node` has no stacking
+    /// context here.
+    ///
+    /// ```
+    /// use ohmy::domain::binding::BoundValue;
+    /// use ohmy::domain::display_list::DisplayList;
+    /// use ohmy::domain::geometry::Rect;
+    /// use ohmy::domain::ids::NodeId;
+    /// use ohmy::domain::item::DisplayItem;
+    /// use ohmy::domain::stacking::{PopStackingContextItem, PushStackingContextItem};
+    ///
+    /// let mut list = DisplayList::new(vec![
+    ///     DisplayItem::PushStackingContext(PushStackingContextItem::plain(NodeId(4), Rect::default())),
+    ///     DisplayItem::PopStackingContext(PopStackingContextItem { node: NodeId(4) }),
+    /// ])
+    /// .expect("balanced");
+    /// assert!(list.bind(NodeId(4), &BoundValue::Opacity(0.25)));
+    /// assert!(!list.bind(NodeId(5), &BoundValue::Opacity(0.25)));
+    /// ```
+    pub fn bind(&mut self, node: NodeId, value: &BoundValue) -> bool {
+        let mut transform = None;
+        for item in &mut self.items {
+            let DisplayItem::PushStackingContext(push) = item else {
+                continue;
+            };
+            if push.node != node {
+                continue;
+            }
+            match value {
+                BoundValue::Opacity(v) => push.opacity = Opacity::new(*v),
+                // A frame binds the matrix that parts make; parts alone have no origin.
+                BoundValue::Parts(_) => return false,
+                BoundValue::Transform(local) => {
+                    let o = push.border_box.rect.origin;
+                    let document = Transform::Affine(
+                        Affine2::translate(-o.x.0, -o.y.0)
+                            .then(*local)
+                            .then(Affine2::translate(o.x.0, o.y.0)),
+                    );
+                    push.transform = document;
+                    transform = Some(document);
+                }
+            }
+            if transform.is_none() && matches!(value, BoundValue::Opacity(_)) {
+                return true;
+            }
+        }
+        let Some(document) = transform else {
+            return false;
+        };
+        for spatial in &mut self.spatial {
+            if spatial.node == node
+                && let SpatialKind::ReferenceFrame { transform } = &mut spatial.kind
+            {
+                *transform = document;
+            }
+        }
+        true
     }
 
     /// The list in flat form: every item moved into root coordinates by its spatial node, and

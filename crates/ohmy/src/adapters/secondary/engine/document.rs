@@ -532,7 +532,41 @@ impl EngineDocument {
         if forms {
             self.mirror_form_state()?;
         }
+        // `forms` also says the document changed since the last resolve: only then can an
+        // element have started to appear.
+        let starting = forms && self.mark_starting()?;
+        self.advance_discrete(now_seconds)?;
+        self.prune_bindings(now_seconds);
+        if forms {
+            self.note_discrete()?;
+            self.note_bindings(now_seconds)?;
+        }
         self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        if starting {
+            // The marked elements now have their starting style; without the marks the engine
+            // sees it change and transitions from it.
+            let marked = self.starting_marked();
+            self.note_starting_values(&marked, now_seconds);
+            self.unmark_starting()?;
+            self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        }
+        // An element that just turned `display: none` with an exit transition stays shown.
+        if self.hold_discrete(now_seconds)? {
+            self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        }
+        if forms {
+            self.bind_transitions(now_seconds);
+            // Keyframe animations ohmy can bind: the engine drops them in one more cascade.
+            let taken = self.take_keyframes(now_seconds)?;
+            if !taken.is_empty() {
+                self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+                // The cascade that cancels an animation still shows its last value; one more
+                // restyle of those elements shows their own.
+                self.mark_keyframed(&taken)?;
+                self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+                self.bind_keyframes(taken, now_seconds)?;
+            }
+        }
         // A field's new height changes layout but not its text, so one more pass settles it.
         if forms && self.size_fields_to_content()? {
             self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
@@ -544,6 +578,15 @@ impl EngineDocument {
         self.drained.set(fetched);
         self.layout_stale.set(false);
         self.resolved.set(true);
+        // Scroll-driven animations read the layout and scroll offsets just settled, so they run
+        // after it; a changed value needs one more pass.
+        if self.run_scroll_timelines()? {
+            self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+            self.layout_stale.set(false);
+        }
+        if forms {
+            self.record_displayed();
+        }
         self.report_undecoded_images();
         Ok(())
     }
@@ -574,8 +617,11 @@ impl EngineDocument {
     /// document.
     #[must_use]
     pub fn is_animating(&self) -> bool {
-        self.guard("is_animating", |doc| doc.is_animating())
-            .unwrap_or(false)
+        let leaving = self.shim.as_ref().is_some_and(|s| s.discrete.is_running());
+        leaving
+            || self
+                .guard("is_animating", |doc| doc.is_animating())
+                .unwrap_or(false)
     }
 
     /// The limits this document was parsed under.

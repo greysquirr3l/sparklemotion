@@ -34,6 +34,8 @@
 //! [`EngineOptions`] the document is made with.
 
 mod actions;
+#[cfg(test)]
+mod animation_tests;
 mod cursor;
 mod drag;
 #[cfg(test)]

@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use crate::application::build_display_list::BuildListError;
+use crate::domain::binding::Binding;
 use crate::domain::display_list::DisplayList;
 use crate::domain::geometry::Point;
 use crate::domain::ids::NodeId;
@@ -85,6 +86,9 @@ pub struct PresentStats {
     pub builds: u64,
     /// Scrolls applied to the last frame without a resolve or a build.
     pub scrolls: u64,
+    /// Frames made from the last one with new values for its bound opacities and transforms,
+    /// without a resolve or a build.
+    pub rebinds: u64,
 }
 
 /// Remembers what the last frame was made from and hands it back while nothing changed.
@@ -106,6 +110,7 @@ pub struct PresentStats {
 ///             list: DisplayList::default(),
 ///             resources: ResourceTable::new(),
 ///             diagnostics: Vec::new(),
+///             bindings: Vec::new(),
 ///         })
 ///     }
 /// }
@@ -123,6 +128,8 @@ pub struct Presenter {
     /// The last resolve asked for another one.
     busy: bool,
     current: Option<Arc<Frame>>,
+    /// The opacity and transform transitions of the last build that are still running.
+    bindings: Vec<Binding>,
     stats: PresentStats,
 }
 
@@ -147,7 +154,15 @@ impl Presenter {
             && self.revision == Some(input.revision)
             && let Some(frame) = &self.current
         {
-            return Ok(Arc::clone(frame));
+            let frame = Arc::clone(frame);
+            if self.bindings.is_empty() {
+                return Ok(frame);
+            }
+            let next = self.rebind(input.now_seconds, true).unwrap_or(frame);
+            if self.revision.is_some() {
+                return Ok(next);
+            }
+            // An animation ended on a value its element does not keep: build again now.
         }
         if media_changed {
             engine
@@ -160,9 +175,10 @@ impl Presenter {
             .resolve(input.now_seconds)
             .map_err(BuildListError::Source)?;
         self.stats.resolves = self.stats.resolves.saturating_add(1);
-        let build = engine
+        let mut build = engine
             .build_display_list()
             .map_err(BuildListError::Source)?;
+        self.bindings = std::mem::take(&mut build.bindings);
         build
             .list
             .validate_resources(&build.resources)
@@ -177,7 +193,10 @@ impl Presenter {
         });
         self.revision = Some(input.revision);
         self.current = Some(Arc::clone(&frame));
-        Ok(frame)
+        if self.bindings.is_empty() {
+            return Ok(frame);
+        }
+        Ok(self.rebind(input.now_seconds, false).unwrap_or(frame))
     }
 
     /// Scrolls the frame under `point` (document coordinates) by `by` (positive towards the end
@@ -196,6 +215,34 @@ impl Presenter {
         let current = self.current.as_ref()?;
         let moved = crate::domain::scroll::scroll_frame(current.placed.spatial(), frame, by)?;
         self.apply_scroll(moved)
+    }
+
+    /// The last frame with its bound opacities and transforms at `now`. A binding that has
+    /// ended is dropped; when it ended on a value its element does not keep and `stale_after`
+    /// is set, the next frame is built again.
+    fn rebind(&mut self, now: f64, stale_after: bool) -> Option<Arc<Frame>> {
+        let current = self.current.clone()?;
+        let mut placed = current.placed.clone();
+        for binding in &self.bindings {
+            if let Some(value) = binding.value_at(now) {
+                placed.bind(binding.node, &value);
+            }
+        }
+        let ended = self.bindings.iter().any(|b| !b.is_running(now) && !b.holds);
+        self.bindings.retain(|b| b.is_running(now));
+        if ended && stale_after {
+            self.revision = None;
+        }
+        let flat = placed.resolved().into_owned();
+        let frame = Arc::new(Frame {
+            placed,
+            flat,
+            resources: Arc::clone(&current.resources),
+            revision: current.revision,
+        });
+        self.stats.rebinds = self.stats.rebinds.saturating_add(1);
+        self.current = Some(Arc::clone(&frame));
+        Some(frame)
     }
 
     fn apply_scroll(&mut self, moved: Scrolled) -> Option<(Scrolled, NodeId)> {
@@ -221,6 +268,8 @@ impl Presenter {
     #[must_use]
     pub const fn wants_frame(&self) -> bool {
         self.busy
+            || !self.bindings.is_empty()
+            || (self.current.is_some() && self.revision.is_none())
     }
 
     /// The last frame presented, if any.
@@ -236,6 +285,7 @@ impl Presenter {
         self.revision = None;
         self.busy = false;
         self.current = None;
+        self.bindings.clear();
     }
 
     /// Work counters.
@@ -278,6 +328,7 @@ mod tests {
                 list: DisplayList::default(),
                 resources: ResourceTable::new(),
                 diagnostics: Vec::new(),
+                bindings: Vec::new(),
             })
         }
     }
@@ -385,6 +436,7 @@ mod scroll_tests {
                 list,
                 resources: ResourceTable::new(),
                 diagnostics: Vec::new(),
+                bindings: Vec::new(),
             })
         }
     }
