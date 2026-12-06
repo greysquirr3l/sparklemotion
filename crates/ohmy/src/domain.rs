@@ -50,6 +50,7 @@ pub mod shadow;
 pub mod spatial;
 pub mod split;
 pub mod stacking;
+pub mod template;
 pub mod text;
 pub mod timeline;
 pub mod transform;

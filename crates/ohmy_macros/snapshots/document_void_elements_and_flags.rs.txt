@@ -1,0 +1,42 @@
+fn snapshot() {
+    let _ = {
+        let mut nodes = ::std::vec::Vec::new();
+        {
+            let out = &mut nodes;
+            {
+                let mut element = ::ohmy::domain::template::TemplateElement::new(
+                    "input",
+                );
+                element
+                    .attributes
+                    .push((
+                        ::std::borrow::Cow::Borrowed("type"),
+                        ::std::borrow::Cow::Borrowed("checkbox"),
+                    ));
+                if let ::core::option::Option::Some(value) = ::ohmy::domain::template::AttributeValue::into_attribute(
+                    done,
+                ) {
+                    element
+                        .attributes
+                        .push((::std::borrow::Cow::Borrowed("checked"), value));
+                }
+                element
+                    .attributes
+                    .push((
+                        ::std::borrow::Cow::Borrowed("disabled"),
+                        ::std::borrow::Cow::Borrowed(""),
+                    ));
+                out.push(::ohmy::domain::template::TemplateNode::Element(element));
+            }
+            {
+                let element = ::ohmy::domain::template::TemplateElement::new("br");
+                out.push(::ohmy::domain::template::TemplateNode::Element(element));
+            }
+            {
+                let element = ::ohmy::domain::template::TemplateElement::new("hr");
+                out.push(::ohmy::domain::template::TemplateNode::Element(element));
+            }
+        }
+        ::ohmy::adapters::primary::document::DocumentTemplate::new(nodes)
+    };
+}

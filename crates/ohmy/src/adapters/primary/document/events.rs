@@ -65,6 +65,8 @@ pub(super) type Handler = Rc<dyn Fn(&DomEvent, &mut Window, &mut App)>;
 #[derive(Default)]
 pub(super) struct Handlers {
     list: Vec<(DomEventKind, String, Handler)>,
+    /// Handlers on one element each, from a template; replaced as a whole when it patches.
+    by_node: Vec<(DomEventKind, NodeId, Handler)>,
 }
 
 /// The longest ancestor chain followed; a deeper document is refused by the engine anyway.
@@ -89,6 +91,11 @@ impl Handlers {
         self.list.push((kind, selector, handler));
     }
 
+    /// Replaces the handlers that sit on single elements.
+    pub(super) fn set_node_handlers(&mut self, handlers: Vec<(DomEventKind, NodeId, Handler)>) {
+        self.by_node = handlers;
+    }
+
     /// The events to deliver for `kind` at `target`: one per handler whose selector matches
     /// the target or an ancestor, innermost first (the way the event bubbles).
     pub(super) fn deliveries(
@@ -99,12 +106,27 @@ impl Handlers {
         position: Option<Point>,
     ) -> Vec<(Handler, DomEvent)> {
         let mut out = Vec::new();
-        if !self.list.iter().any(|(k, _, _)| k.same_kind(kind)) {
+        let listened = self.list.iter().any(|(k, _, _)| k.same_kind(kind))
+            || self.by_node.iter().any(|(k, _, _)| k.same_kind(kind));
+        if !listened {
             return out;
         }
         for current in chain(engine, target) {
             for (k, selector, handler) in &self.list {
                 if k.same_kind(kind) && engine.matches(current, selector).unwrap_or(false) {
+                    out.push((
+                        Rc::clone(handler),
+                        DomEvent {
+                            kind: kind.clone(),
+                            target,
+                            current_target: current,
+                            position,
+                        },
+                    ));
+                }
+            }
+            for (k, node, handler) in &self.by_node {
+                if k.same_kind(kind) && *node == current {
                     out.push((
                         Rc::clone(handler),
                         DomEvent {

@@ -282,6 +282,14 @@ impl DocumentModel {
         Ok(())
     }
 
+    /// Replaces the handlers a template put on single elements.
+    pub(super) fn set_node_handlers(
+        &mut self,
+        handlers: Vec<(DomEventKind, crate::domain::ids::NodeId, Handler)>,
+    ) {
+        self.handlers.set_node_handlers(handlers);
+    }
+
     /// Records whether Shift was held on the last key press.
     pub(super) const fn set_shift(&mut self, shift: bool) {
         self.shift = shift;

@@ -62,6 +62,14 @@ pub enum EngineError {
     /// The document node and the root element cannot be removed.
     #[error("node {0:?} is the document root and cannot be removed")]
     RootNode(NodeId),
+    /// A node to insert before is not a child of the parent named with it.
+    #[error("node {node:?} is not a child of {parent:?}")]
+    NotAChild {
+        /// The node to insert before.
+        node: NodeId,
+        /// The parent.
+        parent: NodeId,
+    },
     /// The selector does not parse.
     #[error("selector {selector:?} does not parse")]
     InvalidSelector {

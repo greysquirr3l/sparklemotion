@@ -1,0 +1,23 @@
+error: use of deprecated constant `THEME::UNKNOWN_CSS_PROPERTY`: CSS at $DIR/tests/ui_document/fail_unknown_css_property.rs:5:32: `colr` is not a CSS property; did you mean `color`?
+ --> tests/ui_document/fail_unknown_css_property.rs:5:26
+  |
+5 | const THEME: &str = css!(".a { colr: teal }");
+  |                          ^^^^^^^^^^^^^^^^^^^
+  |
+note: the lint level is defined here
+ --> tests/ui_document/fail_unknown_css_property.rs:1:9
+  |
+1 | #![deny(deprecated)]
+  |         ^^^^^^^^^^
+
+error: use of deprecated constant `main::UNKNOWN_CSS_PROPERTY`: CSS at $DIR/tests/ui_document/fail_unknown_css_property.rs:9:39: `bakground` is not a CSS property; did you mean `background`?
+ --> tests/ui_document/fail_unknown_css_property.rs:9:16
+  |
+9 |         <style>".card { padding: 8px; bakground: white }"</style>
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: use of deprecated constant `main::UNKNOWN_CSS_PROPERTY`: CSS at $DIR/tests/ui_document/fail_unknown_css_property.rs:10:19: `margn` is not a CSS property; did you mean `margin`?
+  --> tests/ui_document/fail_unknown_css_property.rs:10:18
+   |
+10 |         <p style="margn: 0; color: red">"hi"</p>
+   |                  ^^^^^^^^^^^^^^^^^^^^^^

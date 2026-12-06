@@ -188,22 +188,21 @@ None.
 - CSS counters is parsed-but-ignored but `@supports (counter-increment: c)` is true. Fix: T08.
 <!-- matrix:end -->
 
-## SVG: unsupported, on purpose
+## SVG: drawn by ohmy
 
-The engine adapter builds blitz-dom without its `svg` feature. An `<img>` whose bytes are
-SVG, a CSS `url()` that points at one, and an inline `<svg>` element draw nothing: the image
-is reported once as `LoadError::Undecodable { what: "image" }` and keeps an empty box of the
-size given by `width` and `height`. Nothing in the matrix above is probed through SVG.
+Inline `<svg>`, an `<img>` whose bytes are SVG (or gzipped SVG), and a CSS `url()` to one are
+drawn. Blitz's own SVG support stays compiled out, because it parses with
+`usvg::Options::default()`, whose `<image href>` resolver reads any local path. ohmy parses
+and draws SVG with usvg and resvg itself, with options whose resolver reads no file and takes
+only raster `data:` images (see `docs/security.md`, "SVG"). Nothing in the matrix above is
+probed through SVG.
 
-The reason is security, not missing work. With the feature on, Blitz parses SVG with
-`usvg::Options::default()`, whose `<image href>` resolver calls `Path::exists` and
-`std::fs::read` on any path with no allowlist. A document could read a local image into its
-own rendering, and a FIFO as the path hangs the load. Blitz exposes no way to replace that
-resolver, and a scan of the SVG text cannot prove an inline `<svg>` safe, so the feature is
-off (see `docs/security.md`, "SVG").
-
-The hook that would allow turning it back on is an `ImageHrefResolver` passed through
-`usvg::Options`, which blitz-dom beta.4 does not offer. The cost today: no SVG icons or
-illustrations in documents. The pattern_lab pages hold no `<svg` and no `.svg` reference, so
-they are unaffected. Re-enable it only with a resolver that serves `data:` hrefs and refuses
-everything else, and with the FIFO tests in `engine/tests/hardening/svg.rs` as the check.
+- Inline `<svg>`: laid out like an image of its intrinsic size (`width`/`height`, else the
+  `viewBox`, else 300 by 150), sized by CSS like any replaced element, and drawn at its laid-out
+  size and the device scale. `currentColor` takes each element's computed `color`. `<style>`
+  inside the SVG applies; document CSS does not reach inside it (Stylo's servo build has no
+  `fill`/`stroke`).
+- Fetched SVG: drawn once at its intrinsic size and handed to Blitz as a PNG, so it is not
+  redrawn at the device scale.
+- `<image href>` takes PNG, JPEG, GIF and WebP `data:` URLs only; nested SVG, paths and other
+  URLs draw nothing. DTDs are refused.

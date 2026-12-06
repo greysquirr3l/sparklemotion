@@ -52,21 +52,11 @@ impl EngineDocument {
         name: &str,
         value: &str,
     ) -> Result<(), EngineError> {
-        let name = names::attribute(name)?;
         let tag = self
             .element(node)?
             .element_data()
             .map_or_else(String::new, |e| e.name.local.to_string());
-        self.check_attribute_value(&name, value)?;
-        // A `style` value is CSS, so it goes through the shim and its lengths are clamped the
-        // way a stylesheet's are, and the legacy length attributes Blitz maps to CSS are
-        // clamped the way the source scan clamps them.
-        let value = if name.eq_ignore_ascii_case("style") {
-            let shimmed = self.shim_inline(value)?;
-            Cow::Owned(clamp_css_text(shimmed.as_deref().unwrap_or(value))?)
-        } else {
-            clamp_attribute_text(tag.as_bytes(), name.as_bytes(), value)
-        };
+        let (name, value) = self.prepare_attribute(&tag, name, value)?;
         self.guard_mut("set_attribute", |doc| {
             doc.mutate()
                 .set_attribute(blitz_id(node), attr_name(&name), &value);
@@ -91,7 +81,11 @@ impl EngineDocument {
     }
 
     /// Keeps a password field's mask in step with its `value` and `type`.
-    fn after_attribute_change(&mut self, node: NodeId, name: &str) -> Result<(), EngineError> {
+    pub(super) fn after_attribute_change(
+        &mut self,
+        node: NodeId,
+        name: &str,
+    ) -> Result<(), EngineError> {
         if name.eq_ignore_ascii_case("value") {
             self.sync_password(node, true)?;
         } else if name.eq_ignore_ascii_case("type") {
@@ -100,6 +94,33 @@ impl EngineDocument {
             self.sync_password(node, false)?;
         }
         Ok(())
+    }
+
+    /// An attribute of a `tag` element as Blitz should get it: the name checked and in lower
+    /// case, and the value checked, shimmed and clamped the way the source scan treats it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidName`], [`EngineError::LimitExceeded`] or
+    /// [`EngineError::UnresolvableUrl`].
+    pub(super) fn prepare_attribute<'v>(
+        &mut self,
+        tag: &str,
+        name: &str,
+        value: &'v str,
+    ) -> Result<(String, Cow<'v, str>), EngineError> {
+        let name = names::attribute(name)?;
+        self.check_attribute_value(&name, value)?;
+        // A `style` value is CSS, so it goes through the shim and its lengths are clamped the
+        // way a stylesheet's are, and the legacy length attributes Blitz maps to CSS are
+        // clamped the way the source scan clamps them.
+        let value = if name.eq_ignore_ascii_case("style") {
+            let shimmed = self.shim_inline(value)?;
+            Cow::Owned(clamp_css_text(shimmed.as_deref().unwrap_or(value))?)
+        } else {
+            clamp_attribute_text(tag.as_bytes(), name.as_bytes(), value)
+        };
+        Ok((name, value))
     }
 
     /// Checks an attribute value the way the pre-parse scan checks the same attribute in
@@ -421,7 +442,7 @@ impl EngineDocument {
 
     /// True when the text under this node is a stylesheet: a `<style>` element, or a text
     /// node inside one.
-    fn holds_css(&self, id: blitz_dom::NodeId) -> bool {
+    pub(super) fn holds_css(&self, id: blitz_dom::NodeId) -> bool {
         let is_style = |id: blitz_dom::NodeId| {
             self.doc
                 .get_node(id)
@@ -462,24 +483,7 @@ impl EngineDocument {
     /// [`EngineError::InvalidName`] for a bad tag name, or [`EngineError::LimitExceeded`]
     /// when the document is at its node or depth limit.
     pub fn append_element(&mut self, parent: NodeId, tag: &str) -> Result<NodeId, EngineError> {
-        let tag = names::tag(tag)?;
-        self.element(parent)?;
-        self.check_growth(parent, 1)?;
-        self.check_siblings(parent)?;
-        // The estimate charges selectors against the element count, so an element the document
-        // has not held before can put it over the limit.
-        self.work
-            .try_raise_elements(self.work.elements().saturating_add(1), &self.limits)?;
-        self.mark_layout_stale();
-        let child = self.guard_mut("append_element", |doc| {
-            let mut edit = doc.mutate();
-            let name = QualName::new(None, ns!(html), LocalName::from(tag.as_str()));
-            let child = edit.create_element(name, Vec::new());
-            edit.append_children(blitz_id(parent), &[child]);
-            domain_id(child)
-        })?;
-        self.nodes = self.nodes.saturating_add(1);
-        Ok(child)
+        self.insert_element(parent, None, tag, &[])
     }
 
     /// Appends a text node to a parent and returns it. Text appended under a `<style>`
@@ -490,37 +494,13 @@ impl EngineDocument {
     /// Returns [`EngineError::NodeNotFound`], [`EngineError::NotAnElement`] (the parent), or
     /// [`EngineError::LimitExceeded`].
     pub fn append_text(&mut self, parent: NodeId, text: &str) -> Result<NodeId, EngineError> {
-        self.limits.check_text(text.len())?;
-        self.element(parent)?;
-        self.check_growth(parent, 1)?;
-        let original = text;
-        let mut shimmed = None;
-        let text = if self.holds_css(blitz_id(parent)) {
-            let sheet = self.shim_checked(original, None)?;
-            shimmed = sheet.shimmed;
-            self.work.try_add(sheet.checked.work, &self.limits)?;
-            sheet.checked.text.into_owned()
-        } else {
-            original.to_owned()
-        };
-        self.mark_layout_stale();
-        let child = self.guard_mut("append_text", |doc| {
-            let mut edit = doc.mutate();
-            let child = edit.create_text_node(&text);
-            edit.append_children(blitz_id(parent), &[child]);
-            domain_id(child)
-        })?;
-        self.nodes = self.nodes.saturating_add(1);
-        if let Some(out) = shimmed {
-            self.record_sheet(child, original, &out);
-        }
-        Ok(child)
+        self.insert_text(parent, None, text)
     }
 
     /// Checks that adding `count` nodes under `parent` stays inside the node and depth
     /// limits. The mutation API is a way around the pre-parse scan, so a caller that keeps
     /// appending would otherwise grow the tree without bound.
-    fn check_growth(&self, parent: NodeId, count: usize) -> Result<(), EngineError> {
+    pub(super) fn check_growth(&self, parent: NodeId, count: usize) -> Result<(), EngineError> {
         self.limits.check(
             LimitKind::NodeCount,
             widen(self.nodes.saturating_add(count)),
@@ -533,7 +513,7 @@ impl EngineDocument {
 
     /// Holds the widest sibling run to the cascade-cost estimate: adding one more element under
     /// `parent` is refused when it would put the estimate over [`LimitKind::SelectorWork`].
-    fn check_siblings(&self, parent: NodeId) -> Result<(), EngineError> {
+    pub(super) fn check_siblings(&self, parent: NodeId) -> Result<(), EngineError> {
         let children = &self.node(parent)?.children;
         // Counting the element children is linear, so it only runs when the cheap count of all
         // children could be a new high.

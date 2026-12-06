@@ -261,3 +261,11 @@ pub(super) fn engine_rejects(name: &str, value: &str) -> bool {
         || matches!(name, "container" | "container-type" | "container-name")
         || value_uses_anchor(value)
 }
+
+/// Every property the shim takes over from the engine: the dropped ones and the ignored ones.
+pub(super) fn handled() -> impl Iterator<Item = &'static str> {
+    DROPPED
+        .iter()
+        .map(|d| d.name)
+        .chain(IGNORED.iter().map(|(n, _)| *n))
+}

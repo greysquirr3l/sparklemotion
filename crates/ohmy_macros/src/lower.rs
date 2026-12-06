@@ -56,6 +56,11 @@ fn build(element: &Element) -> TokenStream {
         ),
         // Bound first so an operator expression binds correctly to the method chain.
         Kind::Dynamic { value } => (quote!(let #el = #value;), quote!(#el)),
+        // Only the document-mode parser makes HTML elements.
+        Kind::Html { .. } => (
+            TokenStream::new(),
+            quote_spanned!(element.span=> ::core::compile_error!("an HTML element in native `html!`")),
+        ),
     };
 
     if element.children.is_empty() {

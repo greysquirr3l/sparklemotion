@@ -3963,6 +3963,7 @@ dependencies = [
  "proptest",
  "read-fonts 0.41.0",
  "regex",
+ "resvg",
  "serde",
  "serde_json",
  "stylo",
@@ -3972,6 +3973,7 @@ dependencies = [
  "tiny-skia",
  "trybuild",
  "ttf-parser",
+ "usvg",
 ]
 
 [[package]]
@@ -3982,6 +3984,7 @@ version = "0.1.0"
 name = "ohmy_macros"
 version = "0.1.0"
 dependencies = [
+ "cssparser",
  "prettyplease",
  "proc-macro2",
  "quote",

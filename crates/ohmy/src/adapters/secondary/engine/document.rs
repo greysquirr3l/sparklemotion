@@ -156,6 +156,8 @@ pub struct EngineDocument {
     fetches: Arc<AtomicU64>,
     /// The fetch count when the last resolve started: answers up to it are taken in.
     drained: Cell<u64>,
+    /// The inline `<svg>` elements ohmy parsed, and their drawings (see `svg`).
+    pub(super) svgs: super::svg::SvgStore,
 }
 
 impl std::fmt::Debug for EngineOptions {
@@ -235,9 +237,9 @@ impl EngineDocument {
     /// document loads, and each cut is reported by
     /// [`take_resource_errors`](Self::take_resource_errors) as a [`LoadError::Unresolvable`].
     /// A number too large for float layout in CSS (`padding:1e38px`) or in an HTML length
-    /// attribute (`<table width=40000000>`) is clamped in place, keeping its sign and unit. An
-    /// SVG image or inline `<svg>` is not drawn: SVG support is compiled out (see
-    /// `docs/security.md`).
+    /// attribute (`<table width=40000000>`) is clamped in place, keeping its sign and unit. SVG
+    /// (an SVG image or an inline `<svg>`) is drawn by ohmy with options that read no file, not
+    /// by Blitz (see `docs/security.md`).
     ///
     /// # Errors
     ///
@@ -325,6 +327,7 @@ impl EngineDocument {
             secrets: super::password::Secrets::default(),
             fetches,
             drained: Cell::new(0),
+            svgs: super::svg::SvgStore::default(),
         };
         document.shim_parsed_tree()?;
         Ok(document)
@@ -572,6 +575,11 @@ impl EngineDocument {
             self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
         }
         if passwords && self.mask_new_passwords()? {
+            self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        }
+        // An `<svg>` needs its computed colours to be written out, and its new size one more
+        // layout.
+        if self.sync_svgs()? {
             self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
         }
         self.forms_synced();

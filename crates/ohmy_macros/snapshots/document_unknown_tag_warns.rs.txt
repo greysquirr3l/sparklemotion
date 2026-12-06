@@ -1,0 +1,30 @@
+fn snapshot() {
+    let _ = {
+        let mut nodes = ::std::vec::Vec::new();
+        {
+            let out = &mut nodes;
+            {
+                {
+                    #[deprecated(
+                        note = "`<blink>` is not an HTML element; custom elements need a hyphen, such as `<my-blink>`"
+                    )]
+                    const UNKNOWN_HTML_TAG: () = ();
+                    let () = UNKNOWN_HTML_TAG;
+                }
+                let mut element = ::ohmy::domain::template::TemplateElement::new(
+                    "blink",
+                );
+                {
+                    let out = &mut element.children;
+                    out.push(
+                        ::ohmy::domain::template::TemplateNode::Text(
+                            ::std::borrow::Cow::Borrowed("old"),
+                        ),
+                    );
+                }
+                out.push(::ohmy::domain::template::TemplateNode::Element(element));
+            }
+        }
+        ::ohmy::adapters::primary::document::DocumentTemplate::new(nodes)
+    };
+}

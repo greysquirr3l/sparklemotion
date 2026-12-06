@@ -9,14 +9,22 @@ use crate::ast::{Attr, AttrForm, Element, Kind, Node};
 /// A tag as written, before the shape rules run.
 pub(super) enum RawTag {
     Named(Ident),
-    Dynamic { value: Expr, span: Span },
+    Dynamic {
+        value: Expr,
+        span: Span,
+    },
+    /// A document-mode tag; the name may hold hyphens.
+    Html {
+        name: String,
+        span: Span,
+    },
 }
 
 impl RawTag {
     pub(super) fn span(&self) -> Span {
         match self {
             Self::Named(ident) => ident.span(),
-            Self::Dynamic { span, .. } => *span,
+            Self::Dynamic { span, .. } | Self::Html { span, .. } => *span,
         }
     }
 
@@ -25,6 +33,7 @@ impl RawTag {
         match self {
             Self::Named(ident) => ident.to_string(),
             Self::Dynamic { .. } => "@".to_owned(),
+            Self::Html { name, .. } => name.clone(),
         }
     }
 }
@@ -41,6 +50,10 @@ pub(super) fn resolve(
 
     let (kind, attrs) = match tag {
         RawTag::Dynamic { value, .. } => (Kind::Dynamic { value }, attrs),
+        // `parse_element` resolves document tags itself; this keeps the match whole.
+        RawTag::Html { name, span } => {
+            return super::html_shape::resolve_html(name, span, attrs, children);
+        }
         RawTag::Named(name) => match name.to_string().as_str() {
             "div" => (Kind::Div, attrs),
             "svg" => {
