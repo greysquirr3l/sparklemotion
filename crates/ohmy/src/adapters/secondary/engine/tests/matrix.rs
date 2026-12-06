@@ -23,6 +23,7 @@
 mod probe;
 mod rows_rules;
 mod rows_selectors;
+mod rows_timelines;
 mod rows_values;
 
 use probe::Row;
@@ -348,14 +349,10 @@ fn the_engine_supports_defects_are_answered_truthfully_through_the_shim() {
         ("(position: sticky)", false, "T12 (document-input)"),
         (
             "(animation-timeline: scroll())",
-            false,
+            true,
             "T14 (css-animations)",
         ),
-        (
-            "(animation-timeline: view())",
-            false,
-            "T14 (css-animations)",
-        ),
+        ("(animation-timeline: view())", true, "T14 (css-animations)"),
         (
             "(counter-increment: c)",
             false,

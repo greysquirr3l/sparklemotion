@@ -3,8 +3,9 @@
 use std::time::Duration;
 
 use gpui::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-    TestAppContext, VisualTestContext, Window, div,
+    AppContext as _, Context, Entity, IntoElement, Modifiers, ParentElement as _, Render,
+    ScrollDelta, ScrollEvent, Styled as _, TestAppContext, TouchPhase, VisualTestContext, Window,
+    div, point, px,
 };
 
 use super::{HtmlDocument, Sizing};
@@ -246,4 +247,41 @@ fn animation_individual_transforms_transition_independently() {
     assert_eq!(computed(&page, vcx, "t", "translate"), "100px 20px");
     assert_eq!(computed(&page, vcx, "t", "rotate"), "67.5deg");
     assert_eq!(computed(&page, vcx, "t", "scale"), "2");
+}
+
+#[test]
+fn animation_wheel_scrolling_drives_a_scroll_timeline_with_no_time_passing() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        "<div class=scroller id=s><header class=appbar id=bar>Messages</header>\
+         <main style='height:1000px'>content</main></div>",
+        "html,body { margin: 0 }\
+         .scroller { height: 300px; overflow-y: auto; scroll-timeline-name: --page }\
+         .appbar { position:sticky;top:0;box-sizing:border-box;height:152px;\
+           animation:collapse linear both;animation-timeline:--page;animation-range:0 100px }\
+         @keyframes collapse { to { height: 64px } }",
+    );
+    let height = |vcx: &VisualTestContext| {
+        let bar = node(&page, vcx, "bar");
+        vcx.read(|cx| {
+            page.read(cx)
+                .handle()
+                .read(cx, |doc| doc.rect_of(bar).map(|r| r.size.height.0))
+                .expect("laid out")
+        })
+    };
+    assert_eq!(height(vcx), 152.0);
+    for (dy, expected) in [(50.0, 108.0), (50.0, 64.0), (100.0, 64.0), (-150.0, 108.0)] {
+        vcx.simulate_event(ScrollEvent {
+            position: point(px(10.0), px(200.0)),
+            delta: ScrollDelta::Pixels(point(px(0.0), px(-dy))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+            ..ScrollEvent::default()
+        });
+        vcx.run_until_parked();
+        assert_eq!(height(vcx), expected, "after scrolling {dy}px");
+    }
+    assert!(!wants_frame(&page, vcx), "no clock-driven frames");
 }

@@ -128,3 +128,21 @@ pub struct Diagnostic {
     /// Where it is.
     pub location: SourceLocation,
 }
+
+/// A `@keyframes` rule, reported for the animations ohmy runs itself.
+///
+/// Those are the scroll-driven ones, whose progress the engine cannot compute. Unlike an
+/// [`ExtractedRule`] it stays in the stylesheet, where the engine runs time-driven animations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyframesRule {
+    /// The animation name, unquoted.
+    pub name: String,
+    /// The `@media`, `@supports` and `@layer` headers around it, outermost first, as the shim
+    /// rewrote them.
+    pub conditions: Vec<String>,
+    /// One entry per keyframe block, in source order: `selectors` holds its single keyframe
+    /// selector list as written (`from`, `50%, 75%`).
+    pub frames: Vec<ExtractedStyle>,
+    /// Where its at-keyword starts in the original text.
+    pub location: SourceLocation,
+}

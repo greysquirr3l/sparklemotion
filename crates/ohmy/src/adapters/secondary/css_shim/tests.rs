@@ -221,8 +221,17 @@ fn shim_answers_supports_from_the_capability_table() {
     let f = conditions::SUPPORTS_FALSE;
     let t = conditions::SUPPORTS_TRUE;
     let cases = [
-        ("(animation-timeline: scroll())", f.to_owned()),
-        ("(animation-timeline: view())", f.to_owned()),
+        // The engine parses these and says true, which is now honest: its answer stands.
+        (
+            "(animation-timeline: scroll())",
+            "(animation-timeline: scroll())".to_owned(),
+        ),
+        (
+            "(animation-timeline: view())",
+            "(animation-timeline: view())".to_owned(),
+        ),
+        ("(scroll-timeline-name: --s)", t.to_owned()),
+        ("(animation-range: entry 0% exit 100%)", t.to_owned()),
         (
             "(animation-timeline: auto)",
             "(animation-timeline: auto)".to_owned(),
@@ -263,6 +272,11 @@ fn shim_answers_supports_from_the_capability_table() {
     }
     let earlier = today.with(Capability::AccentColor, false);
     assert_eq!(shim_supports_condition("(accent-color: red)", earlier), f);
+    let before = today.with(Capability::ScrollDrivenAnimations, false);
+    assert_eq!(
+        shim_supports_condition("(animation-timeline: scroll())", before),
+        f
+    );
     let later = today.with(Capability::PositionSticky, true);
     // The engine parses `position: sticky`, so once it works the engine's answer stands.
     assert_eq!(
@@ -273,8 +287,8 @@ fn shim_answers_supports_from_the_capability_table() {
 
 #[test]
 fn shim_rewrites_supports_rules_in_stylesheets() {
-    let css = "@supports (animation-timeline: scroll()) { .h { animation: a } }\
-               @supports not (animation-timeline: scroll()) { .h { position: fixed } }";
+    let css = "@supports (container-type: inline-size) { .h { animation: a } }\
+               @supports not (container-type: inline-size) { .h { position: fixed } }";
     let out = shim(css);
     assert_eq!(
         out.css,

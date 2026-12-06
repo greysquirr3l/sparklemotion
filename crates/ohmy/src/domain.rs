@@ -50,6 +50,7 @@ pub mod spatial;
 pub mod split;
 pub mod stacking;
 pub mod text;
+pub mod timeline;
 pub mod transform;
 pub mod utf16;
 pub mod validity;

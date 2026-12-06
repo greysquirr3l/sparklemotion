@@ -544,6 +544,12 @@ impl EngineDocument {
         self.drained.set(fetched);
         self.layout_stale.set(false);
         self.resolved.set(true);
+        // Scroll-driven animations read the layout and scroll offsets just settled, so they run
+        // after it; a changed value needs one more pass.
+        if self.run_scroll_timelines()? {
+            self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+            self.layout_stale.set(false);
+        }
         self.report_undecoded_images();
         Ok(())
     }

@@ -91,6 +91,13 @@ with `computed_style(node, "--ohmy-<property>")`.
 | `anchor-name`, `anchor-scope`, `position-anchor`, `position-try`, `position-try-order`, `position-visibility` | no | T19 |
 | `text-wrap`, `text-wrap-style` | yes | T08 (known gap) |
 
+One declaration is added rather than moved: after an `animation-timeline` that names a scroll
+or view timeline the shim writes `animation-duration:0s`. The engine would otherwise run an
+animation that has a duration on the clock as well, and an engine animation outranks the inline
+overrides ohmy writes for the scroll-driven one (`engine/timelines.rs`). A single-iteration
+scroll-driven animation spans its whole range whatever its duration says, so nothing is lost;
+a later `animation` shorthand resets the timeline to `auto` along with the duration.
+
 Two more properties move though the engine parses them: `appearance` and `-webkit-appearance`.
 Stylo keeps them behind a Servo pref that is off, so they parse and are never applied. The document
 view reads `--ohmy-appearance` (and `--ohmy--webkit-appearance`) to turn a control's native look
@@ -197,7 +204,7 @@ document takes it from `EngineOptions::capabilities`, and `css_capabilities()` r
 | `PopoverOpen` | `:popover-open` | false | T19 (window-integration) |
 | `Open` | `:open` | false | T19 |
 | `AnchorPositioning` | `anchor-name`, `position-anchor`, `anchor()`, `anchor-size()`, `position-area`, `position-try*` | false | T19 |
-| `ScrollDrivenAnimations` | `scroll-timeline-*`, `view-timeline-*`, `timeline-scope`, `animation-range*`, `animation-timeline: scroll()` / `view()` / a named timeline | false | T14 (css-animations) |
+| `ScrollDrivenAnimations` | `scroll-timeline-*`, `view-timeline-*`, `timeline-scope`, `animation-range*`, `animation-timeline: scroll()` / `view()` / a named timeline | true | T14 (css-animations) |
 | `StartingStyle` | `@starting-style` | false | T14 |
 | `PositionSticky` | `position: sticky` | true in `HtmlDocument` | T12 (document-input) |
 | `ScrollPadding` | `scroll-padding*`, `scroll-margin*` | true in `HtmlDocument` (`scroll-padding-top` of the document) | T12 |

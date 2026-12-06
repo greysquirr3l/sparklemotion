@@ -17,7 +17,8 @@ use super::edit::{Edit, apply_within};
 use super::extract::{self, Collect};
 use super::properties::{MOVED_PREFIX, dropped_property, value_uses_anchor};
 use super::report::{
-    Diagnostic, DiagnosticKind, ExtractedKind, ExtractedRule, Severity, SourceLocation,
+    Diagnostic, DiagnosticKind, ExtractedKind, ExtractedRule, KeyframesRule, Severity,
+    SourceLocation,
 };
 use super::selectors;
 use super::{ShimEnvironment, ShimLimits};
@@ -49,6 +50,9 @@ pub(super) struct Walked {
     pub(super) edits: Vec<Edit>,
     pub(super) media_dependent: bool,
     pub(super) extracted: Vec<ExtractedRule>,
+    pub(super) keyframes: Vec<KeyframesRule>,
+    /// A declaration asks for a scroll-driven animation or names a timeline.
+    pub(super) scroll_driven: bool,
     pub(super) diagnostics: Vec<Diagnostic>,
 }
 
@@ -257,6 +261,18 @@ impl Walker<'_> {
             return;
         }
         let lower = name.to_ascii_lowercase();
+        let value = self.css.get(colon_end..end).unwrap_or_default();
+        if super::properties::declaration_capability(&lower, value)
+            == Some(super::Capability::ScrollDrivenAnimations)
+        {
+            self.walked.scroll_driven = true;
+            // The engine would run an animation with a duration on the clock too, and an
+            // animation outranks the overrides ohmy writes. With no duration it skips the
+            // animation, which spans its whole range whatever its duration says.
+            if lower == "animation-timeline" {
+                self.edit(Edit::fixed(end, end, ";animation-duration:0s"));
+            }
+        }
         let moves = dropped_property(&lower).is_some()
             || super::properties::ignored_property(&lower)
             || self.css.get(colon_end..end).is_some_and(value_uses_anchor);
@@ -387,6 +403,8 @@ impl Walker<'_> {
                 );
             }
             "keyframes" | "-webkit-keyframes" if group.is_some() => {
+                let name = self.css.get(prelude.0..prelude.1).unwrap_or_default();
+                self.report_keyframes(parser, depth, name, start);
                 self.descend(parser, depth, Body::Keyframes, start);
             }
             // Any other block (`@font-face`, `@property`, `@page`, unknown rules) is passed
@@ -428,6 +446,54 @@ impl Walker<'_> {
         self.conditions.push(header);
         self.descend(parser, depth, body, header.0);
         self.conditions.pop();
+    }
+
+    /// Records the keyframes of a `@keyframes` block, leaving the parser where it was so the
+    /// block is then walked (and rewritten) as before.
+    fn report_keyframes(
+        &mut self,
+        parser: &mut Parser<'_>,
+        depth: usize,
+        name: &str,
+        start: usize,
+    ) {
+        let name = name
+            .trim()
+            .trim_matches(|c| c == '"' || c == '\'')
+            .to_owned();
+        if name.is_empty() {
+            return;
+        }
+        let conditions = self
+            .conditions
+            .iter()
+            .map(|(s, e)| {
+                apply_within(self.css, *s, *e, &self.walked.edits)
+                    .trim()
+                    .to_owned()
+            })
+            .collect();
+        let with = Collect {
+            css: self.css,
+            max_depth: self.max_depth.saturating_sub(depth),
+            incomplete: Cell::new(false),
+        };
+        let mut frames = Vec::new();
+        let state = parser.state();
+        let read = parser.parse_nested_block(|inner| {
+            extract::collect(inner, &with, &mut Vec::new(), 0, &mut frames);
+            Ok::<(), ParseError<()>>(())
+        });
+        parser.reset(&state);
+        if read.is_err() || with.incomplete.get() {
+            self.note(DiagnosticKind::NestingLimit, start);
+        }
+        self.walked.keyframes.push(KeyframesRule {
+            name,
+            conditions,
+            frames,
+            location: SourceLocation::of(self.css, start),
+        });
     }
 
     /// Takes an at-rule out of the stylesheet and records what it held.

@@ -106,7 +106,7 @@ Outside the generated table, these are known and not being chased:
 ## Matrix
 
 <!-- matrix:start -->
-Totals with the shim: 35 supported, 8 parsed-but-ignored, 10 unsupported, 3 unknown.
+Totals with the shim: 41 supported, 6 parsed-but-ignored, 6 unsupported, 3 unknown.
 
 Totals for the engine alone: 27 supported, 11 parsed-but-ignored, 15 unsupported, 3 unknown.
 
@@ -134,12 +134,12 @@ Totals for the engine alone: 27 supported, 11 parsed-but-ignored, 15 unsupported
 | `caret-color` | supported | supported | `(caret-color: red)` | true; honest | true; honest | - | computed value reaches the style; the caret is painted by T13 |
 | `accent-color` | unsupported | supported | `(accent-color: red)` | false; honest | true; honest | - | the engine drops the declaration; the shim moves it to `--ohmy-accent-color`, whose computed colour the display list paints check boxes, radio buttons and range sliders with |
 | `field-sizing: content` | unsupported | supported | `(field-sizing: content)` | false; honest | true; honest | - | a five-line textarea with `field-sizing: content` grows past its default two rows; the shim moves the declaration to `--ohmy-field-sizing` and the engine sizes the field on resolve |
-| `scroll-timeline-name` | unsupported | unsupported | `(scroll-timeline-name: --s)` | false; honest | false; honest | T14 (animations) | declaration parse only |
-| `animation-timeline` | parsed-but-ignored | parsed-but-ignored | `(animation-timeline: scroll())` | true; DEFECT: claims support | false; honest | T14 (animations) | animation with `scroll()` is not time-driven (opacity at 0.5s is not 0.5) |
-| `animation-range` | unsupported | unsupported | `(animation-range: entry 0% exit 100%)` | false; honest | false; honest | T14 (animations) | declaration parse only |
-| view() timeline | parsed-but-ignored | parsed-but-ignored | `(animation-timeline: view())` | true; DEFECT: claims support | false; honest | T14 (animations) | animation with `view()` is not time-driven (opacity at 0.5s is not 0.5) |
-| view() named ranges (entry, cover, contain, exit) | unsupported | unsupported | `(animation-range: contain 0% cover 50%)` | false; honest | false; honest | T14 (animations) | declaration parse only |
-| `timeline-scope` | unsupported | unsupported | `(timeline-scope: --s)` | false; honest | false; honest | T14 (animations) | declaration parse only |
+| `scroll-timeline-name` | unsupported | supported | `(scroll-timeline-name: --s)` | false; honest | true; honest | - | a named scroll timeline is half way at half the scroll range |
+| `animation-timeline` | parsed-but-ignored | supported | `(animation-timeline: scroll())` | true; DEFECT: claims support | true; honest | - | `scroll()` follows the nearest scroller, and a duration does not put it on the clock |
+| `animation-range` | unsupported | supported | `(animation-range: entry 0% exit 100%)` | false; honest | true; honest | - | `0 100px` is half way at 50px of scroll |
+| view() timeline | parsed-but-ignored | supported | `(animation-timeline: view())` | true; DEFECT: claims support | true; honest | - | half way through its cover range as the subject crosses the scrollport |
+| view() named ranges (entry, cover, contain, exit) | unsupported | supported | `(animation-range: contain 0% cover 50%)` | false; honest | true; honest | - | `contain 0% contain 100%` is half way in the middle of the contain range |
+| `timeline-scope` | unsupported | supported | `(timeline-scope: --s)` | false; honest | true; honest | - | an element outside the scroller reads a view timeline hoisted to `body` |
 | `anchor-name` | unsupported | unsupported | `(anchor-name: --a)` | false; honest | false; honest | T19 (anchor positioning) | declaration parse only |
 | `position-anchor` | unsupported | unsupported | `(position-anchor: --a)` | false; honest | false; honest | T19 (anchor positioning) | declaration parse only |
 | `anchor()` | unsupported | unsupported | `(top: anchor(bottom))` | false; honest | false; honest | T19 (anchor positioning) | box with `top: anchor(bottom)` lands under its anchor at 50,60 |

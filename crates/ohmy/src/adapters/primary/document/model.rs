@@ -237,6 +237,10 @@ impl DocumentModel {
         if let Err(error) = synced {
             cx.emit(DocumentEvent::Failed(error.to_string()));
         }
+        // Scroll-linked animations follow the offset, so the moved frame is not enough.
+        if self.engine.has_scroll_driven_animations() {
+            self.revision = self.revision.wrapping_add(1);
+        }
         self.observe();
         cx.notify();
     }

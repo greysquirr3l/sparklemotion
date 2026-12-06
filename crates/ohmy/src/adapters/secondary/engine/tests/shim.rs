@@ -186,7 +186,11 @@ fn shim_supports_answers_and_the_guides_fallbacks_run() {
                @supports (accent-color: red){#a{height:40px}}\
                @supports not ((position: sticky) or (counter-increment: c)){#s{height:15px}}";
     let doc = page(html, css);
-    assert_eq!(height(&doc, "h"), 20.0, "the scroll-timeline fallback runs");
+    assert_eq!(
+        height(&doc, "h"),
+        50.0,
+        "scroll-driven animations are implemented"
+    );
     assert_eq!(
         height(&doc, "v"),
         30.0,
@@ -198,13 +202,25 @@ fn shim_supports_answers_and_the_guides_fallbacks_run() {
         "accent-color is implemented through `--ohmy-accent-color`"
     );
     assert_eq!(height(&doc, "s"), 15.0);
-    assert!(!doc.supports("(animation-timeline: scroll())"));
+    assert!(doc.supports("(animation-timeline: scroll())"));
+    assert!(
+        !doc.supports("(position: sticky)"),
+        "the bare engine has no sticky"
+    );
     assert!(doc.supports("selector(:focus-within)"));
     assert!(doc.supports("(display: grid)"));
 
-    let later = Capabilities::default().with(Capability::ScrollDrivenAnimations, true);
-    let doc = page_with(html, css, EngineOptions::default().with_capabilities(later));
-    assert_eq!(height(&doc, "h"), 50.0, "a flipped capability answers true");
+    let earlier = Capabilities::default().with(Capability::ScrollDrivenAnimations, false);
+    let doc = page_with(
+        html,
+        css,
+        EngineOptions::default().with_capabilities(earlier),
+    );
+    assert_eq!(
+        height(&doc, "h"),
+        20.0,
+        "while the capability is off the guide's fallback runs"
+    );
 }
 
 #[test]

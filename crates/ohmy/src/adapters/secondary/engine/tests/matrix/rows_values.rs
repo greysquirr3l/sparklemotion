@@ -21,22 +21,6 @@ fn colour(value: &str) -> Observation {
     computed_changes("color", value, "color")
 }
 
-/// A time-driven animation is half way at 0.5s. A scroll or view timeline that is honoured
-/// would not be, so any other opacity shows the timeline took over.
-fn timeline_honoured(timeline: &str) -> Observation {
-    let css = format!(
-        "@keyframes f{{from{{opacity:0}}to{{opacity:1}}}}\
-         #t{{opacity:0.25;animation:f 1s linear both;animation-timeline:{timeline}}}"
-    );
-    let mut p = page("<body><div id=t></div></body>", &css);
-    p.resolve(0.5);
-    let opacity: f32 = p.computed("t", "opacity").parse().unwrap_or(f32::NAN);
-    obs(
-        bare().declaration_is_valid("animation-timeline", timeline),
-        seen((opacity - 0.5).abs() > 0.1),
-    )
-}
-
 fn width_of(css: &str, html: &str) -> f32 {
     page(html, css).w("t")
 }
@@ -67,7 +51,7 @@ fn anchored() -> super::probe::Page {
 }
 
 pub fn rows() -> Vec<Row> {
-    vec![
+    let mut rows = vec![
         row(
             "`translate`",
             "(translate: 10px 20px)",
@@ -226,48 +210,9 @@ pub fn rows() -> Vec<Row> {
                 obs(parsed, seen(content > fixed))
             },
         ),
-        row(
-            "`scroll-timeline-name`",
-            "(scroll-timeline-name: --s)",
-            "T14 (animations)",
-            "declaration parse only",
-            || computed_changes("scroll-timeline-name", "--s", "scroll-timeline-name"),
-        ),
-        row(
-            "`animation-timeline`",
-            "(animation-timeline: scroll())",
-            "T14 (animations)",
-            "animation with `scroll()` is not time-driven (opacity at 0.5s is not 0.5)",
-            || timeline_honoured("scroll()"),
-        ),
-        row(
-            "`animation-range`",
-            "(animation-range: entry 0% exit 100%)",
-            "T14 (animations)",
-            "declaration parse only",
-            || computed_changes("animation-range", "entry 0% exit 100%", "animation-range"),
-        ),
-        row(
-            "view() timeline",
-            "(animation-timeline: view())",
-            "T14 (animations)",
-            "animation with `view()` is not time-driven (opacity at 0.5s is not 0.5)",
-            || timeline_honoured("view()"),
-        ),
-        row(
-            "view() named ranges (entry, cover, contain, exit)",
-            "(animation-range: contain 0% cover 50%)",
-            "T14 (animations)",
-            "declaration parse only",
-            || computed_changes("animation-range", "contain 0% cover 50%", "animation-range"),
-        ),
-        row(
-            "`timeline-scope`",
-            "(timeline-scope: --s)",
-            "T14 (animations)",
-            "declaration parse only",
-            || computed_changes("timeline-scope", "--s", "timeline-scope"),
-        ),
+    ];
+    rows.extend(super::rows_timelines::rows());
+    rows.extend(vec![
         row(
             "`anchor-name`",
             "(anchor-name: --a)",
@@ -547,5 +492,6 @@ pub fn rows() -> Vec<Row> {
                 )
             },
         ),
-    ]
+    ]);
+    rows
 }
