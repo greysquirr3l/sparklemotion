@@ -73,6 +73,7 @@ mod snapshot;
 mod sniff;
 mod starting_style;
 mod states;
+mod svg;
 mod text_input;
 mod timelines;
 mod validity;

@@ -13,7 +13,7 @@ authors.workspace = true
 
 [features]
 default = []
-document = ["dep:regex", "dep:blitz-dom", "dep:blitz-html", "dep:blitz-traits", "dep:stylo_dom", "dep:stylo_static_prefs", "dep:libc", "dep:parley", "dep:cssparser", "dep:style"]
+document = ["dep:regex", "dep:blitz-dom", "dep:blitz-html", "dep:blitz-traits", "dep:stylo_dom", "dep:stylo_static_prefs", "dep:libc", "dep:parley", "dep:cssparser", "dep:style", "dep:usvg", "dep:resvg"]
 raster-effects = ["dep:tiny-skia", "dep:ttf-parser"]
 hot-reload = []
 serde = ["dep:serde"]
@@ -61,7 +61,7 @@ workspace = true
 [dependencies]
 gpui.workspace = true
 ohmy_macros = { version = "0.1.0", path = "../ohmy_macros" }
-# Blitz's default features minus `svg`. With `svg` on, usvg resolves `<image href>` inside any SVG
+# Blitz's default features minus `svg` (ohmy draws SVG itself, see `usvg` below). With `svg` on, usvg resolves `<image href>` inside any SVG
 # the engine meets by calling Path::exists and std::fs::read on the path, with no allowlist,
 # which reads local files (and blocks on a FIFO). Blitz has no hook to replace that resolver, so
 # SVG stays off. Re-check this list when Blitz is bumped: a new default feature is not picked up.
@@ -109,6 +109,10 @@ tiny-skia = { version = "=0.12.0", optional = true, default-features = false, fe
 # Cargo.lock through gpui-pre, so it adds no crate to the graph. `variable-fonts` sets the axis
 # values a run was shaped with; it is code inside ttf-parser and pulls in no dependency.
 ttf-parser = { version = "0.25.1", optional = true, default-features = false, features = ["std", "variable-fonts"] }
+# SVG, parsed and drawn by ohmy with options that read no files (see `engine/svg.rs`): the versions
+# gpui-pre already links, so they add no crate. Blitz's own SVG support stays off (above).
+usvg = { version = "=0.49.0", optional = true, default-features = false, features = ["text", "svgz"] }
+resvg = { version = "=0.49.0", optional = true, default-features = false, features = ["text", "raster-images"] }
 thiserror = "2.0.21"
 serde = { version = "1.0.229", optional = true, features = ["derive", "rc"] }
 

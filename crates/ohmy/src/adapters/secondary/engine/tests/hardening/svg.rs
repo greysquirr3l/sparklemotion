@@ -1,6 +1,7 @@
-//! SVG is compiled out of the engine, because usvg resolves `<image href>` inside any SVG it
-//! parses by calling `Path::exists` and `std::fs::read` on the path, with no allowlist, and
-//! Blitz offers no way to replace that resolver.
+//! Blitz's SVG support is compiled out of the engine, because usvg resolves `<image href>` inside
+//! any SVG it parses by calling `Path::exists` and `std::fs::read` on the path, with no
+//! allowlist, and Blitz offers no way to replace that resolver. ohmy draws SVG itself, with usvg
+//! options whose resolver reads no file (`engine/svg.rs`); these tests hold it to that.
 //!
 //! The detector is a FIFO. Reading a file from an SVG would open it, and opening a FIFO for
 //! reading waits for a writer that never comes, so a regression shows up as a document that
@@ -132,7 +133,7 @@ fn hardening_svg_an_svg_the_loader_returns_is_never_opened() {
 }
 
 #[test]
-fn hardening_svg_an_svg_image_is_reported_and_leaves_an_empty_box() {
+fn hardening_svg_an_svg_image_is_drawn_without_its_image_href() {
     let loader = MapLoader::new([("/pic.svg", svg_with_image("a.png").into_bytes())]);
     let mut doc = EngineDocument::from_html(
         "<img id=i src=pic.svg width=10 height=10>",
@@ -142,16 +143,19 @@ fn hardening_svg_an_svg_image_is_reported_and_leaves_an_empty_box() {
     doc.resolve(0.0).expect("resolves");
     let img = doc.element_by_id("i").expect("img");
     assert_eq!(doc.rect_of(img).expect("box").size.width.0, 10.0);
-    assert!(doc.take_resource_errors().iter().any(|e| matches!(
-        e,
-        crate::adapters::secondary::engine::LoadError::Undecodable { what: "image", .. }
-    )));
+    assert!(
+        !doc.take_resource_errors().iter().any(|e| matches!(
+            e,
+            crate::adapters::secondary::engine::LoadError::Undecodable { what: "image", .. }
+        )),
+        "the SVG decodes, as a PNG ohmy drew"
+    );
 }
 
 #[test]
 fn hardening_svg_the_documents_that_ship_with_ohmy_need_no_svg() {
     // The pattern lab pages are the largest documents the project renders. None of them
-    // holds an `<svg` or an `.svg` reference, so dropping SVG costs them nothing.
+    // holds an `<svg` or an `.svg` reference.
     let doc = EngineDocument::from_html("<p>no svg here</p>", EngineOptions::default());
     assert!(doc.is_ok());
 }

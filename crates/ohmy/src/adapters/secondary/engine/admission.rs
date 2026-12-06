@@ -147,7 +147,20 @@ impl Admission {
                     Ok(Admitted { bytes, refused })
                 }
             }
-            Kind::Svg => Ok(Admitted::unchanged(bytes)),
+            // Blitz cannot draw SVG (its support reads local files, so it is compiled out):
+            // ohmy parses it with options that read none and hands Blitz a PNG. SVG that does
+            // not parse goes on unchanged and fails to decode, which is reported.
+            Kind::Svg => super::svg::transcode(&bytes).map_or_else(
+                || Ok(Admitted::unchanged(bytes)),
+                |png| {
+                    let dims = match classify(&png) {
+                        Kind::Image(dims) => dims,
+                        _ => None,
+                    };
+                    self.admit_image(url, dims)
+                        .map(|()| Admitted::unchanged(png))
+                },
+            ),
             Kind::Other => self.admit_text(url, bytes),
         }
     }

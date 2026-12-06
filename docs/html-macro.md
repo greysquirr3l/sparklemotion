@@ -231,8 +231,9 @@ link.
   Rust 1.88), which terminals and editors make clickable. A non-raw string
   with escapes cannot be mapped exactly, so its messages name the line and column within the
   string.
-- Inline `<svg>` is not drawn: SVG is compiled out of the engine because its SVG library reads
-  local files named by `<image href>` with no hook to stop it (see `crates/ohmy/Cargo.toml`).
-  SVG names are taken in lower case.
+- Inline `<svg>` is drawn by ohmy, not Blitz (whose SVG support reads local files named by
+  `<image href>`; see `docs/security.md`). Write SVG names in lower case (`viewbox`,
+  `<lineargradient>`): the engine restores the capitals SVG needs when it draws. Document CSS
+  does not style the inside of an `<svg>`; `<style>` inside it and `currentColor` do.
 - A failed patch (an engine limit, a refused attribute value) empties the body and the next
   patch mounts the template afresh.

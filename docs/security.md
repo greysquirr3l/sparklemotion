@@ -205,7 +205,7 @@ repository). Run against the six pattern_lab pages: all six pass, with the wides
 and selector weight printed for each (`OHMY_FIXTURE_DIR=... cargo test -p ohmy --features
 document --lib -- hardening_rewrite_real_pages --nocapture`).
 
-### SVG: unsupported
+### SVG: drawn by ohmy, never by Blitz
 
 blitz-dom parses SVG (an `<img>` of SVG bytes, a CSS `url()` to one, an inline `<svg>`) with
 `usvg::Options::default()`. That options value resolves an `<image href>` by calling
@@ -213,28 +213,43 @@ blitz-dom parses SVG (an `<img>` of SVG bytes, a CSS `url()` to one, an inline `
 holding `<image href="/some/file">` decoded any readable image file into the rendering, and
 pointing the href at a FIFO hung `from_html` for good. The same happens through an inline
 `<svg><image href=...>`, a CSS `background:url(data:image/svg+xml,...)`, and any SVG a loader
-returns. Blitz has no hook to replace the resolver and the crate cannot be patched here.
-
-Two options were weighed. Sanitising every SVG byte stream and inline `<svg>` subtree would
-have to cover `<image href>` and `xlink:href`, `<use>` to external files, `<feImage>`,
-`<pattern>`, `<mask>`, `<filter>` and CSS `url()` inside SVG `style`, and an inline subtree is
-serialised and re-parsed by Blitz after the HTML scan, so the proof would rest on a second
-tokenizer that must agree with usvg's XML parser. That cannot be shown safe. The option taken
-is to build blitz-dom without its `svg` feature (`crates/ohmy/Cargo.toml` lists the other
+returns. Blitz has no hook to replace the resolver and the crate cannot be patched here, so
+blitz-dom is still built without its `svg` feature (`crates/ohmy/Cargo.toml` lists the other
 default features by hand; re-check the list when Blitz is bumped).
 
-What this costs: no SVG anywhere in a document. An SVG image keeps an empty box of the size
-given by `width` and `height` and is reported once as `Undecodable { what: "image" }`; an
-inline `<svg>` is an unknown element. The pattern_lab pages hold no `<svg` and no `.svg`
-reference. To turn SVG back on, Blitz would need to accept an `ImageHrefResolver` (a `usvg`
-`Options` field) that serves `data:` hrefs and refuses the rest. `docs/css-support-matrix.md`
-records SVG as unsupported.
+Sanitising SVG before Blitz parses it was rejected: it would have to agree with usvg's XML
+parser on every form of `href`, which cannot be shown safe. Instead ohmy parses and draws SVG
+itself (`engine/svg.rs`) with the usvg and resvg that gpui-pre already links, and builds the
+`usvg::Options` it parses with:
+
+- the string resolver refuses every `href` that is not a `data:` URL, so no path, `file:` URL
+  or other URL reaches the file system: safe by construction, not by filtering;
+- the data resolver takes only `image/png`, `image/jpeg`, `image/gif` and `image/webp`, and
+  refuses `image/svg+xml` and `text/plain`, which usvg would parse as nested SVG; each image is
+  held to 16 Mpx read from its header, before decoding;
+- a fetched SVG is parsed with DTDs refused and at most 100 000 XML nodes; an inline `<svg>` is
+  written out by ohmy from the DOM, which bounds it already;
+- a drawing is at most 4096 px a side and 16 Mpx; text uses the system fonts.
+
+The usvg library touches the file system in exactly one place, that default string resolver
+(audited in usvg 0.48.1 and 0.49.0; `main.rs` is the command-line tool). Re-check on a usvg
+bump.
+
+An inline `<svg>` is written out after the cascade (with `currentColor` resolved per element),
+parsed, given an image of its intrinsic size so Blitz lays it out like an `<img>`, and drawn by
+the display list at its laid-out size and device scale. A fetched SVG is drawn once at its
+intrinsic size and handed to Blitz as a PNG. What is not supported: document CSS does not
+style the inside of an inline `<svg>` (Stylo's servo build has no `fill`/`stroke`), though
+`<style>` inside the SVG does; a fetched SVG is not redrawn at the device scale.
 
 Tests: `hardening_svg_*` in `engine/tests/hardening/svg.rs`. Each case puts a FIFO at the
 path and runs the load on a thread with a 60 s deadline; the FIFO is the detector, because an
-SVG that reads the path opens it and blocks. With the `svg` feature turned on, four of the
-five cases time out (checked by turning it on once). The tests do not read a marker file's
-access time, which is unreliable on filesystems mounted `noatime`.
+SVG that reads the path opens it and blocks. With Blitz's `svg` feature turned on, four of the
+five cases time out (checked by turning it on once); with ohmy drawing SVG, all finish. The
+tests do not read a marker file's access time, which is unreliable on filesystems mounted
+`noatime`. `engine/tests/svg.rs` checks that a PNG file named by `href`, `xlink:href` or a
+`file:` URL draws nothing while the same PNG as a `data:` URL draws, that nested SVG and
+unlisted types are refused, and that a DTD is refused.
 
 ### Panic containment
 

@@ -17,6 +17,7 @@ mod resources;
 mod shim;
 mod starting_style;
 mod support;
+mod svg;
 mod timelines;
 mod transforms;
 mod typed_animation;

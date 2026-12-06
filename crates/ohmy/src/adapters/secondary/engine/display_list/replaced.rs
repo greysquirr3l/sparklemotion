@@ -64,6 +64,10 @@ pub(super) fn image(
     let Some(element) = node.element_data() else {
         return;
     };
+    if ctx.svgs.holds(node.id) {
+        svg(ctx, geom, node.id, id);
+        return;
+    }
     let Some(raster) = element.raster_image_data() else {
         // Blitz holds rendering until every image answered, so an `<img>` with a source and no
         // pixels failed to load or decode (the engine reports which in `take_resource_errors`).
@@ -143,6 +147,48 @@ pub(super) fn image(
         radii: RoundedRect::default().radii,
     }));
     ctx.pop_clip();
+}
+
+/// An inline `<svg>`, drawn at its content box's size in device pixels, so it stays sharp at
+/// any scale. The drawing is kept until the element's source or size changes.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a side is finite and clamped to [1, 4096] before the cast"
+)]
+fn svg(ctx: &mut Ctx<'_>, geom: &BoxGeom, node: blitz_dom::NodeId, id: NodeId) {
+    let content = geom.content;
+    let device = |css: f32| {
+        let side = (css * ctx.scale).round();
+        side.is_finite().then(|| side.clamp(1.0, 4096.0) as u32)
+    };
+    let (Some(width), Some(height)) = (
+        device(content.rect.size.width.0),
+        device(content.rect.size.height.0),
+    ) else {
+        return;
+    };
+    if content.rect.size.width.0 <= 0.0 || content.rect.size.height.0 <= 0.0 {
+        return;
+    }
+    let Some(drawing) = ctx.svgs.drawing(node, width, height) else {
+        // A source that did not parse draws nothing, as in browsers.
+        return;
+    };
+    let Ok(resource) =
+        ctx.resources
+            .image(drawing.blob, drawing.width, drawing.height, &drawing.pixels)
+    else {
+        ctx.diag.note(DiagnosticKind::UndecodableImage, id);
+        return;
+    };
+    ctx.emit(DisplayItem::Image(ImageItem {
+        node: id,
+        resource,
+        rect: content.rect,
+        fit: ImageFit::Fill,
+        radii: content.radii,
+    }));
 }
 
 /// Text inside a text input, and the outside marker of a list item. `content` is the

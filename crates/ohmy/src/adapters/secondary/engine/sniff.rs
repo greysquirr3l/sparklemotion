@@ -79,16 +79,49 @@ pub(super) fn classify(bytes: &[u8]) -> Kind {
     {
         return Kind::Font { declared: None };
     }
+    // Gzipped SVG (`.svgz`); other gzip is not parsed as SVG either way.
+    if bytes.starts_with(&[0x1f, 0x8b]) {
+        return Kind::Svg;
+    }
     let text = bytes.trim_ascii_start();
     if text.starts_with(b"<") {
-        let head = text.get(..text.len().min(64)).unwrap_or_default();
-        let lower = head.to_ascii_lowercase();
-        if lower.starts_with(b"<svg") || lower.starts_with(b"<?xml") {
+        let lower = svg_prolog_skipped(text).to_ascii_lowercase();
+        if lower.starts_with(b"<svg") || text.starts_with(b"<?xml") {
             return Kind::Svg;
         }
         return Kind::Html;
     }
     Kind::Other
+}
+
+/// The first 64 bytes after the comments, processing instructions and SVG doctype an SVG
+/// file may start with.
+fn svg_prolog_skipped(mut text: &[u8]) -> &[u8] {
+    for _ in 0..16 {
+        let lower = text
+            .get(..text.len().min(14))
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let end: &[u8] = if lower.starts_with(b"<!--") {
+            b"-->"
+        } else if lower.starts_with(b"<?") || lower.starts_with(b"<!doctype svg") {
+            if lower.starts_with(b"<?") {
+                b"?>"
+            } else {
+                b">"
+            }
+        } else {
+            break;
+        };
+        let Some(at) = text.windows(end.len()).position(|w| w == end) else {
+            break;
+        };
+        text = text
+            .get(at + end.len()..)
+            .unwrap_or_default()
+            .trim_ascii_start();
+    }
+    text.get(..text.len().min(64)).unwrap_or_default()
 }
 
 fn wide((w, h): (u32, u32)) -> (u64, u64) {

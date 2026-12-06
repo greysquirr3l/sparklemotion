@@ -103,6 +103,8 @@ struct Refusal {
 /// The state of one build.
 pub(super) struct Ctx<'a> {
     doc: &'a BaseDocument,
+    /// The inline `<svg>` elements ohmy parsed, drawn at the size they are laid out at.
+    svgs: &'a super::svg::SvgStore,
     items: Vec<DisplayItem>,
     max_items: usize,
     max_payload: usize,
@@ -287,6 +289,7 @@ impl EngineDocument {
         let (parts, refusal, resources, diag) = self.guard("build_display_list", |doc| {
             let mut ctx = Ctx {
                 doc,
+                svgs: &self.svgs,
                 items: Vec::new(),
                 max_items: limits.max_display_items,
                 max_payload: limits.max_display_payload,

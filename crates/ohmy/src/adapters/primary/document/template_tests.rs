@@ -310,3 +310,54 @@ fn html_document_a_keyed_list_moves_its_items_when_reordered() {
     assert_eq!(text(&page, vcx, "#tasks"), "WriteReview");
     assert_eq!(select(&page, vcx, "#t2"), before[1]);
 }
+
+#[test]
+fn html_document_an_inline_svg_icon_draws_and_follows_its_colour() {
+    let mut cx = TestAppContext::single();
+    let icon = |colour: &'static str| {
+        html_document! {
+            <button id="save" style={format!("color: {colour}")}>
+                <svg id="icon" width="16" height="16" viewbox="0 0 16 16">
+                    <lineargradient id="g"><stop offset="0" stop-color="currentColor"></stop></lineargradient>
+                    <rect width="16" height="16" fill="currentColor"></rect>
+                </svg>
+                "Save"
+            </button>
+        }
+    };
+    let (page, vcx) = open(&mut cx, move |cx| {
+        let page = HtmlDocument::from_template(icon("rgb(255, 0, 0)"), cx).expect("mounts");
+        cx.new(|_| page)
+    });
+    let svg = select(&page, vcx, "#icon");
+    let painted = |vcx: &VisualTestContext| {
+        vcx.read(|cx| {
+            let handle = page.read(cx).handle();
+            let rect = handle.read(cx, |doc| doc.rect_of(svg)).expect("laid out");
+            let frame = handle.frame(cx).expect("painted");
+            let image = frame.flat.items().iter().find_map(|i| match i {
+                DisplayItem::Image(image) if image.node == svg => Some(image.resource),
+                _ => None,
+            });
+            let pixel = image.and_then(|id| match frame.resources.image(id) {
+                Some(crate::domain::resources::ImageData::Rgba8 { pixels, .. }) => {
+                    pixels.get(..4).map(<[u8]>::to_vec)
+                }
+                _ => None,
+            });
+            (rect.size.width.0, rect.size.height.0, pixel)
+        })
+    };
+    let (width, height, pixel) = painted(vcx);
+    assert_eq!((width, height), (16.0, 16.0));
+    assert_eq!(pixel.as_deref(), Some([255, 0, 0, 255].as_slice()));
+    vcx.update(|_, cx| page.update(cx, |page, cx| page.patch(icon("rgb(0, 0, 255)"), cx)))
+        .expect("patches");
+    vcx.run_until_parked();
+    let (_, _, pixel) = painted(vcx);
+    assert_eq!(
+        pixel.as_deref(),
+        Some([0, 0, 255, 255].as_slice()),
+        "the icon follows `color`"
+    );
+}
