@@ -380,3 +380,81 @@ fn animation_a_transform_transition_runs_without_a_resolve_or_a_build() {
     advance(vcx, 100);
     assert_eq!(painted(vcx), Some((100.0, 20.0)));
 }
+
+/// The transform the last frame paints `id` with, as `(a, b, e, f)`.
+fn painted_transform(
+    page: &Entity<HtmlDocument>,
+    vcx: &VisualTestContext,
+    id: &str,
+) -> Option<(f32, f32, f32, f32)> {
+    let target = node(page, vcx, id);
+    vcx.read(|cx| {
+        let frame = page.read(cx).handle().frame(cx)?;
+        frame.placed.items().iter().find_map(|item| match item {
+            DisplayItem::PushStackingContext(push) if push.node == target => match push.transform {
+                Transform::Affine(m) => Some((m.a, m.b, m.e, m.f)),
+                _ => None,
+            },
+            _ => None,
+        })
+    })
+}
+
+#[test]
+fn animation_a_spinner_and_a_pulse_run_without_a_resolve_or_a_build() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        "<div id=s class=spin></div><div id=p class=pulse></div>",
+        "div{width:10px;height:10px}\
+         @keyframes spin{to{rotate:360deg}}\
+         @keyframes pulse{50%{opacity:0.2}}\
+         .spin{animation:spin 1s linear infinite}\
+         .pulse{animation:pulse 2s linear infinite}",
+    );
+    advance(vcx, 0);
+    let (resolves, builds, _) = work(&page, vcx);
+    for frame in 1..=60_u32 {
+        advance(vcx, 16);
+        let t = f64::from(frame * 16) / 1000.0;
+        // Turning about the box's centre: cos and sin of the angle so far.
+        let (a, b, ..) = painted_transform(&page, vcx, "s").expect("a bound transform");
+        let angle = (360.0 * t).to_radians();
+        assert!(
+            near(a, angle.cos()) && near(b, angle.sin()),
+            "frame {frame}: {a}, {b}"
+        );
+        // 1 to 0.2 over the first second.
+        let expected = 0.8f64.mul_add(-t, 1.0);
+        assert!(near(opacity(&page, vcx, "p"), expected), "frame {frame}");
+    }
+    assert_eq!(work(&page, vcx).0, resolves, "no resolve");
+    assert_eq!(work(&page, vcx).1, builds, "no build");
+    assert!(wants_frame(&page, vcx), "infinite animations keep asking");
+    // Taking the class away stops it: the engine sees the change and ohmy lets go.
+    set_class(&page, vcx, "s", "");
+    advance(vcx, 300);
+    assert_eq!(
+        painted_transform(&page, vcx, "s"),
+        None,
+        "no transform once stopped"
+    );
+}
+
+#[test]
+fn animation_a_bound_animation_with_fill_forwards_holds_its_end() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        "<div id=t></div><div id=u></div>",
+        "div{width:10px;height:10px}@keyframes out{to{opacity:0.3}}\
+         #t{animation:out 0.5s linear forwards}",
+    );
+    advance(vcx, 0);
+    advance(vcx, 600);
+    assert!(near(opacity(&page, vcx, "t"), 0.3));
+    // A rebuild for another element keeps the held value.
+    set_class(&page, vcx, "u", "x");
+    assert!(near(opacity(&page, vcx, "t"), 0.3));
+    assert!(!wants_frame(&page, vcx));
+}

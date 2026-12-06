@@ -502,6 +502,14 @@ impl Walker<'_> {
         if read.is_err() || with.incomplete.get() {
             self.note(DiagnosticKind::NestingLimit, start);
         }
+        let owned = ["opacity", "transform", "translate", "rotate", "scale"];
+        if frames.iter().any(|f| {
+            f.declarations
+                .iter()
+                .any(|d| owned.contains(&d.name.as_str()))
+        }) {
+            self.walked.features.bindable = true;
+        }
         self.walked.keyframes.push(KeyframesRule {
             name,
             conditions,

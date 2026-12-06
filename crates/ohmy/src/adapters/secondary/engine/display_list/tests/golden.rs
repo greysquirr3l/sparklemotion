@@ -275,7 +275,7 @@ fn frozen_frames() -> String {
         let mut build = doc.build_display_list().expect("builds");
         for binding in &build.bindings {
             if let Some(value) = binding.value_at(at) {
-                build.list.bind(binding.node, value);
+                build.list.bind(binding.node, &value);
             }
         }
         let frame: Value = serde_json::from_str(&serialise(&build)).expect("json");

@@ -45,6 +45,10 @@ pub(super) struct BindingState {
     before: Vec<Shown>,
     /// The transitions running.
     running: Vec<Binding>,
+    /// Elements whose keyframe animation ohmy took, with the `animation-name` it took.
+    pub(super) keyframed: BTreeMap<NodeId, String>,
+    /// Their animations, running or holding their last value.
+    keyframes: Vec<Binding>,
 }
 
 impl BindingState {
@@ -53,11 +57,27 @@ impl BindingState {
         self.lists.retain(|n, _| !ids.contains(n));
         self.before.retain(|s| !ids.contains(&s.node));
         self.running.retain(|b| !ids.contains(&b.node));
+        self.keyframed.retain(|n, _| !ids.contains(n));
+        self.keyframes.retain(|b| !ids.contains(&b.node));
+    }
+
+    /// Drops the keyframe animations of `node`.
+    pub(super) fn drop_keyframes(&mut self, node: NodeId) {
+        self.keyframes.retain(|b| b.node != node);
+    }
+
+    /// Adds keyframe animations.
+    pub(super) fn add_keyframes(&mut self, bindings: Vec<Binding>) {
+        self.keyframes.extend(bindings);
     }
 
     /// True when it keeps nothing per node.
     pub(super) fn is_empty(&self) -> bool {
-        self.lists.is_empty() && self.before.is_empty() && self.running.is_empty()
+        self.lists.is_empty()
+            && self.before.is_empty()
+            && self.running.is_empty()
+            && self.keyframed.is_empty()
+            && self.keyframes.is_empty()
     }
 }
 
@@ -120,7 +140,7 @@ impl EngineDocument {
             match binding.value_at(now) {
                 Some(BoundValue::Opacity(v)) => shown.opacity = v,
                 Some(BoundValue::Transform(m)) => shown.transform = m,
-                None => {}
+                Some(BoundValue::Parts(_)) | None => {}
             }
         }
         shown
@@ -271,12 +291,13 @@ impl EngineDocument {
         if let Some(state) = self.shim.as_mut() {
             let running = &mut state.bindings.running;
             running.retain(|b| b.is_running(now));
+            state
+                .bindings
+                .keyframes
+                .retain(|b| b.is_running(now) || b.holds);
             for binding in started {
-                let kind = std::mem::discriminant(&binding.frames.first().map(|f| f.1));
-                running.retain(|b| {
-                    b.node != binding.node
-                        || std::mem::discriminant(&b.frames.first().map(|f| f.1)) != kind
-                });
+                let kind = is_opacity(&binding);
+                running.retain(|b| b.node != binding.node || is_opacity(b) != kind);
                 running.push(binding);
             }
         }
@@ -318,8 +339,30 @@ impl EngineDocument {
 
     /// The transitions running, for the next display list.
     pub(super) fn running_bindings(&self) -> Vec<Binding> {
-        self.shim
-            .as_ref()
-            .map_or_default(|s| s.bindings.running.clone())
+        self.shim.as_ref().map_or_default(|s| {
+            // An animation outranks a transition of the same property, so it binds last.
+            let mut all = s.bindings.running.clone();
+            all.extend(s.bindings.keyframes.iter().cloned());
+            all
+        })
+    }
+}
+
+/// True for a binding of opacity, false for one of a transform.
+fn is_opacity(binding: &Binding) -> bool {
+    matches!(binding.frames.first(), Some((_, BoundValue::Opacity(_))))
+}
+
+impl EngineDocument {
+    /// Drops the transitions and animations that have ended, keeping animations that hold
+    /// their last value. Every resolve does this, so a build never carries an ended one.
+    pub(super) fn prune_bindings(&mut self, now: f64) {
+        if let Some(state) = self.shim.as_mut() {
+            state.bindings.running.retain(|b| b.is_running(now));
+            state
+                .bindings
+                .keyframes
+                .retain(|b| b.is_running(now) || b.holds);
+        }
     }
 }

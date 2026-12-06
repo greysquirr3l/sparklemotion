@@ -320,10 +320,10 @@ impl DisplayList {
     ///     DisplayItem::PopStackingContext(PopStackingContextItem { node: NodeId(4) }),
     /// ])
     /// .expect("balanced");
-    /// assert!(list.bind(NodeId(4), BoundValue::Opacity(0.25)));
-    /// assert!(!list.bind(NodeId(5), BoundValue::Opacity(0.25)));
+    /// assert!(list.bind(NodeId(4), &BoundValue::Opacity(0.25)));
+    /// assert!(!list.bind(NodeId(5), &BoundValue::Opacity(0.25)));
     /// ```
-    pub fn bind(&mut self, node: NodeId, value: BoundValue) -> bool {
+    pub fn bind(&mut self, node: NodeId, value: &BoundValue) -> bool {
         let mut transform = None;
         for item in &mut self.items {
             let DisplayItem::PushStackingContext(push) = item else {
@@ -333,12 +333,14 @@ impl DisplayList {
                 continue;
             }
             match value {
-                BoundValue::Opacity(v) => push.opacity = Opacity::new(v),
+                BoundValue::Opacity(v) => push.opacity = Opacity::new(*v),
+                // A frame binds the matrix that parts make; parts alone have no origin.
+                BoundValue::Parts(_) => return false,
                 BoundValue::Transform(local) => {
                     let o = push.border_box.rect.origin;
                     let document = Transform::Affine(
                         Affine2::translate(-o.x.0, -o.y.0)
-                            .then(local)
+                            .then(*local)
                             .then(Affine2::translate(o.x.0, o.y.0)),
                     );
                     push.transform = document;

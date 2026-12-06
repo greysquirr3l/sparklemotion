@@ -158,7 +158,11 @@ impl Presenter {
             if self.bindings.is_empty() {
                 return Ok(frame);
             }
-            return Ok(self.rebind(input.now_seconds).unwrap_or(frame));
+            let next = self.rebind(input.now_seconds, true).unwrap_or(frame);
+            if self.revision.is_some() {
+                return Ok(next);
+            }
+            // An animation ended on a value its element does not keep: build again now.
         }
         if media_changed {
             engine
@@ -192,7 +196,7 @@ impl Presenter {
         if self.bindings.is_empty() {
             return Ok(frame);
         }
-        Ok(self.rebind(input.now_seconds).unwrap_or(frame))
+        Ok(self.rebind(input.now_seconds, false).unwrap_or(frame))
     }
 
     /// Scrolls the frame under `point` (document coordinates) by `by` (positive towards the end
@@ -214,16 +218,21 @@ impl Presenter {
     }
 
     /// The last frame with its bound opacities and transforms at `now`. A binding that has
-    /// ended leaves its last value, which is the element's own, and is dropped.
-    fn rebind(&mut self, now: f64) -> Option<Arc<Frame>> {
+    /// ended is dropped; when it ended on a value its element does not keep and `stale_after`
+    /// is set, the next frame is built again.
+    fn rebind(&mut self, now: f64, stale_after: bool) -> Option<Arc<Frame>> {
         let current = self.current.clone()?;
         let mut placed = current.placed.clone();
         for binding in &self.bindings {
             if let Some(value) = binding.value_at(now) {
-                placed.bind(binding.node, value);
+                placed.bind(binding.node, &value);
             }
         }
+        let ended = self.bindings.iter().any(|b| !b.is_running(now) && !b.holds);
         self.bindings.retain(|b| b.is_running(now));
+        if ended && stale_after {
+            self.revision = None;
+        }
         let flat = placed.resolved().into_owned();
         let frame = Arc::new(Frame {
             placed,
@@ -258,7 +267,9 @@ impl Presenter {
     /// True when the last resolve asked for another, so the caller should schedule a frame.
     #[must_use]
     pub const fn wants_frame(&self) -> bool {
-        self.busy || !self.bindings.is_empty()
+        self.busy
+            || !self.bindings.is_empty()
+            || (self.current.is_some() && self.revision.is_none())
     }
 
     /// The last frame presented, if any.

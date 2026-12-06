@@ -7,14 +7,15 @@
 //! The values are pure functions of the time passed in, so the same clock value always gives
 //! the same frame.
 
-use super::animation::Timing;
+use super::animation::{Easing, Timing};
 use super::geometry::Point;
 use super::ids::NodeId;
 use super::timeline::keyframe_interval;
 use super::transform::Affine2;
+use super::transform_list::TransformParts;
 
 /// A bound value.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum BoundValue {
     /// Group opacity, 0 to 1.
@@ -22,6 +23,9 @@ pub enum BoundValue {
     /// The element's transform (`transform`, `translate`, `scale` and `rotate` together, about
     /// `transform-origin`), in the coordinates of its border box.
     Transform(Affine2),
+    /// A transform as CSS writes it, for keyframes: it interpolates property by property and
+    /// function by function, and a frame shows it as [`BoundValue::Transform`].
+    Parts(TransformParts),
 }
 
 /// An opacity or transform transition the frame runs itself.
@@ -38,6 +42,13 @@ pub struct Binding {
     pub frames: Vec<(f64, BoundValue)>,
     /// `transform-origin` in the border box, which a transform turns about.
     pub origin: Point,
+    /// The easing between each pair of keyframes, as CSS animations apply
+    /// `animation-timing-function`; `timing.easing` then stays linear. A transition has two
+    /// keyframes and eases through `timing` instead.
+    pub keyframe_easing: Easing,
+    /// It keeps its last value after it ends (`animation-fill-mode: forwards`), which the
+    /// element's own style does not show.
+    pub holds: bool,
 }
 
 impl Binding {
@@ -57,6 +68,8 @@ impl Binding {
             timing,
             frames: vec![(0.0, from), (1.0, to)],
             origin,
+            keyframe_easing: Easing::Linear,
+            holds: false,
         }
     }
 
@@ -96,9 +109,10 @@ impl Binding {
         let progress = self.timing.progress(now - self.start)?.value;
         let offsets: Vec<f64> = self.frames.iter().map(|(o, _)| *o).collect();
         let (from, to, t) = keyframe_interval(&offsets, progress)?;
+        let t = self.keyframe_easing.ease(t, false);
         let (_, a) = self.frames.get(from)?;
         let (_, b) = self.frames.get(to)?;
-        interpolate(*a, *b, t, self.origin)
+        interpolate(a.clone(), b.clone(), t, self.origin)
     }
 }
 
@@ -118,6 +132,14 @@ pub fn interpolate(from: BoundValue, to: BoundValue, t: f64, origin: Point) -> O
         (BoundValue::Transform(start), BoundValue::Transform(end)) => Some(BoundValue::Transform(
             interpolate_transform(start, end, origin, t),
         )),
+        // Property by property and function by function, as CSS does; lists that do not match
+        // go through their matrices.
+        (BoundValue::Parts(start), BoundValue::Parts(end)) => {
+            Some(BoundValue::Transform(start.toward(&end, t).map_or_else(
+                || interpolate_transform(start.affine(origin), end.affine(origin), origin, t),
+                |mid| mid.affine(origin),
+            )))
+        }
         _ => None,
     }
 }
