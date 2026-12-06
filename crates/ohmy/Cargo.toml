@@ -87,7 +87,7 @@ stylo_static_prefs = { version = "=0.22.0", optional = true }
 # GPUI picked the same face. The version fontique 0.12 already uses, so it adds no crate to the lock
 # file. Not a blitz crate, so the native-only build may link it. Bounds-checked, which matters
 # because font bytes come from the document.
-read-fonts = "0.41.0"
+read-fonts = "0.47.0"
 # The tokenizer Stylo uses, at the version already in Cargo.lock. The CSS rewriting passes tokenize
 # with it so they edit only real number tokens and `@import` keywords.
 cssparser = { version = "=0.38.0", optional = true }
