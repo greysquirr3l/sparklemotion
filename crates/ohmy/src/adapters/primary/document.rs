@@ -41,13 +41,17 @@ mod drag_tests;
 mod drops;
 mod element;
 mod events;
+mod fields;
 #[cfg(test)]
 mod focus_tests;
+#[cfg(test)]
+mod forms_tests;
 mod input;
 #[cfg(test)]
 mod input_tests;
 pub mod keys;
 mod media;
+mod menu_view;
 mod model;
 #[cfg(test)]
 mod observe_tests;
@@ -78,7 +82,9 @@ use crate::domain::viewport::MediaFeatures;
 pub use drag::{DragPreview, DraggedElement};
 pub use element::DocumentElement;
 pub use events::{DomEvent, DomEventKind};
-pub use model::{DocumentModel, IntersectionEntry, IntersectionOptions, ObserverId};
+pub use model::{
+    DocumentModel, IntersectionEntry, IntersectionOptions, Menu, MenuOption, ObserverId,
+};
 
 /// How the document is sized in its parent's layout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -333,7 +339,12 @@ impl HtmlDocument {
         handler: impl Fn(&DomEvent, &mut Window, &mut App) + 'static,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), EngineError> {
-        self.on(DomEventKind::Submit, selector, handler, cx)
+        self.on(
+            DomEventKind::Submit { values: Vec::new() },
+            selector,
+            handler,
+            cx,
+        )
     }
 
     /// Calls `handler` as the value of a form control matching `selector` changes while the
@@ -521,14 +532,25 @@ impl Render for HtmlDocument {
             Rc::clone(&self.painter),
             self.sizing,
             self.focus.clone(),
+            cx.entity(),
         );
         let dragged = drag::DraggedElement {
             source: self.model.clone(),
         };
+        let model = self.model.read(cx);
+        let mut context = keys::KEY_CONTEXT.to_owned();
+        if model.focused_field().is_some() {
+            context.push(' ');
+            context.push_str(keys::FIELD_CONTEXT);
+        }
+        if model.menu().is_some() {
+            context.push(' ');
+            context.push_str(keys::MENU_CONTEXT);
+        }
         let frame = div()
             .id("ohmy-document")
             .track_focus(&self.focus)
-            .key_context(keys::KEY_CONTEXT)
+            .key_context(context.as_str())
             .on_action(cx.listener(Self::on_focus_next))
             .on_action(cx.listener(Self::on_focus_previous))
             .on_action(cx.listener(Self::on_activate))
@@ -539,6 +561,37 @@ impl Render for HtmlDocument {
             .on_action(cx.listener(Self::on_top))
             .on_action(cx.listener(Self::on_bottom))
             .on_action(cx.listener(Self::on_copy))
+            .on_action(cx.listener(Self::on_backspace))
+            .on_action(cx.listener(Self::on_delete))
+            .on_action(cx.listener(Self::on_delete_word_left))
+            .on_action(cx.listener(Self::on_delete_word_right))
+            .on_action(cx.listener(Self::on_left))
+            .on_action(cx.listener(Self::on_right))
+            .on_action(cx.listener(Self::on_up))
+            .on_action(cx.listener(Self::on_down))
+            .on_action(cx.listener(Self::on_word_left))
+            .on_action(cx.listener(Self::on_word_right))
+            .on_action(cx.listener(Self::on_line_start))
+            .on_action(cx.listener(Self::on_line_end))
+            .on_action(cx.listener(Self::on_text_start))
+            .on_action(cx.listener(Self::on_text_end))
+            .on_action(cx.listener(Self::on_select_left))
+            .on_action(cx.listener(Self::on_select_right))
+            .on_action(cx.listener(Self::on_select_up))
+            .on_action(cx.listener(Self::on_select_down))
+            .on_action(cx.listener(Self::on_select_word_left))
+            .on_action(cx.listener(Self::on_select_word_right))
+            .on_action(cx.listener(Self::on_select_line_start))
+            .on_action(cx.listener(Self::on_select_line_end))
+            .on_action(cx.listener(Self::on_select_all))
+            .on_action(cx.listener(Self::on_copy_text))
+            .on_action(cx.listener(Self::on_cut))
+            .on_action(cx.listener(Self::on_paste))
+            .on_action(cx.listener(Self::on_newline))
+            .on_action(cx.listener(Self::on_menu_next))
+            .on_action(cx.listener(Self::on_menu_previous))
+            .on_action(cx.listener(Self::on_menu_choose))
+            .on_action(cx.listener(Self::on_menu_close))
             .on_drag(dragged, |dragged, _, window, cx| {
                 drops::start(dragged, window, cx)
             })
@@ -546,6 +599,12 @@ impl Render for HtmlDocument {
             .on_drop(cx.listener(Self::on_files_drop))
             .w_full()
             .child(element);
+        let origin = self.model.read(cx).origin();
+        let model = self.model.read(cx);
+        let menu = model
+            .menu()
+            .map(|menu| menu_view::overlay(menu, model.menu_scroll(), origin, &self.model));
+        let frame = frame.children(menu);
         match self.sizing {
             Sizing::Fill => frame.h_full(),
             Sizing::ContentHeight => frame,

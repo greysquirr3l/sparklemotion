@@ -27,6 +27,7 @@ use crate::domain::viewport::MediaFeatures;
 
 use super::document::{CheckedCss, EngineDocument};
 use super::error::EngineError;
+use super::form_state::FormState;
 use super::limits::{LimitKind, Limits, widen};
 use super::query::{blitz_id, domain_id};
 
@@ -37,11 +38,27 @@ const MAX_DIAGNOSTICS: usize = 256;
 static REGISTRATIONS: LazyLock<UserAgentStylesheet> =
     LazyLock::new(|| UserAgentStylesheet::parse(&css_shim::registration_css()));
 
+/// Form controls Blitz leaves unstyled: a `<select>` gets the box of a field and shows its
+/// selected option's label, which the document view keeps in `data-ohmy-label`.
+const FORMS: &str = "select{display:inline-block;box-sizing:border-box;min-width:4em;\
+    min-height:1.6em;padding:2px 22px 2px 6px;border:1px solid #999;border-radius:4px;\
+    background-color:white;white-space:nowrap;overflow:hidden;vertical-align:middle}\
+    select::before{content:attr(data-ohmy-label)}\
+    input[type=checkbox],input[type=radio]{width:13px;height:13px;margin:3px;border:0;padding:0;\
+    background:none}input[type=range]{width:129px;height:16px;border:0;padding:0;background:none}";
+
+static FORM_SHEET: LazyLock<UserAgentStylesheet> =
+    LazyLock::new(|| UserAgentStylesheet::parse(FORMS));
+
 /// The user-agent stylesheets a document with the shim is built with: Blitz's own, then the
 /// registrations, so a moved property inherits as the real one does in every author sheet and
-/// `style` attribute.
+/// `style` attribute, then the form controls Blitz does not style.
 pub(super) fn user_agent_sheets() -> Vec<UserAgentStylesheet> {
-    vec![UserAgentStylesheet::default_sheet(), REGISTRATIONS.clone()]
+    vec![
+        UserAgentStylesheet::default_sheet(),
+        REGISTRATIONS.clone(),
+        FORM_SHEET.clone(),
+    ]
 }
 
 /// What the shim reported for stylesheets a loader returned. The provider writes it while the
@@ -126,6 +143,8 @@ pub(super) struct ShimState {
     focused: BTreeSet<NodeId>,
     /// Elements that carry `data-ohmy-focus-within` now.
     within: BTreeSet<NodeId>,
+    /// Interaction with form controls, and whether their mirrors are up to date.
+    pub(super) forms: FormState,
 }
 
 impl ShimState {
@@ -141,6 +160,7 @@ impl ShimState {
             loaded,
             focused: BTreeSet::new(),
             within: BTreeSet::new(),
+            forms: FormState::default(),
         }
     }
 
@@ -173,6 +193,7 @@ impl ShimState {
         self.sheets.retain(|id, _| !ids.contains(id));
         self.focused.retain(|id| !ids.contains(id));
         self.within.retain(|id| !ids.contains(id));
+        self.forms.forget(ids);
     }
 }
 
@@ -270,18 +291,24 @@ impl EngineDocument {
             .and_then(|_| css_shim::moved_property(property, value))
     }
 
-    /// Forgets the sheets and focus state of `ids`, which are about to leave the tree.
-    pub(super) fn forget_shim_nodes(&mut self, ids: &BTreeSet<NodeId>) {
+    /// Forgets what is kept per node for `ids`, which are about to leave the tree: the shim's
+    /// sheets, focus and form state, and password values.
+    pub(super) fn forget_nodes(&mut self, ids: &BTreeSet<NodeId>) {
+        self.secrets.forget(ids);
         if let Some(state) = self.shim.as_mut() {
             state.forget(ids);
         }
     }
 
-    /// True when the shim tracks anything under a node about to be removed.
-    pub(super) fn shim_tracks_nodes(&self) -> bool {
-        self.shim
-            .as_ref()
-            .is_some_and(|s| !s.sheets.is_empty() || !s.focused.is_empty() || !s.within.is_empty())
+    /// True when anything is kept per node, so a removal must find the ids it forgets.
+    pub(super) fn tracks_nodes(&self) -> bool {
+        !self.secrets.is_empty()
+            || self.shim.as_ref().is_some_and(|s| {
+                !s.sheets.is_empty()
+                    || !s.focused.is_empty()
+                    || !s.within.is_empty()
+                    || !s.forms.is_empty()
+            })
     }
 
     /// Runs the shim over the `<style>` text and `style` attributes the parser produced. The

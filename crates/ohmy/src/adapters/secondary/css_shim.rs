@@ -268,8 +268,10 @@ pub fn moved_property(property: &str, value: &str) -> Option<String> {
     if lower.starts_with("--") {
         return None;
     }
-    (properties::dropped_property(&lower).is_some() || properties::value_uses_anchor(value))
-        .then(|| format!("{}{lower}", properties::MOVED_PREFIX))
+    (properties::dropped_property(&lower).is_some()
+        || properties::ignored_property(&lower)
+        || properties::value_uses_anchor(value))
+    .then(|| format!("{}{lower}", properties::MOVED_PREFIX))
 }
 
 #[cfg(test)]

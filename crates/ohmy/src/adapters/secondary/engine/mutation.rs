@@ -70,7 +70,8 @@ impl EngineDocument {
         self.guard_mut("set_attribute", |doc| {
             doc.mutate()
                 .set_attribute(blitz_id(node), attr_name(&name), &value);
-        })
+        })?;
+        self.after_attribute_change(node, &name)
     }
 
     /// Removes an attribute. Removing one the element does not have is not an error.
@@ -85,7 +86,20 @@ impl EngineDocument {
         self.guard_mut("remove_attribute", |doc| {
             doc.mutate()
                 .clear_attribute(blitz_id(node), attr_name(&name));
-        })
+        })?;
+        self.after_attribute_change(node, &name)
+    }
+
+    /// Keeps a password field's mask in step with its `value` and `type`.
+    fn after_attribute_change(&mut self, node: NodeId, name: &str) -> Result<(), EngineError> {
+        if name.eq_ignore_ascii_case("value") {
+            self.sync_password(node, true)?;
+        } else if name.eq_ignore_ascii_case("type") {
+            // A new type can give the element a different box, and an editor or none.
+            self.mark_layout_stale();
+            self.sync_password(node, false)?;
+        }
+        Ok(())
     }
 
     /// Checks an attribute value the way the pre-parse scan checks the same attribute in
@@ -338,7 +352,7 @@ impl EngineDocument {
             // The old text nodes of an element go away, so their sheets stop counting against
             // the document's CSS budget.
             let replaced = if is_element {
-                self.forget_shim_nodes(&self.subtree_ids(id, false));
+                self.forget_nodes(&self.subtree_ids(id, false));
                 None
             } else {
                 Some(node)
@@ -384,7 +398,7 @@ impl EngineDocument {
     /// the shim tracks nothing, since only the shim needs them.
     fn subtree_ids(&self, id: blitz_dom::NodeId, include_self: bool) -> BTreeSet<NodeId> {
         let mut ids = BTreeSet::new();
-        if !self.shim_tracks_nodes() {
+        if !self.tracks_nodes() {
             return ids;
         }
         if include_self {
@@ -573,7 +587,7 @@ impl EngineDocument {
         self.guard_mut("remove", |doc| doc.mutate().remove_and_drop_node(id))?;
         self.nodes = self.nodes.saturating_sub(gone);
         // Blitz reuses the ids of dropped nodes, so the shim must not keep them.
-        self.forget_shim_nodes(&forgotten);
+        self.forget_nodes(&forgotten);
         Ok(())
     }
 }

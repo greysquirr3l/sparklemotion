@@ -21,6 +21,8 @@ pub(in crate::adapters::primary::document) struct Pointer {
     hovered: Vec<NodeId>,
     /// The pressed element and its ancestors, while the primary button is down.
     pressed: Vec<NodeId>,
+    /// The range slider the primary button is dragging.
+    pub(in crate::adapters::primary::document) sliding: Option<NodeId>,
     /// A press focused the document, so gaining window focus must not move it again.
     pub(in crate::adapters::primary::document) clicked: bool,
     /// The cursor the hovered element asks for.
@@ -35,6 +37,7 @@ impl Default for Pointer {
             pressed: Vec::new(),
             cursor: CursorStyle::Arrow,
             clicked: false,
+            sliding: None,
         }
     }
 }
@@ -114,6 +117,8 @@ impl DocumentModel {
         self.pointer.pressed = to;
         self.pointer.clicked = true;
         self.focus_from_click(hit, cx);
+        self.field_press(hit, point, cx);
+        self.pointer.sliding = self.slide(hit, point, cx).then_some(hit);
         self.arm_drag(hit);
         if self.drag_armed() {
             // A press on a draggable element starts a drag, not a selection.
@@ -136,6 +141,8 @@ impl DocumentModel {
         point: Point,
         cx: &mut Context<'_, Self>,
     ) -> Vec<(Handler, DomEvent)> {
+        self.field_release();
+        self.pointer.sliding = None;
         let pressed = std::mem::take(&mut self.pointer.pressed);
         self.move_state(ElementState::Active, &pressed, &[], cx);
         let Some(hit) = self.hit(point) else {
@@ -151,27 +158,24 @@ impl DocumentModel {
         let mut out =
             self.handlers
                 .deliveries(&self.engine, &DomEventKind::Click, target, Some(point));
-        if let Some(form) = self.submitted_form(target) {
-            out.extend(self.handlers.deliveries(
-                &self.engine,
-                &DomEventKind::Submit,
-                form,
-                Some(point),
-            ));
+        if let Some((button, form)) = self.submitted_form(target) {
+            out.extend(self.submit(form, Some(button)));
+        }
+        out.extend(self.toggle_control(target, cx));
+        self.open_menu(target, cx);
+        if self.engine.is_text_field(target) {
+            self.suggest(target, cx);
         }
         out
     }
 
     /// The form a click on `target` submits: the nearest form around the nearest submit button
     /// that holds the target.
-    pub(super) fn submitted_form(&self, target: NodeId) -> Option<NodeId> {
+    pub(super) fn submitted_form(&self, target: NodeId) -> Option<(NodeId, NodeId)> {
         let ancestors = chain(&self.engine, target);
-        let button = ancestors
+        let button = *ancestors
             .iter()
-            .position(|n| self.engine.matches(*n, SUBMITTER).unwrap_or(false))?;
-        ancestors
-            .into_iter()
-            .skip(button)
-            .find(|n| self.engine.matches(*n, "form").unwrap_or(false))
+            .find(|n| self.engine.matches(**n, SUBMITTER).unwrap_or(false))?;
+        Some((button, self.form_of(button)?))
     }
 }

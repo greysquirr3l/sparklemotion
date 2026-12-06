@@ -150,6 +150,8 @@ pub struct EngineDocument {
     pub(super) blobs: RefCell<super::display_list::BlobCache>,
     /// The CSS shim's state, or `None` for a document that reads CSS raw (see `shim`).
     pub(super) shim: Option<ShimState>,
+    /// The values of the password fields, whose editors hold only their masks (see `password`).
+    pub(super) secrets: super::password::Secrets,
     /// Fetches the provider has answered.
     fetches: Arc<AtomicU64>,
     /// The fetch count when the last resolve started: answers up to it are taken in.
@@ -320,6 +322,7 @@ impl EngineDocument {
             resolved: Cell::new(false),
             blobs: RefCell::default(),
             shim,
+            secrets: super::password::Secrets::default(),
             fetches,
             drained: Cell::new(0),
         };
@@ -372,6 +375,8 @@ impl EngineDocument {
         f: impl FnOnce(&mut HtmlDocument) -> T,
     ) -> Result<T, EngineError> {
         self.check_alive()?;
+        // Any change can alter a control's value, attributes, or validity.
+        self.touch_forms();
         let result = contain(stage, || f(&mut self.doc));
         if let Err(e) = &result {
             self.note_panic(e, stage);
@@ -511,10 +516,31 @@ impl EngineDocument {
     /// [`EngineError::LimitExceeded`] for [`LimitKind::SelectorWork`](super::LimitKind) when the
     /// selectors the document holds (a stylesheet a loader returned after the parse, say) are
     /// estimated to cost more than [`Limits::max_selector_work`].
+    ///
+    /// With the CSS shim, form controls' state is brought up to date first: the mirror
+    /// attributes `:valid`, `:invalid`, `:required`, `:optional`, `:placeholder-shown`,
+    /// `:user-valid` and `:user-invalid` are rewritten to, and after the cascade the height of
+    /// each `field-sizing: content` field (see [`mark_interacted`](Self::mark_interacted)). A
+    /// password field the layout gave an editor is masked (see
+    /// [`TextFieldState::masked`](super::TextFieldState::masked)).
     pub fn resolve(&mut self, now_seconds: f64) -> Result<(), EngineError> {
         self.work.check(&self.limits)?;
         let fetched = self.fetches.load(Ordering::Relaxed);
+        let forms = self.forms_stale();
+        // Blitz gives a field its editor when it lays the field out.
+        let passwords = !self.resolved.get() || self.layout_stale.get();
+        if forms {
+            self.mirror_form_state()?;
+        }
         self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        // A field's new height changes layout but not its text, so one more pass settles it.
+        if forms && self.size_fields_to_content()? {
+            self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        }
+        if passwords && self.mask_new_passwords()? {
+            self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        }
+        self.forms_synced();
         self.drained.set(fetched);
         self.layout_stale.set(false);
         self.resolved.set(true);

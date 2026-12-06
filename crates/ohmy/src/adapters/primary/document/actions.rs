@@ -57,7 +57,7 @@ impl HtmlDocument {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let deliveries = self.model.read(cx).activate();
+        let deliveries = self.model.update(cx, |model, cx| model.activate(cx));
         if deliveries.is_empty() && self.model.read(cx).focused().is_none() {
             self.scroll_keys(Point::new(Px(0.0), Px(self.page(cx))), cx);
             return;

@@ -341,13 +341,9 @@ fn the_engine_supports_defects_are_answered_truthfully_through_the_shim() {
     for (condition, today, owner) in [
         ("selector(:focus-within)", true, "T17 (css-shim)"),
         ("selector(:focus-visible)", true, "T17 (css-shim)"),
-        (
-            "selector(:placeholder-shown)",
-            false,
-            "T13 (document-forms)",
-        ),
-        ("selector(:user-invalid)", false, "T13 (document-forms)"),
-        ("selector(:user-valid)", false, "T13 (document-forms)"),
+        ("selector(:placeholder-shown)", true, "T13 (document-forms)"),
+        ("selector(:user-invalid)", true, "T13 (document-forms)"),
+        ("selector(:user-valid)", true, "T13 (document-forms)"),
         ("selector(:popover-open)", false, "T19 (window-integration)"),
         ("(position: sticky)", false, "T12 (document-input)"),
         (

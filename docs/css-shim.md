@@ -53,8 +53,10 @@ nested rules. Pseudo-elements (`::placeholder`), strings and comments are left a
 | --- | --- | --- |
 | `:focus-within` | `[data-ohmy-focus-within]` | the engine, on `set_state(_, Focus, _)`: on the element and every ancestor, cleared from ancestors that no longer contain a focused element |
 | `:focus-visible` | `[data-ohmy-focus-visible]` | the engine, on `set_state(_, FocusVisible, _)` |
-| `:placeholder-shown` | `[data-ohmy-placeholder-shown]` | T13 (document-forms), through the same mirror |
-| `:user-valid`, `:user-invalid` | `[data-ohmy-user-valid]`, `[data-ohmy-user-invalid]` | T13 |
+| `:placeholder-shown` | `[data-ohmy-placeholder-shown]` | the engine, on every `resolve` after a change: an `input` or `textarea` with a `placeholder` (a single space counts) and an empty value, not while an IME composition is open |
+| `:user-valid`, `:user-invalid` | `[data-ohmy-user-valid]`, `[data-ohmy-user-invalid]` | the engine, on `resolve`, for a control recorded with `mark_interacted` (the document view records changing and leaving a field, toggling, choosing, and trying to submit) |
+| `:valid`, `:invalid` | `[data-ohmy-valid]`, `[data-ohmy-invalid]` | the engine, on `resolve`, from constraint validation (`required`, `pattern`, `minlength`, `maxlength`, `min`, `max`, `step`, `type=email/url/number`) |
+| `:required`, `:optional` | `[data-ohmy-required]`, `[data-ohmy-optional]` | the engine, on `resolve`, on `input`, `textarea` and `select` |
 | `:popover-open` | `[data-ohmy-popover-open]` | T19 (window-integration) |
 | `:open` | `[data-ohmy-open]` | T19 |
 
@@ -88,6 +90,13 @@ with `computed_style(node, "--ohmy-<property>")`.
 | `scroll-timeline`, `scroll-timeline-name`, `scroll-timeline-axis`, `view-timeline`, `view-timeline-name`, `view-timeline-axis`, `view-timeline-inset`, `timeline-scope`, `animation-range` | no | T14 |
 | `anchor-name`, `anchor-scope`, `position-anchor`, `position-try`, `position-try-order`, `position-visibility` | no | T19 |
 | `text-wrap`, `text-wrap-style` | yes | T08 (known gap) |
+
+Two more properties move though the engine parses them: `appearance` and `-webkit-appearance`.
+Stylo keeps them behind a Servo pref that is off, so they parse and are never applied. The document
+view reads `--ohmy-appearance` (and `--ohmy--webkit-appearance`) to turn a control's native look
+off for `appearance: none`; `@supports` keeps the engine's answer. `--ohmy-accent-color` is
+registered as `auto | <color>`, so it reads back computed (`rgb(..)`) for the code that paints
+with it.
 
 A declaration of any property whose value calls `anchor()` or `anchor-size()` moves the same
 way (`top: anchor(bottom)` becomes `--ohmy-top: anchor(bottom)`). Its real property is then
@@ -182,8 +191,9 @@ document takes it from `EngineOptions::capabilities`, and `css_capabilities()` r
 | `:has()` | engine pref (T06) | true | not in the table; the engine answers |
 | `FocusWithin` | `:focus-within` | true | T17 |
 | `FocusVisible` | `:focus-visible` | true | T17 |
-| `PlaceholderShown` | `:placeholder-shown` | false | T13 (document-forms) |
-| `UserValidity` | `:user-valid`, `:user-invalid` | false | T13 |
+| `PlaceholderShown` | `:placeholder-shown` | true | T13 (document-forms) |
+| `UserValidity` | `:user-valid`, `:user-invalid` | true |
+| `ConstraintValidation` | `:valid`, `:invalid`, `:required`, `:optional` | true | T13 | T13 |
 | `PopoverOpen` | `:popover-open` | false | T19 (window-integration) |
 | `Open` | `:open` | false | T19 |
 | `AnchorPositioning` | `anchor-name`, `position-anchor`, `anchor()`, `anchor-size()`, `position-area`, `position-try*` | false | T19 |
@@ -191,8 +201,8 @@ document takes it from `EngineOptions::capabilities`, and `css_capabilities()` r
 | `StartingStyle` | `@starting-style` | false | T14 |
 | `PositionSticky` | `position: sticky` | true in `HtmlDocument` | T12 (document-input) |
 | `ScrollPadding` | `scroll-padding*`, `scroll-margin*` | true in `HtmlDocument` (`scroll-padding-top` of the document) | T12 |
-| `AccentColor` | `accent-color` | false | T13 |
-| `FieldSizing` | `field-sizing` | false | T13 |
+| `AccentColor` | `accent-color` | true | T13 |
+| `FieldSizing` | `field-sizing` (`content`: the engine sets the field's `height` from its text after the cascade, clamped by `min-height` and `max-height`) | true | T13 |
 | `Counters` | `counter-increment`, `counter-reset`, `counter-set`, `content: counter()` | false | known gap: generated counter content is not implemented |
 | `TextWrap` | `text-wrap`, `text-wrap-style` | false | known gap |
 | `ContainerQueries` | `@container`, `container-type`, `container-name`, `container` | false | known gap: an optional polyfill |

@@ -152,6 +152,16 @@ const ANCHORED: &[&str] = &[
     "margin-inline-end",
 ];
 
+/// Properties the engine parses but never applies (Stylo keeps them behind a Servo pref that is
+/// off), with whether each inherits. The shim moves them like the dropped ones, so the view can
+/// read what the author asked for; `@supports` keeps the engine's own answer.
+pub(super) const IGNORED: &[(&str, bool)] = &[("appearance", false), ("-webkit-appearance", false)];
+
+/// Whether the shim moves `name` (lowercase) though the engine parses it.
+pub(super) fn ignored_property(name: &str) -> bool {
+    IGNORED.iter().any(|(n, _)| *n == name)
+}
+
 /// The prefix of every property the shim moves.
 pub(super) const MOVED_PREFIX: &str = "--ohmy-";
 
@@ -170,13 +180,22 @@ pub fn registration_css() -> String {
     let rules = DROPPED
         .iter()
         .map(|d| (d.name, d.inherits))
+        .chain(IGNORED.iter().copied())
         .chain(ANCHORED.iter().map(|name| (*name, false)));
     for (name, inherits) in rules {
-        // Writing to a String cannot fail.
-        let _ignored = write!(
-            css,
-            "@property {MOVED_PREFIX}{name}{{syntax:\"*\";inherits:{inherits}}}"
-        );
+        // A colour is registered as one, so its computed value reads back normalised (`rgb(..)`)
+        // for the code that paints it. Writing to a String cannot fail.
+        let _ignored = if name == "accent-color" {
+            write!(
+                css,
+                "@property {MOVED_PREFIX}{name}{{syntax:\"auto | <color>\";inherits:{inherits};initial-value:auto}}"
+            )
+        } else {
+            write!(
+                css,
+                "@property {MOVED_PREFIX}{name}{{syntax:\"*\";inherits:{inherits}}}"
+            )
+        };
     }
     css
 }

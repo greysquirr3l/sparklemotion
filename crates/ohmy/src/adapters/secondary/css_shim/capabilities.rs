@@ -42,11 +42,13 @@ pub enum Capability {
     ScrollPadding,
     /// `text-wrap`.
     TextWrap,
+    /// `:valid`, `:invalid`, `:required` and `:optional`, from constraint validation.
+    ConstraintValidation,
 }
 
 impl Capability {
     /// Every capability, in declaration order.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::FocusWithin,
         Self::FocusVisible,
         Self::PlaceholderShown,
@@ -63,6 +65,7 @@ impl Capability {
         Self::FieldSizing,
         Self::ScrollPadding,
         Self::TextWrap,
+        Self::ConstraintValidation,
     ];
 
     /// The task that implements the behaviour and flips this capability.
@@ -70,9 +73,11 @@ impl Capability {
     pub const fn owner(self) -> &'static str {
         match self {
             Self::FocusWithin | Self::FocusVisible => "T17 (css-shim)",
-            Self::PlaceholderShown | Self::UserValidity | Self::AccentColor | Self::FieldSizing => {
-                "T13 (document-forms)"
-            }
+            Self::PlaceholderShown
+            | Self::UserValidity
+            | Self::AccentColor
+            | Self::FieldSizing
+            | Self::ConstraintValidation => "T13 (document-forms)",
             Self::PopoverOpen | Self::Open | Self::AnchorPositioning => "T19 (window-integration)",
             Self::ScrollDrivenAnimations | Self::StartingStyle => "T14 (css-animations)",
             Self::PositionSticky | Self::ScrollPadding => "T12 (document-input)",
@@ -111,6 +116,11 @@ impl Default for Capabilities {
         Self::none()
             .with(Capability::FocusWithin, true)
             .with(Capability::FocusVisible, true)
+            .with(Capability::PlaceholderShown, true)
+            .with(Capability::UserValidity, true)
+            .with(Capability::ConstraintValidation, true)
+            .with(Capability::AccentColor, true)
+            .with(Capability::FieldSizing, true)
     }
 }
 

@@ -106,7 +106,7 @@ Outside the generated table, these are known and not being chased:
 ## Matrix
 
 <!-- matrix:start -->
-Totals with the shim: 30 supported, 11 parsed-but-ignored, 12 unsupported, 3 unknown.
+Totals with the shim: 35 supported, 8 parsed-but-ignored, 10 unsupported, 3 unknown.
 
 Totals for the engine alone: 27 supported, 11 parsed-but-ignored, 15 unsupported, 3 unknown.
 
@@ -115,9 +115,9 @@ Totals for the engine alone: 27 supported, 11 parsed-but-ignored, 15 unsupported
 | `:has()` | supported | supported | `selector(:has(a))` | true; honest | true; honest | - | `div:has(> .x)` resizes only the div that has the block child, and again when the class is added later |
 | `:focus-within` | parsed-but-ignored | supported | `selector(:focus-within)` | true; DEFECT: claims support | true; honest | - | focus set on a child; the parent matches only through the shim's `data-ohmy-focus-within` mirror |
 | `:focus-visible` | parsed-but-ignored | supported | `selector(:focus-visible)` | true; DEFECT: claims support | true; honest | - | focus and focus-visible set on a button; it matches only through the shim's `data-ohmy-focus-visible` mirror |
-| `:placeholder-shown` | parsed-but-ignored | parsed-but-ignored | `selector(:placeholder-shown)` | true; DEFECT: claims support | false; honest | T13 (form pseudo-classes) | an empty input with a placeholder never matches |
-| `:user-invalid` | parsed-but-ignored | parsed-but-ignored | `selector(:user-invalid)` | true; DEFECT: claims support | false; honest | T13 (form pseudo-classes) | a required empty input under every caller-supplied state never matches |
-| `:user-valid` | parsed-but-ignored | parsed-but-ignored | `selector(:user-valid)` | true; DEFECT: claims support | false; honest | T13 (form pseudo-classes) | a valid input under every caller-supplied state never matches |
+| `:placeholder-shown` | parsed-but-ignored | supported | `selector(:placeholder-shown)` | true; DEFECT: claims support | true; honest | - | an empty input with a placeholder matches through the shim's `data-ohmy-placeholder-shown` mirror, and stops once it has a value |
+| `:user-invalid` | parsed-but-ignored | supported | `selector(:user-invalid)` | true; DEFECT: claims support | true; honest | - | a required empty input matches through the shim's `data-ohmy-user-invalid` mirror only after the user interacted with it |
+| `:user-valid` | parsed-but-ignored | supported | `selector(:user-valid)` | true; DEFECT: claims support | true; honest | - | a valid input matches through the shim's `data-ohmy-user-valid` mirror only after the user interacted with it |
 | `:popover-open` | parsed-but-ignored | parsed-but-ignored | `selector(:popover-open)` | true; DEFECT: claims support | false; honest | T19 (popover) | a popover element with `open` and every state set never matches |
 | `translate` | supported | supported | `(translate: 10px 20px)` | true; honest | true; honest | - | resolved element transform |
 | `scale` | supported | supported | `(scale: 2)` | true; honest | true; honest | - | resolved element transform |
@@ -132,8 +132,8 @@ Totals for the engine alone: 27 supported, 11 parsed-but-ignored, 15 unsupported
 | `position: sticky` | parsed-but-ignored | parsed-but-ignored | `(position: sticky)` | true; DEFECT: claims support | false; honest | T12 (scroll state) | viewport scrolled 100px; the sticky header stays at the top |
 | `scroll-padding-top` | unsupported | unsupported | `(scroll-padding-top: 10px)` | false; honest | false; honest | T12 (scroll state) | computed value reaches the style; scrolling itself is not exercised |
 | `caret-color` | supported | supported | `(caret-color: red)` | true; honest | true; honest | - | computed value reaches the style; the caret is painted by T13 |
-| `accent-color` | unsupported | unsupported | `(accent-color: red)` | false; honest | false; honest | T13 (form controls) | computed value reaches the style |
-| `field-sizing: content` | unsupported | unsupported | `(field-sizing: content)` | false; honest | false; honest | T13 (form controls) | an input with `field-sizing: content` is narrower than the fixed default |
+| `accent-color` | unsupported | supported | `(accent-color: red)` | false; honest | true; honest | - | the engine drops the declaration; the shim moves it to `--ohmy-accent-color`, whose computed colour the display list paints check boxes, radio buttons and range sliders with |
+| `field-sizing: content` | unsupported | supported | `(field-sizing: content)` | false; honest | true; honest | - | a five-line textarea with `field-sizing: content` grows past its default two rows; the shim moves the declaration to `--ohmy-field-sizing` and the engine sizes the field on resolve |
 | `scroll-timeline-name` | unsupported | unsupported | `(scroll-timeline-name: --s)` | false; honest | false; honest | T14 (animations) | declaration parse only |
 | `animation-timeline` | parsed-but-ignored | parsed-but-ignored | `(animation-timeline: scroll())` | true; DEFECT: claims support | false; honest | T14 (animations) | animation with `scroll()` is not time-driven (opacity at 0.5s is not 0.5) |
 | `animation-range` | unsupported | unsupported | `(animation-range: entry 0% exit 100%)` | false; honest | false; honest | T14 (animations) | declaration parse only |
@@ -177,9 +177,9 @@ None.
 
 - `:focus-within` is parsed-but-ignored but `@supports selector(:focus-within)` is true. Fix: T17 (css-shim).
 - `:focus-visible` is parsed-but-ignored but `@supports selector(:focus-visible)` is true. Fix: T17 (css-shim).
-- `:placeholder-shown` is parsed-but-ignored but `@supports selector(:placeholder-shown)` is true. Fix: T13 (form pseudo-classes).
-- `:user-invalid` is parsed-but-ignored but `@supports selector(:user-invalid)` is true. Fix: T13 (form pseudo-classes).
-- `:user-valid` is parsed-but-ignored but `@supports selector(:user-valid)` is true. Fix: T13 (form pseudo-classes).
+- `:placeholder-shown` is parsed-but-ignored but `@supports selector(:placeholder-shown)` is true. Fix: T13 (document-forms).
+- `:user-invalid` is parsed-but-ignored but `@supports selector(:user-invalid)` is true. Fix: T13 (document-forms).
+- `:user-valid` is parsed-but-ignored but `@supports selector(:user-valid)` is true. Fix: T13 (document-forms).
 - `:popover-open` is parsed-but-ignored but `@supports selector(:popover-open)` is true. Fix: T19 (popover).
 - `position: sticky` is parsed-but-ignored but `@supports (position: sticky)` is true. Fix: T12 (scroll state).
 - `animation-timeline` is parsed-but-ignored but `@supports (animation-timeline: scroll())` is true. Fix: T14 (animations).

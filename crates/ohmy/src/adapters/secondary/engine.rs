@@ -30,6 +30,9 @@
 //! - `shim`: runs every author stylesheet and `style` attribute through the
 //!   [`css_shim`](crate::adapters::secondary::css_shim), re-runs it when the media features it
 //!   reads change, and mirrors focus states into the attributes its selectors match
+//! - `validity`, `form_state`: constraint validation, and the form-control mirrors (`:valid`,
+//!   `:placeholder-shown`, `:user-invalid` and the rest) and `field-sizing: content` heights
+//!   that [`EngineDocument::resolve`] brings up to date
 
 mod admission;
 mod attr_text;
@@ -37,6 +40,7 @@ mod css_lengths;
 mod css_scan;
 mod css_tokens;
 mod data_url;
+mod datalist;
 mod diagnostics;
 mod display_list;
 mod document;
@@ -44,6 +48,7 @@ mod dom_check;
 mod edit;
 mod error;
 mod fonts;
+mod form_state;
 mod guard;
 mod html_lengths;
 mod html_scan;
@@ -51,6 +56,7 @@ mod limits;
 mod loader;
 mod mutation;
 mod names;
+mod password;
 mod ports;
 mod prefs;
 mod provider;
@@ -62,12 +68,16 @@ mod shim;
 mod snapshot;
 mod sniff;
 mod states;
+mod text_input;
+mod validity;
 
+pub use datalist::DatalistOption;
 pub use document::{EngineDocument, EngineOptions, EngineParser};
 pub use error::{EngineError, NameKind};
 pub use guard::silence_contained_panics;
 pub use limits::{LimitKind, Limits};
 pub use loader::{ChainLoader, EmbeddedLoader, FileLoader, LoadError, ResourceLoader, ResourceUrl};
+pub use text_input::{CaretMove, TextEdit, TextFieldState};
 
 #[cfg(test)]
 mod tests;

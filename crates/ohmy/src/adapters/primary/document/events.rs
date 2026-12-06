@@ -15,8 +15,12 @@ pub enum DomEventKind {
     /// holds both).
     Click,
     /// A form was submitted: a submit button inside it was clicked, or Enter pressed in one of
-    /// its fields.
-    Submit,
+    /// its fields. Carries the named values of its controls, in tree order. An invalid control
+    /// blocks submission.
+    Submit {
+        /// `(name, value)` pairs, as a form would send them.
+        values: Vec<(String, String)>,
+    },
     /// A form control's value changed as the user typed. Fired by the form controls (T13).
     Input,
     /// A form control's value was committed. Fired by the form controls (T13).

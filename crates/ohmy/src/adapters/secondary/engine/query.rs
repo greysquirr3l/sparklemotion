@@ -169,10 +169,17 @@ impl EngineDocument {
     /// # Errors
     ///
     /// Returns [`EngineError::NodeNotFound`], [`EngineError::NotAnElement`],
-    /// [`EngineError::InvalidName`] for a malformed property name, and
+    /// [`EngineError::InvalidName`] for a malformed property name, [`EngineError::NeedsResolve`]
+    /// for an element that has no style yet (before the first resolve, or added since), and
     /// [`EngineError::EnginePanic`] or [`EngineError::Poisoned`].
     pub fn computed_style(&self, node: NodeId, property: &str) -> Result<String, EngineError> {
-        self.element(node)?;
+        // Stylo asserts when asked for the style of an element it has not styled, which would
+        // poison the document; the question has no answer yet.
+        if self.element(node)?.primary_styles().is_none() {
+            return Err(EngineError::NeedsResolve {
+                operation: "computed_style",
+            });
+        }
         super::names::property(property)?;
         self.guard("computed_style", |doc| {
             doc.resolved_style_value(blitz_id(node), property)

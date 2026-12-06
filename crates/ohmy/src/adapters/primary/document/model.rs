@@ -15,15 +15,22 @@ use crate::domain::viewport::MediaFeatures;
 use super::DocumentEvent;
 use super::events::{DomEventKind, Handler, Handlers};
 
+mod controls;
 mod drag;
+mod field;
 mod focus;
+mod form_state;
+mod menu;
 mod observe;
 mod pointer;
 mod select;
+mod suggest;
 mod view;
 
 pub(super) use drag::Drag;
+pub(super) use field::Editing;
 pub(super) use focus::Focus;
+pub use menu::{Menu, MenuOption};
 pub(super) use observe::Observers;
 pub use observe::{IntersectionEntry, IntersectionOptions, ObserverId};
 pub(super) use pointer::Pointer;
@@ -41,6 +48,17 @@ pub struct DocumentModel {
     pointer: Pointer,
     focus: Focus,
     drag: Drag,
+    editing: Editing,
+    /// The open `<select>` menu, or an input's `<datalist>` suggestions.
+    menu: Option<Menu>,
+    /// The open menu's scroll position, so the arrow keys can bring their option into view.
+    menu_scroll: gpui::ScrollHandle,
+    /// The revision the `<select>` labels were last brought up to date at.
+    labels_synced: Option<u64>,
+    /// Failures found outside a call that can return them, reported on the next frame.
+    failures: Vec<String>,
+    /// Events to deliver after the frame: `change` from a blur, and the like.
+    pending: Vec<(Handler, super::events::DomEvent)>,
     observers: Observers,
     handlers: Handlers,
     /// Where the document was painted last, in window pixels.
@@ -90,6 +108,12 @@ impl DocumentModel {
             pointer: Pointer::default(),
             focus: Focus::default(),
             drag: Drag::default(),
+            editing: Editing::default(),
+            menu: None,
+            menu_scroll: gpui::ScrollHandle::new(),
+            labels_synced: None,
+            failures: Vec::new(),
+            pending: Vec::new(),
             observers: Observers::default(),
             origin: gpui::Point::default(),
             shift: false,
@@ -145,6 +169,10 @@ impl DocumentModel {
         media: MediaFeatures,
         cx: &mut Context<'_, Self>,
     ) -> Option<Arc<Frame>> {
+        self.sync_select_labels();
+        for failure in std::mem::take(&mut self.failures) {
+            cx.emit(DocumentEvent::Failed(failure));
+        }
         let input = FrameInput {
             media,
             now_seconds: self.epoch.elapsed().as_secs_f64(),
@@ -226,6 +254,16 @@ impl DocumentModel {
     }
 
     /// Adds a handler for events of `kind` on elements that match `selector`.
+    /// Queues events to deliver after the frame.
+    pub(super) fn queue(&mut self, events: Vec<(Handler, super::events::DomEvent)>) {
+        self.pending.extend(events);
+    }
+
+    /// The events waiting to be delivered.
+    pub(super) fn take_events(&mut self) -> Vec<(Handler, super::events::DomEvent)> {
+        std::mem::take(&mut self.pending)
+    }
+
     pub(super) fn add_handler(
         &mut self,
         kind: DomEventKind,

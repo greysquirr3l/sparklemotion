@@ -90,6 +90,9 @@ impl DocumentModel {
             node,
             visible: visible && node.is_some(),
         };
+        if old != node {
+            self.field_focus_moved(old, node);
+        }
     }
 
     /// Moves focus to the next (or previous) tab stop. Returns false when focus leaves the
@@ -124,19 +127,37 @@ impl DocumentModel {
 
     /// The handlers Enter or Space on the focused element calls: its click, and the submit of
     /// its form when it is a submit button. Empty when nothing is focused.
-    pub(in crate::adapters::primary::document) fn activate(&self) -> Vec<(Handler, DomEvent)> {
+    pub(in crate::adapters::primary::document) fn activate(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+    ) -> Vec<(Handler, DomEvent)> {
         let Some(target) = self.focus.node else {
             return Vec::new();
         };
         let mut out = self
             .handlers
             .deliveries(&self.engine, &DomEventKind::Click, target, None);
-        if let Some(form) = self.submitted_form(target) {
-            out.extend(
-                self.handlers
-                    .deliveries(&self.engine, &DomEventKind::Submit, form, None),
-            );
+        if let Some((button, form)) = self.submitted_form(target) {
+            out.extend(self.submit(form, Some(button)));
+        }
+        out.extend(self.toggle_control(target, cx));
+        self.open_menu(target, cx);
+        if self.engine.is_text_field(target) {
+            self.suggest(target, cx);
         }
         out
+    }
+}
+
+impl DocumentModel {
+    /// Activates `node` as Enter or Space would when it has focus: focuses it, then clicks it.
+    #[cfg(test)]
+    pub(in crate::adapters::primary::document) fn activate_node(
+        &mut self,
+        node: NodeId,
+        cx: &mut Context<'_, Self>,
+    ) -> Vec<(Handler, DomEvent)> {
+        self.set_focus(Some(node), true, cx);
+        self.activate(cx)
     }
 }
