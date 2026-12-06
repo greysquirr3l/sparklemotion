@@ -421,6 +421,45 @@ emits `DocumentEvent`s: `Presented`, `ResourceFailed`, `Failed`. Input is descri
 document grows the column instead of being clipped to it; `examples/document_basic.rs` shows the
 layout.
 
+## Native views in slots
+
+A document reserves a box for a live GPUI view with `<gpui-view name="..">` (or `<@{view} />`
+in `html_document!`), after WebRender's iframe item: the display list carries a
+`DisplayItem::Slot { node, rect, slot }` and the view arrives separately.
+
+**Layout.** A user-agent rule makes `<gpui-view>` a block and hides its children
+(`engine/shim.rs`). CSS sizes it like any box. `HtmlDocument::mount_with_size` gives it a size of
+its own through a generated sheet of `:where(gpui-view[name=..])` rules, which any author rule
+that sizes the box overrides, as an image's natural size would be (`engine/slots.rs`).
+
+**Frames.** The builder emits the slot at the element's content step, after its background and
+border. In prepaint, right after presenting the frame, `document/slots.rs` lays each mounted view
+out at its slot's box with `prepaint_as_root`, so a view follows a layout change in the frame
+that made it, with no lag. Each name is placed once, at its first slot in paint order.
+
+**Stacking order.** `Painter::paint_with_slots` walks the flat list and paints the view when it
+reaches the slot, inside the clips open there, so content later in the list (a positioned box, a
+higher `z-index`, a later sibling) paints above the view and earlier content below it. The view
+also takes the opacity of the groups it sits in. Limits, where the interleaving is not exact:
+
+- transforms, filters, blend modes and masks of the groups around a slot do not reach the view:
+  it is painted upright at the transformed box's position;
+- a slot inside a group the classifier rasterises is not drawn into the raster; it paints after
+  the group, above it, so content of the group that should cover the view does not;
+- a view paints in one GPUI layer; anything it paints with `deferred` or its own overlays sits
+  above the whole document.
+
+**Input and focus.** The view's wrapper blocks the mouse for what is under it but not the wheel
+(`block_mouse_except_scroll`): a click on the view does not reach the document, which therefore
+does not take focus back, and a wheel over a view that does not scroll still scrolls the
+document. Its hitboxes are clipped like its paint. Keys go to the focused view first and bubble
+into the document's key context, so Tab from a view moves to the document's next stop. Content
+the document paints above a view does not block the view's hitboxes.
+
+Tests: `slots_*` in `document/slots_tests.rs` (layout, same-frame resize, clicks and focus,
+sizes) and `document/tests.rs` (pixels: stacking order and group opacity, macOS).
+`examples/hybrid_editor.rs` is a CSS grid shell around a native editor.
+
 ## Document input
 
 `adapters/primary/document` turns GPUI input into document state and typed DOM events (T12).

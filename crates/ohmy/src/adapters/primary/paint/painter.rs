@@ -11,6 +11,7 @@ use crate::domain::geometry::Scale;
 use crate::domain::item::DisplayItem;
 use crate::domain::region;
 use crate::domain::resources::ResourceTable;
+use crate::domain::slot::SlotItem;
 
 use super::convert::{self, Place};
 use super::fonts::FontRegistry;
@@ -122,6 +123,21 @@ impl Painter {
         list: &DisplayList,
         resources: &ResourceTable,
     ) {
+        self.paint_with_slots(window, origin, list, resources, &mut |_, _| {});
+    }
+
+    /// [`paint`](Self::paint), calling `slots` for each [`SlotItem`] at its place in paint
+    /// order, inside the clips around it, so a view painted there sits under what the list
+    /// paints after it. A slot inside a part that is rasterised is called after that part,
+    /// above it.
+    pub fn paint_with_slots(
+        &mut self,
+        window: &mut Window,
+        origin: Point<Pixels>,
+        list: &DisplayList,
+        resources: &ResourceTable,
+        slots: &mut dyn FnMut(&SlotItem, &mut Window),
+    ) {
         let resolved = list.resolved();
         let list: &DisplayList = &resolved;
         self.frames = self.frames.saturating_add(1);
@@ -137,7 +153,7 @@ impl Painter {
             place: Place { origin },
             scale: Scale::new(window.scale_factor()).unwrap_or(Scale::IDENTITY),
         };
-        self.walk(window, &walk, 0, items.len(), 1.0);
+        self.walk(window, &walk, 0, items.len(), 1.0, slots);
         self.rasters.end_frame();
         for image in self.images.retire_unused() {
             self.release(window, image);
@@ -171,8 +187,17 @@ impl Painter {
         }
     }
 
-    /// Paints `items[start..end]`, which holds whole scopes only.
-    fn walk(&mut self, window: &mut Window, walk: &Walk<'_>, start: usize, end: usize, alpha: f32) {
+    /// Paints `items[start..end]`, which holds whole scopes only. `slots` paints the view of
+    /// each slot at its place in paint order.
+    fn walk(
+        &mut self,
+        window: &mut Window,
+        walk: &Walk<'_>,
+        start: usize,
+        end: usize,
+        alpha: f32,
+        slots: &mut SlotPaint<'_>,
+    ) {
         let mut index = start;
         while index < end {
             let Some(item) = walk.items.get(index) else {
@@ -182,6 +207,12 @@ impl Painter {
             let close = walk.ends.get(index).copied().flatten().unwrap_or(index);
             if let Decision::Raster(reason) = decision {
                 if self.rasterize(window, walk, index, close, reason) {
+                    // The views in the part are not in the raster: they paint above it.
+                    for inside in walk.items.get(index..=close).unwrap_or_default() {
+                        if let DisplayItem::Slot(slot) = inside {
+                            slots(slot, window);
+                        }
+                    }
                     index = close.saturating_add(1);
                     continue;
                 }
@@ -198,16 +229,34 @@ impl Painter {
                         bounds: walk.place.bounds(rect),
                     });
                     window.with_content_mask(mask, |window| {
-                        self.walk(window, walk, index.saturating_add(1), close, alpha);
+                        self.walk(
+                            window,
+                            walk,
+                            index.saturating_add(1),
+                            close,
+                            alpha,
+                            &mut *slots,
+                        );
                     });
                     index = close.saturating_add(1);
                 }
                 DisplayItem::PushStackingContext(context) => {
                     let inner = alpha * context.opacity.get();
-                    self.walk(window, walk, index.saturating_add(1), close, inner);
+                    self.walk(
+                        window,
+                        walk,
+                        index.saturating_add(1),
+                        close,
+                        inner,
+                        &mut *slots,
+                    );
                     index = close.saturating_add(1);
                 }
                 DisplayItem::PopClip(_) | DisplayItem::PopStackingContext(_) => {
+                    index = index.saturating_add(1);
+                }
+                DisplayItem::Slot(slot) => {
+                    slots(slot, window);
                     index = index.saturating_add(1);
                 }
                 DisplayItem::Fill(_)
@@ -242,7 +291,8 @@ impl Painter {
             DisplayItem::PushClip(_)
             | DisplayItem::PopClip(_)
             | DisplayItem::PushStackingContext(_)
-            | DisplayItem::PopStackingContext(_) => {}
+            | DisplayItem::PopStackingContext(_)
+            | DisplayItem::Slot(_) => {}
         }
     }
 
@@ -301,6 +351,9 @@ impl Painter {
     }
 }
 
+/// Paints the view of a slot into the window.
+type SlotPaint<'a> = dyn FnMut(&SlotItem, &mut Window) + 'a;
+
 /// What a walk over one list needs, computed once per frame.
 struct Walk<'a> {
     items: &'a [DisplayItem],
@@ -345,7 +398,8 @@ fn scope_ends(items: &[DisplayItem]) -> Vec<Option<usize>> {
             | DisplayItem::BoxShadow(_)
             | DisplayItem::GlyphRun(_)
             | DisplayItem::Image(_)
-            | DisplayItem::Path(_) => {}
+            | DisplayItem::Path(_)
+            | DisplayItem::Slot(_) => {}
         }
     }
     ends

@@ -50,14 +50,22 @@ const FORMS: &str = "select{display:inline-block;box-sizing:border-box;min-width
 static FORM_SHEET: LazyLock<UserAgentStylesheet> =
     LazyLock::new(|| UserAgentStylesheet::parse(FORMS));
 
+/// `<gpui-view>` reserves a box for a native view: a block, sized by CSS or by the size the
+/// view reports (`slots.rs`). Its children are not shown; the view paints there instead.
+const SLOTS: &str = "gpui-view{display:block}gpui-view>*{display:none}";
+
+static SLOT_SHEET: LazyLock<UserAgentStylesheet> =
+    LazyLock::new(|| UserAgentStylesheet::parse(SLOTS));
+
 /// The user-agent stylesheets a document with the shim is built with: Blitz's own, then the
 /// registrations, so a moved property inherits as the real one does in every author sheet and
-/// `style` attribute, then the form controls Blitz does not style.
+/// `style` attribute, then the form controls Blitz does not style, then `<gpui-view>` slots.
 pub(super) fn user_agent_sheets() -> Vec<UserAgentStylesheet> {
     vec![
         UserAgentStylesheet::default_sheet(),
         REGISTRATIONS.clone(),
         FORM_SHEET.clone(),
+        SLOT_SHEET.clone(),
     ]
 }
 

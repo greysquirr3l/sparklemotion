@@ -336,6 +336,7 @@ fn handlers_are_reported_on_their_nodes_after_every_patch() {
             attributes: Vec::new(),
             listeners: vec![(Listen::Click, "press")],
             children: vec![text(n.to_string())],
+            view: None,
         })]
     };
     let mut dom = FakeDom::new();

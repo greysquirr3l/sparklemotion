@@ -35,6 +35,8 @@ pub enum DisplayItem {
     PushStackingContext(PushStackingContextItem),
     /// End of a stacking context.
     PopStackingContext(PopStackingContextItem),
+    /// A box where a native view paints.
+    Slot(super::slot::SlotItem),
 }
 
 impl DisplayItem {
@@ -52,6 +54,7 @@ impl DisplayItem {
             Self::PopClip(i) => i.node,
             Self::PushStackingContext(i) => i.node,
             Self::PopStackingContext(i) => i.node,
+            Self::Slot(i) => i.node,
         }
     }
 
@@ -64,7 +67,8 @@ impl DisplayItem {
             | Self::BoxShadow(_)
             | Self::GlyphRun(_)
             | Self::Image(_)
-            | Self::Path(_) => true,
+            | Self::Path(_)
+            | Self::Slot(_) => true,
             Self::PushClip(_)
             | Self::PopClip(_)
             | Self::PushStackingContext(_)
@@ -110,7 +114,8 @@ impl DisplayItem {
             | Self::Path(_)
             | Self::PushClip(_)
             | Self::PopClip(_)
-            | Self::PopStackingContext(_) => None,
+            | Self::PopStackingContext(_)
+            | Self::Slot(_) => None,
         }
     }
 }

@@ -14,7 +14,7 @@ use super::{DomOp, Mounted, TemplateDom, Writer};
 
 /// True when every new node is a keyed run with a key of its own and every old node is a keyed
 /// run: the list can be matched by key.
-pub(super) fn is_keyed<H>(old: &[Mounted], new: &[TemplateNode<H>]) -> bool {
+pub(super) fn is_keyed<H, V>(old: &[Mounted], new: &[TemplateNode<H, V>]) -> bool {
     let mut seen = HashSet::with_capacity(new.len());
     let new_keyed = !new.is_empty()
         && new.iter().all(|node| match node {
@@ -27,7 +27,7 @@ pub(super) fn is_keyed<H>(old: &[Mounted], new: &[TemplateNode<H>]) -> bool {
             .all(|node| matches!(node, Mounted::Fragment { key: Some(_), .. }))
 }
 
-const fn key_of<H>(node: &TemplateNode<H>) -> Option<&Text> {
+const fn key_of<H, V>(node: &TemplateNode<H, V>) -> Option<&Text> {
     match node {
         TemplateNode::Fragment(Fragment { key, .. }) => key.as_ref(),
         _ => None,
@@ -77,12 +77,12 @@ fn top_nodes(mounted: &Mounted, out: &mut Vec<NodeId>) {
     }
 }
 
-impl<D: TemplateDom, H> Writer<'_, D, H> {
+impl<D: TemplateDom, H, V> Writer<'_, D, H, V> {
     pub(super) fn patch_keyed(
         &mut self,
         parent: NodeId,
         old: Vec<Mounted>,
-        new: Vec<TemplateNode<H>>,
+        new: Vec<TemplateNode<H, V>>,
         mut next: Option<NodeId>,
     ) -> Result<Vec<Mounted>, D::Error> {
         let wanted: HashSet<Text> = new.iter().filter_map(key_of).cloned().collect();

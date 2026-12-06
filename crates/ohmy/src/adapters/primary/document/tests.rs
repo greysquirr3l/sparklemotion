@@ -3,6 +3,10 @@
 //! These use GPUI's `HeadlessAppContext` with CoreText and the headless Metal renderer, so they
 //! read real pixels; both exist on macOS only.
 #![cfg(target_os = "macos")]
+#![expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "CSS braces in test pages look like format arguments"
+)]
 
 use std::sync::Arc;
 
@@ -287,4 +291,47 @@ fn scrolling_a_container_moves_its_content_on_screen() {
     h.cx.update(|cx| handle.update(cx, |doc| doc.scroll_to(node, Point::new(Px(0.0), Px(60.0)))))
         .expect("scrolls");
     assert!(near(at(&h.shot(), 100.0, 70.0), [0, 0, 255]));
+}
+
+/// A native view that fills itself with one colour.
+struct Solid(u32);
+
+impl Render for Solid {
+    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+        div().size_full().bg(rgb(self.0))
+    }
+}
+
+#[test]
+fn slots_a_view_paints_under_content_stacked_above_it_and_takes_group_opacity() {
+    let mut h = Harness::new(
+        "<gpui-view name=v></gpui-view><div class=over></div>\
+         <gpui-view name=w class=half></gpui-view>",
+        "gpui-view{height:60px}.half{opacity:0.5}\
+         .over{position:absolute;top:20px;left:0;width:60px;height:20px;background:#0000ff}",
+        Sizing::Fill,
+    );
+    let page = h.page.clone();
+    h.cx.update(|cx| {
+        let (v, w) = (cx.new(|_| Solid(0xff_00_ff)), cx.new(|_| Solid(0xff_00_ff)));
+        page.update(cx, |page, cx| {
+            page.mount("v", v, cx).expect("valid");
+            page.mount("w", w, cx).expect("valid");
+        });
+    });
+    let shot = h.shot();
+    // The document starts under the 40 px native bar.
+    assert!(
+        near(at(&shot, 150.0, 70.0), [255, 0, 255]),
+        "the view fills its slot"
+    );
+    assert!(
+        near(at(&shot, 30.0, 70.0), [0, 0, 255]),
+        "a box positioned over the slot paints above the view"
+    );
+    let half = at(&shot, 150.0, 130.0);
+    assert!(
+        near(half, [255, 128, 255]) || near(half, [255, 127, 255]),
+        "half opacity over white: {half:?}"
+    );
 }

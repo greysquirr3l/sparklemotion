@@ -1,7 +1,7 @@
 //! Replaced and special content: `<img>`, list markers, text inputs, sub-documents.
 
 use blitz_dom::node::{ListItemLayoutPosition, Marker};
-use blitz_dom::{Node, local_name};
+use blitz_dom::{LocalName, Node, local_name};
 use style::properties::ComputedValues;
 use style::properties::generated::longhands::object_fit::computed_value::T as ObjectFit;
 use style::values::computed::Length;
@@ -11,6 +11,7 @@ use crate::domain::geometry::{Point, Px, Rect, RoundedRect, Size};
 use crate::domain::ids::NodeId;
 use crate::domain::image::{ImageFit, ImageItem};
 use crate::domain::item::DisplayItem;
+use crate::domain::slot::{SlotItem, SlotName};
 
 use super::diagnostics::DiagnosticKind;
 use super::geometry::{BoxGeom, finite};
@@ -147,6 +148,29 @@ pub(super) fn image(
         radii: RoundedRect::default().radii,
     }));
     ctx.pop_clip();
+}
+
+/// The slot of a `<gpui-view name="..">`: its content box, at this place in paint order, for
+/// the view mounted under the name. A missing or invalid name reserves the box and paints
+/// nothing.
+pub(super) fn slot(ctx: &mut Ctx<'_>, node: &Node, geom: &BoxGeom, id: NodeId) {
+    if !node
+        .data
+        .is_element_with_tag_name(&LocalName::from("gpui-view"))
+    {
+        return;
+    }
+    let Some(slot) = node
+        .attr(local_name!("name"))
+        .and_then(|name| SlotName::new(name).ok())
+    else {
+        return;
+    };
+    ctx.emit(DisplayItem::Slot(SlotItem {
+        node: id,
+        rect: geom.content.rect,
+        slot,
+    }));
 }
 
 /// An inline `<svg>`, drawn at its content box's size in device pixels, so it stays sharp at

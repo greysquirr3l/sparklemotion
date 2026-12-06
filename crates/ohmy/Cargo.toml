@@ -23,6 +23,10 @@ name = "document_basic"
 required-features = ["document"]
 
 [[example]]
+name = "hybrid_editor"
+required-features = ["document"]
+
+[[example]]
 name = "spike_coexist"
 required-features = ["document"]
 

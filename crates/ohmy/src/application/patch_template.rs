@@ -129,11 +129,13 @@ pub struct Listener<H> {
 /// What a mount or patch did: its writes and the handlers now attached, for every element of
 /// the template (the old handlers are all replaced).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Patched<H> {
+pub struct Patched<H, V = ()> {
     /// The writes.
     pub stats: PatchStats,
     /// Every handler of the template, on its element.
     pub listeners: Vec<Listener<H>>,
+    /// Every native view of the template, with the `name` of the slot element it is for.
+    pub slots: Vec<(Text, V)>,
 }
 
 /// A template written into a document, with the node each part became.
@@ -180,10 +182,11 @@ impl Mounted {
     }
 }
 
-struct Writer<'d, D, H> {
+struct Writer<'d, D, H, V> {
     dom: &'d mut D,
     stats: PatchStats,
     listeners: Vec<Listener<H>>,
+    slots: Vec<(Text, V)>,
 }
 
 impl MountedTemplate {
@@ -192,20 +195,22 @@ impl MountedTemplate {
     /// # Errors
     ///
     /// Returns the first error of the document; what was written before it stays.
-    pub fn mount<D: TemplateDom, H>(
+    pub fn mount<D: TemplateDom, H, V>(
         dom: &mut D,
         parent: NodeId,
-        nodes: Vec<TemplateNode<H>>,
-    ) -> Result<(Self, Patched<H>), D::Error> {
+        nodes: Vec<TemplateNode<H, V>>,
+    ) -> Result<(Self, Patched<H, V>), D::Error> {
         let mut writer = Writer {
             dom,
             stats: PatchStats::default(),
             listeners: Vec::new(),
+            slots: Vec::new(),
         };
         let nodes = writer.patch_list(parent, Vec::new(), nodes, None)?;
         let patched = Patched {
             stats: writer.stats,
             listeners: writer.listeners,
+            slots: writer.slots,
         };
         Ok((Self { parent, nodes }, patched))
     }
@@ -218,21 +223,23 @@ impl MountedTemplate {
     /// Returns the first error of the document. The record of what is mounted is then out of
     /// step with the document, so the caller should remove the parent's children and mount
     /// again.
-    pub fn patch<D: TemplateDom, H>(
+    pub fn patch<D: TemplateDom, H, V>(
         &mut self,
         dom: &mut D,
-        nodes: Vec<TemplateNode<H>>,
-    ) -> Result<Patched<H>, D::Error> {
+        nodes: Vec<TemplateNode<H, V>>,
+    ) -> Result<Patched<H, V>, D::Error> {
         let mut writer = Writer {
             dom,
             stats: PatchStats::default(),
             listeners: Vec::new(),
+            slots: Vec::new(),
         };
         let old = std::mem::take(&mut self.nodes);
         self.nodes = writer.patch_list(self.parent, old, nodes, None)?;
         Ok(Patched {
             stats: writer.stats,
             listeners: writer.listeners,
+            slots: writer.slots,
         })
     }
 
@@ -251,8 +258,8 @@ impl MountedTemplate {
 
 /// Joins adjacent text nodes, as an HTML parser would, and drops the empty ones between
 /// elements. A text that ends up empty still takes a place, so the next evaluation can fill it.
-fn normalize<H>(nodes: Vec<TemplateNode<H>>) -> Vec<TemplateNode<H>> {
-    let mut out: Vec<TemplateNode<H>> = Vec::with_capacity(nodes.len());
+fn normalize<H, V>(nodes: Vec<TemplateNode<H, V>>) -> Vec<TemplateNode<H, V>> {
+    let mut out: Vec<TemplateNode<H, V>> = Vec::with_capacity(nodes.len());
     for node in nodes {
         match (out.last_mut(), node) {
             (Some(TemplateNode::Text(text)), TemplateNode::Text(more)) => {
@@ -268,7 +275,7 @@ fn normalize<H>(nodes: Vec<TemplateNode<H>>) -> Vec<TemplateNode<H>> {
     out
 }
 
-impl<D: TemplateDom, H> Writer<'_, D, H> {
+impl<D: TemplateDom, H, V> Writer<'_, D, H, V> {
     /// Patches `old` into `new` under `parent`, with `next` the node after the run (`None` at
     /// the end of the parent). Works from the last node back, so each insert knows the node it
     /// goes before.
@@ -276,7 +283,7 @@ impl<D: TemplateDom, H> Writer<'_, D, H> {
         &mut self,
         parent: NodeId,
         mut old: Vec<Mounted>,
-        new: Vec<TemplateNode<H>>,
+        new: Vec<TemplateNode<H, V>>,
         mut next: Option<NodeId>,
     ) -> Result<Vec<Mounted>, D::Error> {
         let new = normalize(new);
@@ -309,7 +316,7 @@ impl<D: TemplateDom, H> Writer<'_, D, H> {
         &mut self,
         parent: NodeId,
         old: Mounted,
-        new: TemplateNode<H>,
+        new: TemplateNode<H, V>,
         next: Option<NodeId>,
     ) -> Result<Mounted, D::Error> {
         match (old, new) {
@@ -324,6 +331,7 @@ impl<D: TemplateDom, H> Writer<'_, D, H> {
             ) if tag == element.tag => {
                 self.patch_attributes(id, &attributes, &element.attributes)?;
                 self.listen(id, element.listeners);
+                self.slot(&element.attributes, element.view);
                 let children = self.patch_list(id, children, element.children, None)?;
                 Ok(Mounted::Element {
                     id,
@@ -389,7 +397,7 @@ impl<D: TemplateDom, H> Writer<'_, D, H> {
     fn mount_node(
         &mut self,
         parent: NodeId,
-        node: TemplateNode<H>,
+        node: TemplateNode<H, V>,
         next: Option<NodeId>,
     ) -> Result<Mounted, D::Error> {
         match node {
@@ -412,7 +420,7 @@ impl<D: TemplateDom, H> Writer<'_, D, H> {
     fn mount_element(
         &mut self,
         parent: NodeId,
-        element: TemplateElement<H>,
+        element: TemplateElement<H, V>,
         next: Option<NodeId>,
     ) -> Result<Mounted, D::Error> {
         let attributes: Vec<(&str, &str)> = element
@@ -432,6 +440,7 @@ impl<D: TemplateDom, H> Writer<'_, D, H> {
         let id = inserted.unwrap_or(parent);
         self.stats.inserted += 1;
         self.listen(id, element.listeners);
+        self.slot(&element.attributes, element.view);
         let children = self.patch_list(id, Vec::new(), element.children, None)?;
         Ok(Mounted::Element {
             id,
@@ -473,6 +482,16 @@ impl<D: TemplateDom, H> Writer<'_, D, H> {
             }
         }
         Ok(())
+    }
+
+    /// Records the native view of a slot element, under the element's `name`.
+    fn slot(&mut self, attributes: &[(Text, Text)], view: Option<V>) {
+        let Some(view) = view else {
+            return;
+        };
+        if let Some((_, name)) = attributes.iter().find(|(n, _)| n == "name") {
+            self.slots.push((name.clone(), view));
+        }
     }
 
     fn listen(&mut self, node: NodeId, listeners: Vec<(Listen, H)>) {

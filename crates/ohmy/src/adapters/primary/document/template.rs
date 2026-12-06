@@ -1,14 +1,16 @@
 //! Documents written with `html_document!`: mounting a template, patching it, and binding it
 //! to an entity so it follows the entity's state.
 
+use std::borrow::Cow;
 use std::rc::Rc;
 
-use gpui::{App, AppContext as _, Context, Entity, Window};
+use gpui::{AnyView, App, AppContext as _, Context, Entity, Window};
 
 use crate::adapters::secondary::engine::EngineError;
 use crate::application::patch_template::{Listener, MountedTemplate, PatchStats, Patched};
 use crate::domain::ids::NodeId;
-use crate::domain::template::{Fragment, Listen, TemplateChild, TemplateNode};
+use crate::domain::slot::SlotName;
+use crate::domain::template::{Fragment, Listen, TemplateChild, TemplateNode, Text};
 
 use super::events::{DomEvent, DomEventKind, Handler};
 use super::{DocumentEvent, HtmlDocument};
@@ -48,6 +50,9 @@ use super::{DocumentEvent, HtmlDocument};
 ///   by position.
 /// - A braced child can be text (strings, numbers, characters), another template, or a list
 ///   or option of those.
+/// - `<@{view} />` puts a native GPUI view in the document: it becomes a `<gpui-view>` slot
+///   that CSS lays out, and the view paints in that box. The view is named after its entity,
+///   so it stays the same across patches.
 ///
 /// # Checked at compile time
 ///
@@ -91,7 +96,7 @@ const SHELL: &str = "<!DOCTYPE html><html><head></head><body></body></html>";
 /// entity's state.
 #[derive(Clone, Default)]
 pub struct DocumentTemplate {
-    nodes: Vec<TemplateNode<EventHandler>>,
+    nodes: Vec<TemplateNode<EventHandler, AnyView>>,
 }
 
 impl std::fmt::Debug for DocumentTemplate {
@@ -105,26 +110,34 @@ impl std::fmt::Debug for DocumentTemplate {
 impl DocumentTemplate {
     /// A template of `nodes`. The macro calls this; write templates with `html_document!`.
     #[must_use]
-    pub const fn new(nodes: Vec<TemplateNode<EventHandler>>) -> Self {
+    pub const fn new(nodes: Vec<TemplateNode<EventHandler, AnyView>>) -> Self {
         Self { nodes }
     }
 
     /// The top-level nodes.
     #[must_use]
-    pub fn nodes(&self) -> &[TemplateNode<EventHandler>] {
+    pub fn nodes(&self) -> &[TemplateNode<EventHandler, AnyView>] {
         &self.nodes
     }
 }
 
 /// A template used as a child of another template, like a component.
-impl TemplateChild<EventHandler> for DocumentTemplate {
-    fn push_into(self, out: &mut Vec<TemplateNode<EventHandler>>) {
+impl TemplateChild<EventHandler, AnyView> for DocumentTemplate {
+    fn push_into(self, out: &mut Vec<TemplateNode<EventHandler, AnyView>>) {
         out.push(TemplateNode::Fragment(Fragment {
             tag: 0,
             key: None,
             children: self.nodes,
         }));
     }
+}
+
+/// A view as `<@{view}>` puts it in a document template: the slot name it is mounted under,
+/// taken from its entity so it stays the same while the view does, and the view. The macro
+/// calls this.
+pub fn slot_view(view: impl Into<AnyView>) -> (Text, AnyView) {
+    let view = view.into();
+    (Cow::Owned(format!("view-{}", view.entity_id())), view)
 }
 
 /// Wraps a closure as a template handler. `on:click={..}` calls this, so the closure's argument
@@ -255,11 +268,22 @@ impl HtmlDocument {
         }
     }
 
-    /// Puts a template's handlers on its elements, replacing the ones it had.
-    fn attach(&self, patched: Patched<EventHandler>, cx: &mut App) -> PatchStats {
-        let Patched { stats, listeners } = patched;
+    /// Puts a template's handlers on its elements and its views in its slots, replacing the
+    /// ones it had.
+    fn attach(&self, patched: Patched<EventHandler, AnyView>, cx: &mut App) -> PatchStats {
+        let Patched {
+            stats,
+            listeners,
+            slots,
+        } = patched;
+        // The macro names each slot after its view's entity, so the names are always valid.
+        let views = slots
+            .into_iter()
+            .filter_map(|(name, view)| SlotName::new(&name).ok().map(|name| (name, view)))
+            .collect();
         self.model.update(cx, |model, _| {
             model.set_node_handlers(handlers(listeners));
+            model.set_template_views(views);
         });
         stats
     }
@@ -329,7 +353,7 @@ impl HtmlDocument {
 fn mount(
     doc: &mut crate::adapters::secondary::engine::EngineDocument,
     template: DocumentTemplate,
-) -> Result<(MountedTemplate, Patched<EventHandler>), EngineError> {
+) -> Result<(MountedTemplate, Patched<EventHandler, AnyView>), EngineError> {
     let body = doc
         .query_selector("body")?
         .ok_or(EngineError::NodeNotFound(NodeId(0)))?;

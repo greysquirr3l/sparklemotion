@@ -11,7 +11,7 @@ use super::{
     Mode,
     attr::parse_attrs,
     children::{at_closing_tag, parse_children},
-    html_shape::{is_void, resolve_html},
+    html_shape::{is_void, resolve_html, resolve_html_view},
     name::{parse_name, peek_name},
     shape::{RawTag, resolve},
 };
@@ -51,18 +51,15 @@ pub(super) fn parse_element(input: ParseStream<'_>, mode: Mode) -> syn::Result<E
     };
     match tag {
         RawTag::Html { name, span } => resolve_html(name, span, attrs, children),
+        RawTag::Dynamic { value, span } if mode == Mode::Document => {
+            resolve_html_view(value, span, attrs, &children)
+        }
         tag => resolve(tag, attrs, children, self_closing),
     }
 }
 
 fn parse_tag(input: ParseStream<'_>, mode: Mode) -> syn::Result<RawTag> {
-    if mode == Mode::Document {
-        if input.peek(Token![@]) {
-            return Err(input.error(
-                "dynamic tags (`<@{expr}>`) are native `html!` syntax; a document template \
-                 takes HTML elements, and a braced child `{..}` takes another template",
-            ));
-        }
+    if mode == Mode::Document && !input.peek(Token![@]) {
         if peek_name(input) {
             let name = parse_name(input, false)?;
             return Ok(RawTag::Html {

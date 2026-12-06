@@ -209,8 +209,51 @@ pub(super) fn resolve_html(
         _ => {}
     }
     let unknown = !tag.contains('-') && !ELEMENTS.contains(&tag.as_str());
-    // `key` names a pass of a `for` loop; it is not written to the document. Lowering checks
-    // that it sits on the element a loop repeats.
+    let (key, attrs) = take_key(attrs);
+    Ok(Element {
+        span,
+        kind: Kind::Html { tag, unknown },
+        attrs,
+        key,
+        children,
+    })
+}
+
+/// `<@{view} .. />` in a document: a `<gpui-view>` slot holding a native GPUI view. Its
+/// attributes go on the slot element; it has no children, and its name comes from the view.
+pub(super) fn resolve_html_view(
+    value: Expr,
+    span: Span,
+    attrs: Vec<Attr>,
+    children: &[Node],
+) -> syn::Result<Element> {
+    if let Some(child) = children.first() {
+        return Err(syn::Error::new(
+            child.span(),
+            "a native view in a document has no children; write `<@{view} />`",
+        ));
+    }
+    check_attrs(&attrs)?;
+    if let Some(name) = attrs.iter().find(|a| a.text == "name") {
+        return Err(syn::Error::new(
+            name.name.span(),
+            "`<@{view}>` names its slot after the view; to name one yourself, write \
+             `<gpui-view name=\"..\">` and mount the view with `HtmlDocument::mount`",
+        ));
+    }
+    let (key, attrs) = take_key(attrs);
+    Ok(Element {
+        span,
+        kind: Kind::HtmlView { value },
+        attrs,
+        key,
+        children: Vec::new(),
+    })
+}
+
+/// Takes `key` out of the attributes: it names a pass of a `for` loop and is not written to
+/// the document. Lowering checks that it sits on the element a loop repeats.
+fn take_key(attrs: Vec<Attr>) -> (Option<Expr>, Vec<Attr>) {
     let mut key = None;
     let mut rest = Vec::with_capacity(attrs.len());
     for attr in attrs {
@@ -219,13 +262,7 @@ pub(super) fn resolve_html(
             form => rest.push(Attr { form, ..attr }),
         }
     }
-    Ok(Element {
-        span,
-        kind: Kind::Html { tag, unknown },
-        attrs: rest,
-        key,
-        children,
-    })
+    (key, rest)
 }
 
 fn check_tag(tag: &str, span: Span) -> syn::Result<()> {

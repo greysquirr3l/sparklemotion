@@ -69,6 +69,7 @@ mod scroll;
 mod selection;
 mod selector_work;
 mod shim;
+mod slots;
 mod snapshot;
 mod sniff;
 mod starting_style;

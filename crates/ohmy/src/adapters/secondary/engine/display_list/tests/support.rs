@@ -62,6 +62,7 @@ impl Built {
                     DisplayItem::PopClip(_) => "pop-clip",
                     DisplayItem::PushStackingContext(_) => "push-sc",
                     DisplayItem::PopStackingContext(_) => "pop-sc",
+                    DisplayItem::Slot(_) => "slot",
                 };
                 format!(
                     "{kind}:{}",

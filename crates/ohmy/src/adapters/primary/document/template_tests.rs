@@ -2,7 +2,7 @@
 
 use gpui::{
     AppContext as _, Context, Entity, IntoElement, Modifiers, ParentElement as _, Render,
-    Styled as _, TestAppContext, VisualTestContext, Window, div, point, px,
+    Styled as _, TestAppContext, VisualTestContext, Window, div, point, px, rgb,
 };
 
 use super::{DocumentTemplate, HtmlDocument, Sizing};
@@ -360,4 +360,52 @@ fn html_document_an_inline_svg_icon_draws_and_follows_its_colour() {
         Some([0, 0, 255, 255].as_slice()),
         "the icon follows `color`"
     );
+}
+
+/// A native view that fills itself with one colour.
+struct Solid(u32);
+
+impl Render for Solid {
+    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+        div().size_full().bg(rgb(self.0))
+    }
+}
+
+#[test]
+fn html_document_a_native_view_in_a_slot_paints_where_css_puts_it() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(&mut cx, |cx| {
+        let editor = cx.new(|_| Solid(0x00_ff_00));
+        let page = HtmlDocument::from_template(
+            html_document! {
+                <style>"html, body { margin: 0 } gpui-view { display: block; width: 120px; height: 40px }"</style>
+                <nav>"Files"</nav>
+                <@{editor} />
+            },
+            cx,
+        )
+        .expect("the template mounts");
+        cx.new(|_| page)
+    });
+    vcx.run_until_parked();
+    // The macro names the slot after the view's entity, so the document holds one slot element.
+    let slot = select(&page, vcx, "gpui-view");
+    let rect = vcx.read(|cx| {
+        page.read(cx)
+            .handle()
+            .read(cx, |doc| doc.rect_of(slot))
+            .expect("laid out")
+    });
+    assert_eq!((rect.size.width.0, rect.size.height.0), (120.0, 40.0));
+    let painted = vcx.read(|cx| {
+        page.read(cx)
+            .handle()
+            .frame(cx)
+            .expect("painted")
+            .flat
+            .items()
+            .iter()
+            .any(|i| matches!(i, DisplayItem::Slot(item) if item.node == slot))
+    });
+    assert!(painted, "the view's slot is in the display list");
 }

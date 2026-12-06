@@ -325,7 +325,10 @@ pub fn classify_item(item: &DisplayItem) -> Decision {
         DisplayItem::PushStackingContext(i) => {
             classify_stacking_context(i, ContextContent::Multiple)
         }
-        DisplayItem::PopClip(_) | DisplayItem::PopStackingContext(_) => Decision::Native,
+        // A native view: never rasterised (see `classify_list`).
+        DisplayItem::PopClip(_) | DisplayItem::PopStackingContext(_) | DisplayItem::Slot(_) => {
+            Decision::Native
+        }
     }
 }
 
@@ -381,6 +384,13 @@ fn context_contents(list: &DisplayList) -> Vec<Option<ContextContent>> {
                     }
                 }
             }
+            // A view paints what the list cannot see, so its context is never a single
+            // primitive that could be folded into one draw.
+            DisplayItem::Slot(_) => {
+                if let Some(scope) = open.last_mut() {
+                    scope.nested = true;
+                }
+            }
         }
     }
     contents
@@ -429,7 +439,8 @@ fn backdrop_groups(list: &DisplayList) -> Vec<Option<RasterReason>> {
             | DisplayItem::Image(_)
             | DisplayItem::Path(_)
             | DisplayItem::PushClip(_)
-            | DisplayItem::PopClip(_) => {}
+            | DisplayItem::PopClip(_)
+            | DisplayItem::Slot(_) => {}
         }
     }
     groups
@@ -485,6 +496,9 @@ pub fn classify_list(list: &DisplayList) -> Vec<Decision> {
                 }
                 closed
             }
+            // A native view cannot be drawn into a raster: it paints natively, above the group
+            // it sits in when that group is rasterised.
+            DisplayItem::Slot(_) => Decision::Native,
             DisplayItem::Fill(_)
             | DisplayItem::Border(_)
             | DisplayItem::BoxShadow(_)
