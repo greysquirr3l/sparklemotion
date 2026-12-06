@@ -143,6 +143,13 @@ impl EngineDocument {
         Ok(any)
     }
 
+    /// The elements marked for the resolve under way.
+    pub(super) fn starting_marked(&self) -> Vec<NodeId> {
+        self.shim
+            .as_ref()
+            .map_or_default(|s| s.starting.marked.clone())
+    }
+
     /// Takes the marks off again.
     pub(super) fn unmark_starting(&mut self) -> Result<(), EngineError> {
         let marked = self

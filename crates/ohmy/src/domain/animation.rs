@@ -6,6 +6,7 @@
 
 /// Where a step happens in a `steps()` easing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum StepPosition {
     /// `jump-start` (`start`): the first jump is at the start.
     JumpStart,
@@ -19,6 +20,7 @@ pub enum StepPosition {
 
 /// A timing function.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Easing {
     /// `linear`.
     Linear,
@@ -168,6 +170,7 @@ fn cubic_bezier(x1: f64, y1: f64, x2: f64, y2: f64, x: f64) -> f64 {
 
 /// `animation-direction`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Direction {
     /// `normal`.
     #[default]
@@ -182,6 +185,7 @@ pub enum Direction {
 
 /// `animation-fill-mode`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Fill {
     /// `none`: no effect outside the active interval.
     #[default]
@@ -196,6 +200,7 @@ pub enum Fill {
 
 /// An animation's timing: everything but its keyframes.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Timing {
     /// One iteration's length in seconds, at least 0.
     pub duration: f64,
@@ -227,6 +232,7 @@ impl Default for Timing {
 /// Where an animation is: its eased progress through the current iteration, and which
 /// iteration that is.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Progress {
     /// The eased progress, normally 0..=1 (a cubic-bezier can overshoot).
     pub value: f64,

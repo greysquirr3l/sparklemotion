@@ -36,6 +36,7 @@
 
 mod admission;
 mod attr_text;
+mod bindings;
 mod css_lengths;
 mod css_scan;
 mod css_tokens;

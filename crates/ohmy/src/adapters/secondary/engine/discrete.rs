@@ -62,6 +62,11 @@ impl DiscreteState {
         self.before.is_empty() && self.leaving.is_empty()
     }
 
+    /// The elements leaving.
+    pub(super) fn leaving_nodes(&self) -> BTreeSet<NodeId> {
+        self.leaving.keys().copied().collect()
+    }
+
     /// True while an element is leaving, so frames must keep coming.
     pub(super) fn is_running(&self) -> bool {
         !self.leaving.is_empty()
@@ -98,14 +103,14 @@ struct Track {
 }
 
 /// The `index`th item of a computed list, which repeats when shorter than the property list.
-fn nth(list: &str, index: usize) -> &str {
+pub(super) fn nth(list: &str, index: usize) -> &str {
     let items = split(list);
     let len = items.len().max(1);
     items.get(index % len).copied().unwrap_or("")
 }
 
 /// The items of a comma-separated list, ignoring commas inside parentheses.
-fn split(list: &str) -> Vec<&str> {
+pub(super) fn split(list: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut depth = 0_usize;
     let mut start = 0;
@@ -125,7 +130,7 @@ fn split(list: &str) -> Vec<&str> {
 }
 
 /// A computed time (`0.3s`, `300ms`) in seconds.
-fn seconds(time: &str) -> f64 {
+pub(super) fn seconds(time: &str) -> f64 {
     let time = time.trim();
     let value = time.strip_suffix("ms").map_or_else(
         || time.trim_end_matches('s').parse::<f64>(),
@@ -136,8 +141,8 @@ fn seconds(time: &str) -> f64 {
 
 impl EngineDocument {
     /// The timing of the `index`th transition of `node`.
-    fn transition_timing(&self, node: NodeId, index: usize) -> Timing {
-        let at = |property: &str| self.computed_style(node, property).unwrap_or_default();
+    pub(super) fn transition_timing(&self, node: NodeId, index: usize) -> Timing {
+        let at = |property: &str| self.author_transition(node, property);
         Timing {
             duration: seconds(nth(&at("transition-duration"), index)).max(0.0),
             delay: seconds(nth(&at("transition-delay"), index)),
@@ -164,9 +169,7 @@ impl EngineDocument {
             if leaving.contains(&node) {
                 continue;
             }
-            let Ok(behavior) = self.computed_style(node, "transition-behavior") else {
-                continue;
-            };
+            let behavior = self.author_transition(node, "transition-behavior");
             if !behavior.contains("allow-discrete") {
                 continue;
             }
@@ -174,9 +177,7 @@ impl EngineDocument {
             if display.is_empty() || display == "none" {
                 continue;
             }
-            let properties = self
-                .computed_style(node, "transition-property")
-                .unwrap_or_default();
+            let properties = self.author_transition(node, "transition-property");
             let names = split(&properties);
             let display_at = names
                 .iter()

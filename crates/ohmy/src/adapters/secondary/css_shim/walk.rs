@@ -18,7 +18,7 @@ use super::extract::{self, Collect};
 use super::properties::{MOVED_PREFIX, dropped_property, value_uses_anchor};
 use super::report::{
     Diagnostic, DiagnosticKind, ExtractedKind, ExtractedRule, KeyframesRule, Severity,
-    SourceLocation,
+    ShimFeatures, SourceLocation,
 };
 use super::selectors;
 use super::{ShimEnvironment, ShimLimits};
@@ -51,10 +51,8 @@ pub(super) struct Walked {
     pub(super) media_dependent: bool,
     pub(super) extracted: Vec<ExtractedRule>,
     pub(super) keyframes: Vec<KeyframesRule>,
-    /// A declaration asks for a scroll-driven animation or names a timeline.
-    pub(super) scroll_driven: bool,
-    /// A transition lets discrete properties (`display`) change part way.
-    pub(super) allow_discrete: bool,
+    /// What the stylesheet asks of ohmy beyond what the engine runs.
+    pub(super) features: ShimFeatures,
     pub(super) diagnostics: Vec<Diagnostic>,
 }
 
@@ -267,7 +265,7 @@ impl Walker<'_> {
         if super::properties::declaration_capability(&lower, value)
             == Some(super::Capability::ScrollDrivenAnimations)
         {
-            self.walked.scroll_driven = true;
+            self.walked.features.scroll_driven = true;
             // The engine would run an animation with a duration on the clock too, and an
             // animation outranks the overrides ohmy writes. With no duration it skips the
             // animation, which spans its whole range whatever its duration says.
@@ -278,7 +276,16 @@ impl Walker<'_> {
         if matches!(lower.as_str(), "transition" | "transition-behavior")
             && value.to_ascii_lowercase().contains("allow-discrete")
         {
-            self.walked.allow_discrete = true;
+            self.walked.features.allow_discrete = true;
+        }
+        if matches!(lower.as_str(), "transition" | "transition-property") {
+            let value = value.to_ascii_lowercase();
+            if ["opacity", "transform", "translate", "scale", "rotate"]
+                .iter()
+                .any(|p| value.contains(p))
+            {
+                self.walked.features.bindable = true;
+            }
         }
         let moves = dropped_property(&lower).is_some()
             || super::properties::ignored_property(&lower)

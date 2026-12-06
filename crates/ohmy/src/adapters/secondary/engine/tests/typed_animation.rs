@@ -1,6 +1,6 @@
 //! Animations of registered custom properties, and per-child stagger with `sibling-index()`.
 
-use super::support::{by_id, rect, styled};
+use super::support::{rect, shown_opacity, styled};
 
 #[test]
 fn animation_a_registered_property_interpolates_and_its_dependants_follow() {
@@ -38,12 +38,7 @@ fn animation_sibling_index_staggers_transition_delays() {
     doc.add_class(ul, "on").expect("adds");
     doc.resolve(0.0).expect("resolve");
     doc.resolve(0.6).expect("resolve");
-    let opacity = |id: &str| -> f32 {
-        doc.computed_style(by_id(&doc, id), "opacity")
-            .expect("styled")
-            .parse()
-            .expect("a number")
-    };
+    let opacity = |id: &str| shown_opacity(&doc, id, 0.6);
     // Delays of 100, 200 and 300ms: half, four tenths and three tenths of the way at 0.6s.
     assert!((opacity("a") - 0.5).abs() < 1e-6, "{}", opacity("a"));
     assert!((opacity("b") - 0.4).abs() < 1e-6, "{}", opacity("b"));

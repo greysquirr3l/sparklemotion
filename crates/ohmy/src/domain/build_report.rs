@@ -70,4 +70,8 @@ pub struct DisplayListBuild {
     pub resources: ResourceTable,
     /// Features the builder skipped, one entry per kind.
     pub diagnostics: Vec<BuildDiagnostic>,
+    /// The opacity and transform transitions running when the list was built. Each element
+    /// they animate has a stacking context, whatever its value now, so a frame can bind
+    /// their values ([`DisplayList::bind`]) without a new list.
+    pub bindings: Vec<crate::domain::binding::Binding>,
 }

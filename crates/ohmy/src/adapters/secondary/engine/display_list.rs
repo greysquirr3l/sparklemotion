@@ -135,6 +135,9 @@ pub(super) struct Ctx<'a> {
     selection: Vec<(blitz_dom::NodeId, usize, usize)>,
     /// Boxes listed elsewhere that CSS paints inside a stacking context, by that context.
     relocated: HashMap<blitz_dom::NodeId, Vec<(blitz_dom::NodeId, i32)>>,
+    /// Elements whose opacity or transform a running transition binds: each gets a stacking
+    /// context and a reference frame whatever its value now, for a frame to bind.
+    bound: HashSet<blitz_dom::NodeId>,
 }
 
 impl Ctx<'_> {
@@ -276,6 +279,11 @@ impl EngineDocument {
         self.check_resolved("build_display_list")?;
         let limits = self.limits;
         let image_budget = limits.max_total_image_pixels.saturating_mul(4);
+        let bound: HashSet<blitz_dom::NodeId> = self
+            .running_bindings()
+            .iter()
+            .map(|b| super::query::blitz_id(b.node))
+            .collect();
         let (parts, refusal, resources, diag) = self.guard("build_display_list", |doc| {
             let mut ctx = Ctx {
                 doc,
@@ -300,6 +308,7 @@ impl EngineDocument {
                 doc_scroll: SpatialId::ROOT,
                 contexts: HashMap::new(),
                 relocated: HashMap::new(),
+                bound: bound.clone(),
                 selection: selection::ranges(doc),
             };
             walk::run(&mut ctx);
@@ -326,6 +335,7 @@ impl EngineDocument {
             list,
             resources,
             diagnostics: diag.into_vec(),
+            bindings: self.running_bindings(),
         })
     }
 }

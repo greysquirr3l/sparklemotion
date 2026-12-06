@@ -31,3 +31,25 @@ pub(super) fn rect(doc: &EngineDocument, id: &str) -> Rect {
 pub(super) fn xywh(r: Rect) -> (f32, f32, f32, f32) {
     (r.origin.x.0, r.origin.y.0, r.size.width.0, r.size.height.0)
 }
+
+/// The opacity `id` shows at `now`: a running transition's bound value, else its own.
+pub(super) fn shown_opacity(doc: &EngineDocument, id: &str, now: f64) -> f32 {
+    use crate::domain::binding::BoundValue;
+    let node = by_id(doc, id);
+    let bound = doc.build_display_list().ok().and_then(|build| {
+        build
+            .bindings
+            .iter()
+            .filter(|b| b.node == node)
+            .find_map(|b| match b.value_at(now) {
+                Some(BoundValue::Opacity(v)) => Some(v),
+                _ => None,
+            })
+    });
+    bound.unwrap_or_else(|| {
+        doc.computed_style(node, "opacity")
+            .expect("styled")
+            .parse()
+            .expect("a number")
+    })
+}

@@ -10,6 +10,8 @@ use gpui::{
 
 use super::{HtmlDocument, Sizing};
 use crate::domain::ids::NodeId;
+use crate::domain::item::DisplayItem;
+use crate::domain::stacking::Transform;
 
 struct Shell {
     page: Entity<HtmlDocument>,
@@ -78,10 +80,32 @@ fn computed(page: &Entity<HtmlDocument>, vcx: &VisualTestContext, id: &str, prop
     })
 }
 
+/// The opacity the last frame paints `id` with: its stacking context's, which a running
+/// transition binds, else its computed opacity.
 fn opacity(page: &Entity<HtmlDocument>, vcx: &VisualTestContext, id: &str) -> f32 {
-    computed(page, vcx, id, "opacity")
-        .parse()
-        .expect("a number")
+    let target = node(page, vcx, id);
+    let painted = vcx.read(|cx| {
+        let frame = page.read(cx).handle().frame(cx)?;
+        frame.placed.items().iter().find_map(|item| match item {
+            DisplayItem::PushStackingContext(push) if push.node == target => {
+                Some(push.opacity.get())
+            }
+            _ => None,
+        })
+    });
+    painted.unwrap_or_else(|| {
+        computed(page, vcx, id, "opacity")
+            .parse()
+            .expect("a number")
+    })
+}
+
+/// How many resolves, display list builds and rebinds the document has done.
+fn work(page: &Entity<HtmlDocument>, vcx: &VisualTestContext) -> (u64, u64, u64) {
+    vcx.read(|cx| {
+        let stats = page.read(cx).stats(cx).present;
+        (stats.resolves, stats.builds, stats.rebinds)
+    })
 }
 
 #[test]
@@ -284,4 +308,75 @@ fn animation_wheel_scrolling_drives_a_scroll_timeline_with_no_time_passing() {
         assert_eq!(height(vcx), expected, "after scrolling {dy}px");
     }
     assert!(!wants_frame(&page, vcx), "no clock-driven frames");
+}
+
+#[test]
+fn animation_an_opacity_transition_runs_60_frames_without_a_resolve_or_a_build() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        "<div id=t></div>",
+        "#t{width:10px;height:10px;opacity:0;transition:opacity 1s linear}#t.on{opacity:1}",
+    );
+    set_class(&page, vcx, "t", "on");
+    let (resolves, builds, rebinds) = work(&page, vcx);
+    for frame in 1..=60_u32 {
+        advance(vcx, 16);
+        let expected = f64::from(frame * 16) / 1000.0;
+        let value = opacity(&page, vcx, "t");
+        assert!(
+            near(value, expected),
+            "frame {frame}: {value} != {expected}"
+        );
+    }
+    let (r, b, n) = work(&page, vcx);
+    assert_eq!(
+        (r, b),
+        (resolves, builds),
+        "no resolve and no build while it runs"
+    );
+    assert!(n >= rebinds + 60, "each frame rebinds the last list");
+    advance(vcx, 100);
+    assert_eq!(opacity(&page, vcx, "t"), 1.0);
+    assert!(!wants_frame(&page, vcx), "settled");
+}
+
+#[test]
+fn animation_a_transform_transition_runs_without_a_resolve_or_a_build() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        "<div id=t></div>",
+        "#t{width:10px;height:10px;transition:translate 1s linear}#t.on{translate:100px 20px}",
+    );
+    let bar = node(&page, vcx, "t");
+    let painted = |vcx: &VisualTestContext| {
+        vcx.read(|cx| {
+            let frame = page.read(cx).handle().frame(cx).expect("presented");
+            frame.placed.items().iter().find_map(|item| match item {
+                DisplayItem::PushStackingContext(push) if push.node == bar => {
+                    match push.transform {
+                        Transform::Affine(m) => Some((m.e, m.f)),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            })
+        })
+    };
+    set_class(&page, vcx, "t", "on");
+    let (resolves, builds, _) = work(&page, vcx);
+    for frame in 1..=60_u32 {
+        advance(vcx, 16);
+        let t = f64::from(frame * 16) / 1000.0;
+        let (x, y) = painted(vcx).expect("a bound transform");
+        assert!(
+            near(x, 100.0 * t) && near(y, 20.0 * t),
+            "frame {frame}: {x}, {y}"
+        );
+    }
+    assert_eq!(work(&page, vcx).0, resolves);
+    assert_eq!(work(&page, vcx).1, builds);
+    advance(vcx, 100);
+    assert_eq!(painted(vcx), Some((100.0, 20.0)));
 }

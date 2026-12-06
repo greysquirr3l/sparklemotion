@@ -1,6 +1,6 @@
 //! `@starting-style`: elements that appear transition from their starting values.
 
-use super::support::{by_id, styled};
+use super::support::{by_id, shown_opacity, styled};
 use crate::adapters::secondary::engine::EngineDocument;
 
 fn opacity(doc: &EngineDocument, id: &str) -> f32 {
@@ -49,14 +49,15 @@ fn animation_an_element_that_stops_being_display_none_transitions_in_and_only_th
     doc.resolve(5.0).expect("resolve");
     doc.add_class(t, "open").expect("opens");
     doc.resolve(5.0).expect("resolve");
-    assert_eq!(opacity(&doc, "t"), 0.0);
+    // The element was styled before, so ohmy runs its opacity transition as a binding.
+    assert_eq!(shown_opacity(&doc, "t", 5.0), 0.0);
     doc.resolve(5.5).expect("resolve");
-    assert!((opacity(&doc, "t") - 0.5).abs() < 1e-6);
+    assert!((shown_opacity(&doc, "t", 5.5) - 0.5).abs() < 1e-6);
     doc.resolve(6.0).expect("resolve");
     // Shown already: an edit elsewhere does not start it again.
     doc.set_attribute(t, "title", "x").expect("sets");
     doc.resolve(6.0).expect("resolve");
-    assert_eq!(opacity(&doc, "t"), 1.0);
+    assert_eq!(shown_opacity(&doc, "t", 6.0), 1.0);
     assert_eq!(doc.attribute(t, "data-ohmy-starting").expect("reads"), None);
 }
 

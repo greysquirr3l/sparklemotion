@@ -214,24 +214,9 @@ impl EngineDocument {
     /// # Errors
     ///
     /// Returns [`EngineError::NodeNotFound`] or [`EngineError::NotAnElement`].
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::many_single_char_names,
-        reason = "matrix entries are small; f32 is the domain's precision; a to f are the CSS names"
-    )]
     pub fn transform_of(&self, node: NodeId) -> Result<Option<Affine2>, EngineError> {
         let element = self.element(node)?;
-        Ok(element.transform().as_ref().map(|t| {
-            let [a, b, c, d, e, f] = t.as_coeffs();
-            Affine2 {
-                a: a as f32,
-                b: b as f32,
-                c: c as f32,
-                d: d as f32,
-                e: e as f32,
-                f: f as f32,
-            }
-        }))
+        Ok(css_transform(element, self.doc.viewport().scale()))
     }
 
     /// The CSS text the engine kept for the rule at `path` in a stylesheet returned by
@@ -272,4 +257,24 @@ fn invalid(selector: &str) -> EngineError {
     EngineError::InvalidSelector {
         selector: selector.to_owned(),
     }
+}
+
+/// An element's transform in CSS pixels, about its border box's top-left corner. Blitz keeps the
+/// translation in device pixels (`scale` per CSS pixel); the rest does not depend on the scale.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::many_single_char_names,
+    reason = "matrix entries are small; f32 is the domain's precision; a to f are the CSS names"
+)]
+pub(super) fn css_transform(node: &blitz_dom::Node, scale: f32) -> Option<Affine2> {
+    let [a, b, c, d, e, f] = node.transform().as_ref()?.as_coeffs();
+    let scale = f64::from(scale.max(f32::MIN_POSITIVE));
+    Some(Affine2 {
+        a: a as f32,
+        b: b as f32,
+        c: c as f32,
+        d: d as f32,
+        e: (e / scale) as f32,
+        f: (f / scale) as f32,
+    })
 }

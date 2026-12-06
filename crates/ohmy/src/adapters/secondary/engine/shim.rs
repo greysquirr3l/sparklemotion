@@ -69,6 +69,7 @@ pub(super) struct LoadedSheetLog {
     pub(super) keyframes: Vec<KeyframesRule>,
     pub(super) scroll_driven: bool,
     pub(super) allow_discrete: bool,
+    pub(super) bindable: bool,
     pub(super) diagnostics: Vec<Diagnostic>,
 }
 
@@ -76,8 +77,9 @@ impl LoadedSheetLog {
     pub(super) fn record(&mut self, shimmed: &Shimmed) {
         self.extracted.extend(shimmed.extracted.iter().cloned());
         self.keyframes.extend(shimmed.keyframes.iter().cloned());
-        self.scroll_driven |= shimmed.scroll_driven;
-        self.allow_discrete |= shimmed.allow_discrete;
+        self.scroll_driven |= shimmed.features.scroll_driven;
+        self.allow_discrete |= shimmed.features.allow_discrete;
+        self.bindable |= shimmed.features.bindable;
         let room = MAX_DIAGNOSTICS.saturating_sub(self.diagnostics.len());
         self.diagnostics
             .extend(shimmed.diagnostics.iter().copied().take(room));
@@ -158,6 +160,10 @@ pub(super) struct ShimState {
     scroll_driven: bool,
     /// Some CSS the document was given has a transition with `allow-discrete`.
     allow_discrete: bool,
+    /// Some CSS the document was given transitions `opacity` or a transform property.
+    bindable: bool,
+    /// The opacity and transform transitions ohmy runs, and the elements it runs them for.
+    pub(super) bindings: super::bindings::BindingState,
     /// Elements kept displayed while their exit transitions run.
     pub(super) discrete: super::discrete::DiscreteState,
     /// The scroll-driven animations ohmy runs, and the style overrides it wrote for them.
@@ -182,6 +188,8 @@ impl ShimState {
             forms: FormState::default(),
             scroll_driven: false,
             allow_discrete: false,
+            bindable: false,
+            bindings: super::bindings::BindingState::default(),
             discrete: super::discrete::DiscreteState::default(),
             timelines: super::timelines::TimelineState::default(),
             starting: super::starting_style::StartingState::default(),
@@ -208,8 +216,9 @@ impl ShimState {
     }
 
     fn note(&mut self, shimmed: &Shimmed) {
-        self.scroll_driven |= shimmed.scroll_driven;
-        self.allow_discrete |= shimmed.allow_discrete;
+        self.scroll_driven |= shimmed.features.scroll_driven;
+        self.allow_discrete |= shimmed.features.allow_discrete;
+        self.bindable |= shimmed.features.bindable;
         let room = MAX_DIAGNOSTICS.saturating_sub(self.diagnostics.len());
         self.diagnostics
             .extend(shimmed.diagnostics.iter().copied().take(room));
@@ -223,6 +232,7 @@ impl ShimState {
         self.timelines.forget(ids);
         self.starting.forget(ids);
         self.discrete.forget(ids);
+        self.bindings.forget(ids);
     }
 }
 
@@ -340,6 +350,7 @@ impl EngineDocument {
                     || !s.timelines.is_empty()
                     || !s.starting.is_empty()
                     || !s.discrete.is_empty()
+                    || !s.bindings.is_empty()
             })
     }
 
@@ -548,6 +559,19 @@ impl EngineDocument {
     #[must_use]
     pub fn has_scroll_driven_animations(&self) -> bool {
         self.wants_scroll_driven()
+    }
+
+    /// True when some CSS the document was given transitions `opacity` or a transform property,
+    /// so the engine looks for those transitions when it resolves.
+    pub(super) fn wants_bindings(&self) -> bool {
+        self.shim.as_ref().is_some_and(|state| {
+            state.bindable
+                || state
+                    .loaded
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .bindable
+        })
     }
 
     /// True when some CSS the document was given has a transition with `allow-discrete`, so the

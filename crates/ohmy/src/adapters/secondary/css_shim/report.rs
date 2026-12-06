@@ -146,3 +146,17 @@ pub struct KeyframesRule {
     /// Where its at-keyword starts in the original text.
     pub location: SourceLocation,
 }
+
+/// What a stylesheet asks of ohmy beyond what the engine runs, so the engine can skip the work
+/// for documents that ask for none of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ShimFeatures {
+    /// A declaration asks for a scroll-driven animation (`animation-timeline: scroll()`) or
+    /// sets up a timeline (`scroll-timeline-name`).
+    pub scroll_driven: bool,
+    /// A transition has `allow-discrete`, so `display` may change part way through one.
+    pub allow_discrete: bool,
+    /// A transition names `opacity` or a transform property, which ohmy can run without the
+    /// engine.
+    pub bindable: bool,
+}

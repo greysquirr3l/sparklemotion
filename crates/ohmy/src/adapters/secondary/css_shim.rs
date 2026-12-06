@@ -59,7 +59,7 @@ pub use capabilities::{Capabilities, Capability};
 pub use properties::registration_css;
 pub use report::{
     Diagnostic, DiagnosticKind, ExtractedDeclaration, ExtractedKind, ExtractedRule, ExtractedStyle,
-    KeyframesRule, Severity, SourceLocation,
+    KeyframesRule, Severity, ShimFeatures, SourceLocation,
 };
 pub use selectors::mirror_attribute;
 
@@ -155,11 +155,8 @@ pub struct Shimmed {
     pub extracted: Vec<ExtractedRule>,
     /// The `@keyframes` rules, in source order. They stay in `css`.
     pub keyframes: Vec<KeyframesRule>,
-    /// A declaration asks for a scroll-driven animation (`animation-timeline: scroll()`) or
-    /// sets up a timeline (`scroll-timeline-name`), so ohmy has scroll-driven work to do.
-    pub scroll_driven: bool,
-    /// A transition has `allow-discrete`, so `display` may change part way through one.
-    pub allow_discrete: bool,
+    /// What the stylesheet asks of ohmy beyond what the engine runs.
+    pub features: ShimFeatures,
     /// What the shim could not rewrite.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -229,8 +226,7 @@ fn run(
         media_dependent: walked.media_dependent,
         extracted: walked.extracted,
         keyframes: walked.keyframes,
-        scroll_driven: walked.scroll_driven,
-        allow_discrete: walked.allow_discrete,
+        features: walked.features,
         diagnostics: walked.diagnostics,
     })
 }

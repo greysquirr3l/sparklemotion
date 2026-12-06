@@ -538,17 +538,23 @@ impl EngineDocument {
         self.advance_discrete(now_seconds)?;
         if forms {
             self.note_discrete()?;
+            self.note_bindings(now_seconds)?;
         }
         self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
         if starting {
             // The marked elements now have their starting style; without the marks the engine
             // sees it change and transitions from it.
+            let marked = self.starting_marked();
+            self.note_starting_values(&marked, now_seconds);
             self.unmark_starting()?;
             self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
         }
         // An element that just turned `display: none` with an exit transition stays shown.
         if self.hold_discrete(now_seconds)? {
             self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        }
+        if forms {
+            self.bind_transitions(now_seconds);
         }
         // A field's new height changes layout but not its text, so one more pass settles it.
         if forms && self.size_fields_to_content()? {
