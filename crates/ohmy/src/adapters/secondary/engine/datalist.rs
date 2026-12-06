@@ -115,7 +115,7 @@ mod tests {
                 ("two words".to_owned(), "two words".to_owned())
             ]
         );
-        assert!(doc.datalist_options(id("j")).is_empty());
-        assert!(doc.datalist_options(id("k")).is_empty());
+        assert_eq!(doc.datalist_options(id("j")), Vec::new());
+        assert_eq!(doc.datalist_options(id("k")), Vec::new());
     }
 }

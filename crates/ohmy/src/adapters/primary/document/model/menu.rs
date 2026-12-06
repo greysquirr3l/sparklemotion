@@ -150,6 +150,11 @@ impl DocumentModel {
             selected,
             active: selected,
         });
+        // A fresh handle, so a menu opens at the top with its selected option in view.
+        self.menu_scroll = gpui::ScrollHandle::new();
+        if let Some(selected) = selected {
+            self.menu_scroll.scroll_to_item(selected);
+        }
         cx.notify();
         true
     }
@@ -164,6 +169,7 @@ impl DocumentModel {
             && let Some(next) = next_enabled(&menu.options, menu.active, down)
         {
             menu.active = Some(next);
+            self.menu_scroll.scroll_to_item(next);
             cx.notify();
         }
     }
@@ -181,6 +187,11 @@ impl DocumentModel {
     /// The open menu.
     pub(in crate::adapters::primary::document) const fn menu(&self) -> Option<&Menu> {
         self.menu.as_ref()
+    }
+
+    /// The open menu's scroll position, which the view tracks.
+    pub(in crate::adapters::primary::document) const fn menu_scroll(&self) -> &gpui::ScrollHandle {
+        &self.menu_scroll
     }
 
     /// Closes the menu without choosing.

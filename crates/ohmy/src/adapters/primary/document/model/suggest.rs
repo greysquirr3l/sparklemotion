@@ -59,6 +59,7 @@ impl DocumentModel {
                 active: None,
             });
         if self.menu != next {
+            self.menu_scroll = gpui::ScrollHandle::new();
             self.menu = next;
             cx.notify();
         }

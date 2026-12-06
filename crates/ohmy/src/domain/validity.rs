@@ -178,9 +178,11 @@ fn decimals(n: f64) -> usize {
         .map_or(0, |(_, fraction)| fraction.len().min(12))
 }
 
-/// The value of a number field after one step up or down (the arrow keys): the next point of
-/// the `step` grid (which starts at `min`, else 0) above or below the value, held to `min` and
-/// `max`. An empty or unreadable value steps from 0. `step` defaults to 1.
+/// The value of a number field after one step up or down, as the arrow keys step it.
+///
+/// It is the next point of the `step` grid (which starts at `min`, else 0) above or below the
+/// value, held to `min` and `max`. An empty or unreadable value steps from 0. `step` defaults
+/// to 1.
 ///
 /// ```
 /// use ohmy::domain::validity::step_number;

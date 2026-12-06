@@ -51,6 +51,8 @@ pub struct DocumentModel {
     editing: Editing,
     /// The open `<select>` menu, or an input's `<datalist>` suggestions.
     menu: Option<Menu>,
+    /// The open menu's scroll position, so the arrow keys can bring their option into view.
+    menu_scroll: gpui::ScrollHandle,
     /// The revision the `<select>` labels were last brought up to date at.
     labels_synced: Option<u64>,
     /// Failures found outside a call that can return them, reported on the next frame.
@@ -108,6 +110,7 @@ impl DocumentModel {
             drag: Drag::default(),
             editing: Editing::default(),
             menu: None,
+            menu_scroll: gpui::ScrollHandle::new(),
             labels_synced: None,
             failures: Vec::new(),
             pending: Vec::new(),

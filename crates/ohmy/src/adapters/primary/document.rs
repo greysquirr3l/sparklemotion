@@ -600,11 +600,10 @@ impl Render for HtmlDocument {
             .w_full()
             .child(element);
         let origin = self.model.read(cx).origin();
-        let menu = self
-            .model
-            .read(cx)
+        let model = self.model.read(cx);
+        let menu = model
             .menu()
-            .map(|menu| menu_view::overlay(menu, origin, &self.model));
+            .map(|menu| menu_view::overlay(menu, model.menu_scroll(), origin, &self.model));
         let frame = frame.children(menu);
         match self.sizing {
             Sizing::Fill => frame.h_full(),

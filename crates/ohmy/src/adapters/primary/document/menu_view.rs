@@ -3,7 +3,8 @@
 
 use gpui::{
     App, Context, Entity, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    Pixels, Styled as _, Window, anchored, deferred, div, point, px, rgb,
+    Pixels, ScrollHandle, StatefulInteractiveElement as _, Styled as _, Window, anchored, deferred,
+    div, point, px, rgb,
 };
 
 use super::HtmlDocument;
@@ -11,9 +12,13 @@ use super::events;
 use super::keys::{Activate, MenuChoose, MenuClose, MenuNext, MenuPrevious, Newline};
 use super::model::{DocumentModel, Menu};
 
+/// The tallest a menu grows before it scrolls, in pixels: about twenty options.
+const MAX_HEIGHT: f32 = 480.0;
+
 /// The menu for `menu`, anchored below its select in a document painted at `origin`.
 pub(super) fn overlay(
     menu: &Menu,
+    scroll: &ScrollHandle,
     origin: gpui::Point<Pixels>,
     model: &Entity<DocumentModel>,
 ) -> impl IntoElement {
@@ -25,6 +30,9 @@ pub(super) fn overlay(
     let mut list = div()
         .id("ohmy-select-menu")
         .occlude()
+        .max_h(px(MAX_HEIGHT))
+        .overflow_y_scroll()
+        .track_scroll(scroll)
         .min_w(px(menu.anchor.size.width.0))
         .py(px(4.0))
         .bg(rgb(0x00ff_ffff))

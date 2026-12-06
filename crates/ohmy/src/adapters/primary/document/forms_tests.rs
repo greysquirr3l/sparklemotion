@@ -429,7 +429,7 @@ fn forms_user_invalid_waits_for_the_user_and_user_valid_follows_a_value() {
     let mut cx = TestAppContext::single();
     let (page, vcx) = open(
         &mut cx,
-        "<style>input{display:block}input:user-invalid{color:rgb(255,0,0)}</style>\
+        "<style>input { display: block } input:user-invalid { color: rgb(255,0,0) }</style>\
          <input id=a required><input id=b placeholder=' '>",
     );
     vcx.run_until_parked();
@@ -774,5 +774,47 @@ fn forms_the_keyboard_picks_a_suggestion_and_enter_without_one_submits() {
     assert_eq!(
         count(&seen, &DomEventKind::Submit { values: Vec::new() }),
         1
+    );
+}
+
+#[test]
+fn forms_a_long_menu_scrolls_to_the_option_the_keys_move_to() {
+    let mut cx = TestAppContext::single();
+    let options: String = (0..60)
+        .map(|i| format!("<option>Item {i}</option>"))
+        .collect::<Vec<_>>()
+        .concat();
+    let (page, vcx) = open(&mut cx, &format!("<select id=s>{options}</select>"));
+    vcx.run_until_parked();
+    // Whether option `index` lies inside the menu's visible box.
+    let shown = |vcx: &VisualTestContext, index: usize| {
+        vcx.read(|cx| {
+            let scroll = page.read(cx).model.read(cx).menu_scroll().clone();
+            let item = scroll.bounds_for_item(index).expect("a laid-out option");
+            let view = scroll.bounds();
+            let offset = scroll.offset().y;
+            item.top() + offset >= view.top() && item.bottom() + offset <= view.bottom()
+        })
+    };
+    vcx.simulate_click(point(px(10.0), px(8.0)), Modifiers::default());
+    vcx.run_until_parked();
+    assert!(shown(vcx, 0));
+    assert!(!shown(vcx, 45), "the menu is shorter than its options");
+    for _ in 0..45 {
+        vcx.simulate_keystrokes("down");
+    }
+    vcx.run_until_parked();
+    assert!(
+        shown(vcx, 45),
+        "moving down scrolls the active option into view"
+    );
+    assert!(!shown(vcx, 0));
+    vcx.simulate_keystrokes("enter");
+    vcx.run_until_parked();
+    vcx.simulate_click(point(px(10.0), px(8.0)), Modifiers::default());
+    vcx.run_until_parked();
+    assert!(
+        shown(vcx, 45),
+        "a menu opens with its selected option in view"
     );
 }

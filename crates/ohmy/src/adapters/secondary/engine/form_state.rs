@@ -90,7 +90,7 @@ impl EngineDocument {
     }
 
     /// Marks the form state stale after a change to the document.
-    pub(super) fn touch_forms(&mut self) {
+    pub(super) const fn touch_forms(&mut self) {
         if let Some(state) = self.shim.as_mut() {
             state.forms.touch();
         }
@@ -102,7 +102,7 @@ impl EngineDocument {
     }
 
     /// The mirrors are up to date as of the resolve that just finished.
-    pub(super) fn forms_synced(&mut self) {
+    pub(super) const fn forms_synced(&mut self) {
         if let Some(state) = self.shim.as_mut() {
             state.forms.stale = false;
         }
