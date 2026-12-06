@@ -47,6 +47,7 @@ pub mod resources;
 pub mod scroll;
 pub mod scrollbar;
 pub mod shadow;
+pub mod slot;
 pub mod spatial;
 pub mod split;
 pub mod stacking;

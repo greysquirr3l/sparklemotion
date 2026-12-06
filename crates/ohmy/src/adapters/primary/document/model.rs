@@ -62,6 +62,10 @@ pub struct DocumentModel {
     pending: Vec<(Handler, super::events::DomEvent)>,
     observers: Observers,
     handlers: Handlers,
+    /// The native views mounted in `<gpui-view>` slots, by slot name.
+    slots: std::collections::HashMap<crate::domain::slot::SlotName, gpui::AnyView>,
+    /// The slots the template filled, which it empties when it no longer has them.
+    template_slots: Vec<crate::domain::slot::SlotName>,
     /// Where the document was painted last, in window pixels.
     origin: gpui::Point<gpui::Pixels>,
     /// Shift was held on the last key press in the window.
@@ -119,6 +123,8 @@ impl DocumentModel {
             origin: gpui::Point::default(),
             shift: false,
             handlers: Handlers::default(),
+            slots: std::collections::HashMap::new(),
+            template_slots: Vec::new(),
         })
     }
 
@@ -333,5 +339,43 @@ impl DocumentModel {
     /// Work done so far.
     pub(super) const fn stats(&self) -> PresentStats {
         self.presenter.stats()
+    }
+}
+
+impl DocumentModel {
+    /// Mounts `view` in the slots named `name`, replacing the view mounted there before.
+    pub(super) fn mount_view(&mut self, name: crate::domain::slot::SlotName, view: gpui::AnyView) {
+        self.slots.insert(name, view);
+    }
+
+    /// Takes the view out of the slots named `name`.
+    pub(super) fn unmount_view(
+        &mut self,
+        name: &crate::domain::slot::SlotName,
+    ) -> Option<gpui::AnyView> {
+        self.slots.remove(name)
+    }
+
+    /// The mounted views, by slot name.
+    pub(super) const fn slot_views(
+        &self,
+    ) -> &std::collections::HashMap<crate::domain::slot::SlotName, gpui::AnyView> {
+        &self.slots
+    }
+
+    /// Mounts the views a template put in slots, and takes out the ones a previous evaluation
+    /// put in slots it no longer has.
+    pub(super) fn set_template_views(
+        &mut self,
+        views: Vec<(crate::domain::slot::SlotName, gpui::AnyView)>,
+    ) {
+        let names: Vec<_> = views.iter().map(|(name, _)| name.clone()).collect();
+        for gone in std::mem::take(&mut self.template_slots) {
+            if !names.contains(&gone) {
+                self.slots.remove(&gone);
+            }
+        }
+        self.slots.extend(views);
+        self.template_slots = names;
     }
 }

@@ -183,6 +183,7 @@ pub fn item_area(item: &DisplayItem) -> Option<Rect> {
         }
         DisplayItem::Image(image) => Some(image.rect),
         DisplayItem::Path(path) => path.path.bounds(),
+        DisplayItem::Slot(slot) => Some(slot.rect),
         DisplayItem::PushClip(_)
         | DisplayItem::PopClip(_)
         | DisplayItem::PushStackingContext(_)
@@ -297,6 +298,8 @@ pub fn drawn_area(part: &[DisplayItem]) -> Option<Rect> {
                 let target = stack.last_mut().map_or(&mut root, |(_, acc)| acc);
                 add(target, item_area(item));
             }
+            // A view is painted natively, never into the raster, so it adds nothing here.
+            DisplayItem::Slot(_) => {}
         }
     }
     root
@@ -408,6 +411,11 @@ pub fn translated(item: &DisplayItem, dx: f32, dy: f32) -> DisplayItem {
         }
         DisplayItem::PushStackingContext(i) => {
             DisplayItem::PushStackingContext(translated_context(i, dx, dy, rect))
+        }
+        DisplayItem::Slot(i) => {
+            let mut i = i.clone();
+            i.rect = rect(i.rect);
+            DisplayItem::Slot(i)
         }
         DisplayItem::PopClip(_) | DisplayItem::PopStackingContext(_) => item.clone(),
     }

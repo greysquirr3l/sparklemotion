@@ -40,6 +40,10 @@ pub(crate) enum Kind {
         tag: String,
         unknown: bool,
     },
+    /// `<@{view} />` in a document template: a `<gpui-view>` slot holding the native view.
+    HtmlView {
+        value: Expr,
+    },
 }
 
 /// A method call written as an attribute.

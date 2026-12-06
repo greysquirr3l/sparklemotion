@@ -100,7 +100,9 @@ const fn supported(item: &DisplayItem) -> bool {
         | DisplayItem::GlyphRun(_)
         | DisplayItem::PushClip(_)
         | DisplayItem::PopClip(_)
-        | DisplayItem::PopStackingContext(_) => true,
+        | DisplayItem::PopStackingContext(_)
+        // A view is not drawn here: the painter paints it natively, above the raster.
+        | DisplayItem::Slot(_) => true,
         DisplayItem::PushStackingContext(context) => {
             // The element's own filter would also filter the backdrop drawn into its layer.
             context.filters.is_empty() || context.backdrop_filters.is_empty()
@@ -135,7 +137,8 @@ fn blend_groups(items: &[DisplayItem]) -> Vec<bool> {
             | DisplayItem::Image(_)
             | DisplayItem::Path(_)
             | DisplayItem::PushClip(_)
-            | DisplayItem::PopClip(_) => {}
+            | DisplayItem::PopClip(_)
+            | DisplayItem::Slot(_) => {}
         }
     }
     groups
@@ -257,6 +260,8 @@ impl<'a> Canvas<'a> {
             DisplayItem::GlyphRun(run) => self.glyph_run(run),
             DisplayItem::BoxShadow(shadow) => self.box_shadow(shadow),
             DisplayItem::Image(image) => self.image(image),
+            // Painted natively by the painter, above this raster.
+            DisplayItem::Slot(_) => {}
         }
     }
 

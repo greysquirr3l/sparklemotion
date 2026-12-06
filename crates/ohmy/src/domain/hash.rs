@@ -335,6 +335,7 @@ fn mix_item(state: &mut u64, value: &DisplayItem, origin: Point) {
         DisplayItem::PopClip(_) => integer(state, 7),
         DisplayItem::PushStackingContext(context) => mix_context_item(state, context, origin),
         DisplayItem::PopStackingContext(_) => integer(state, 9),
+        DisplayItem::Slot(slot) => mix_slot_item(state, slot, origin),
     }
 }
 
@@ -404,6 +405,16 @@ fn mix_image_item(state: &mut u64, value: &super::image::ImageItem, origin: Poin
     integer(state, value.resource.0);
     mix_rect(state, value.rect, origin);
     mix_radii(state, value.radii);
+}
+
+/// Mixes a slot into the hash. The view it shows is not part of the list, so only its box and
+/// name are.
+fn mix_slot_item(state: &mut u64, value: &super::slot::SlotItem, origin: Point) {
+    integer(state, 10);
+    mix_rect(state, value.rect, origin);
+    for byte in value.slot.as_str().bytes() {
+        integer(state, u64::from(byte));
+    }
 }
 
 /// Mixes a path into the hash.

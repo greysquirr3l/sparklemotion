@@ -158,6 +158,8 @@ pub struct EngineDocument {
     drained: Cell<u64>,
     /// The inline `<svg>` elements ohmy parsed, and their drawings (see `svg`).
     pub(super) svgs: super::svg::SvgStore,
+    /// The sizes slot views reported (see `slots`).
+    pub(super) slots: super::slots::SlotSizes,
 }
 
 impl std::fmt::Debug for EngineOptions {
@@ -328,6 +330,7 @@ impl EngineDocument {
             fetches,
             drained: Cell::new(0),
             svgs: super::svg::SvgStore::default(),
+            slots: super::slots::SlotSizes::default(),
         };
         document.shim_parsed_tree()?;
         Ok(document)

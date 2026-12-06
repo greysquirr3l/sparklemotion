@@ -114,7 +114,8 @@ fn check_scopes(items: &[DisplayItem]) -> Result<(), DisplayListError> {
             | DisplayItem::BoxShadow(_)
             | DisplayItem::GlyphRun(_)
             | DisplayItem::Image(_)
-            | DisplayItem::Path(_) => continue,
+            | DisplayItem::Path(_)
+            | DisplayItem::Slot(_) => continue,
         };
         match open.pop() {
             Some((kind, node)) if kind == closes.0 && node == closes.1 => {}
@@ -212,7 +213,8 @@ impl DisplayList {
                 | DisplayItem::PushClip(_)
                 | DisplayItem::PopClip(_)
                 | DisplayItem::PushStackingContext(_)
-                | DisplayItem::PopStackingContext(_) => continue,
+                | DisplayItem::PopStackingContext(_)
+                | DisplayItem::Slot(_) => continue,
             };
             if !resources.contains(id) && !missing.contains(&id) {
                 missing.push(id);
@@ -487,7 +489,8 @@ impl Flatten<'_> {
             | DisplayItem::BoxShadow(_)
             | DisplayItem::GlyphRun(_)
             | DisplayItem::Image(_)
-            | DisplayItem::Path(_) => {
+            | DisplayItem::Path(_)
+            | DisplayItem::Slot(_) => {
                 self.sync(place.clip);
                 self.push_moved(item, place.spatial);
             }

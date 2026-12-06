@@ -87,17 +87,30 @@ fn lower_element(element: &Element, out: &Ident, keyed: bool) -> TokenStream {
             );
         };
     }
-    let Kind::Html { tag, unknown } = &element.kind else {
-        return quote_spanned! {element.span=>
-            ::core::compile_error!("a native `html!` element in a document template");
-        };
+    let (tag, unknown, view) = match &element.kind {
+        Kind::Html { tag, unknown } => (tag.as_str(), *unknown, None),
+        Kind::HtmlView { value } => ("gpui-view", false, Some(value)),
+        _ => {
+            return quote_spanned! {element.span=>
+                ::core::compile_error!("a native `html!` element in a document template");
+            };
+        }
     };
     let el = hidden("element");
-    let mut warning = if *unknown {
+    let mut warning = if unknown {
         unknown_tag_warning(tag, element.span)
     } else {
         TokenStream::new()
     };
+    // `<@{view}>`: the slot is named after the view, and carries it.
+    let slot = view.map(|value| {
+        let (name, held) = (hidden("name"), hidden("view"));
+        quote_spanned! {element.span=>
+            let (#name, #held) = ::ohmy::adapters::primary::document::slot_view(#value);
+            #el.attributes.push((::std::borrow::Cow::Borrowed("name"), #name));
+            #el.view = ::core::option::Option::Some(#held);
+        }
+    });
     warning.extend(element_css_warnings(element, tag));
     let attrs: Vec<TokenStream> = element
         .attrs
@@ -115,7 +128,7 @@ fn lower_element(element: &Element, out: &Ident, keyed: bool) -> TokenStream {
             }
         }
     };
-    let binding = if attrs.is_empty() && element.children.is_empty() {
+    let binding = if attrs.is_empty() && element.children.is_empty() && slot.is_none() {
         quote!(let #el = #t::TemplateElement::new(#tag);)
     } else {
         quote!(let mut #el = #t::TemplateElement::new(#tag);)
@@ -125,6 +138,7 @@ fn lower_element(element: &Element, out: &Ident, keyed: bool) -> TokenStream {
         {
             #warning
             #binding
+            #slot
             #(#attrs)*
             #children
             #out.push(#t::TemplateNode::Element(#el));

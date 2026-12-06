@@ -171,6 +171,10 @@ document_snapshot!(
     r#"<ul>{for item in items { <li>{item}</li> }}</ul>{if open { <p>"open"</p> } else if busy { "busy" } else {}}"#
 );
 document_snapshot!(document_unknown_tag_warns, r#"<blink>"old"</blink>"#);
+document_snapshot!(
+    document_native_view_slot,
+    r#"<nav>"Files"</nav><@{editor} />"#
+);
 
 /// The message of the `compile_error!` a document input expands to.
 fn document_error(source: &str) -> String {
@@ -211,13 +215,14 @@ fn document_reports_malformed_css_and_bad_markup() {
             "`key` needs a value",
         ),
         ("<div flex(1)></div>", "native `html!` syntax"),
-        ("<@{view} />", "dynamic tags"),
         ("<div></span>", "mismatched closing tag"),
         (
             "<p>\"a\"</p></div>",
             "closing tag without a matching opening tag",
         ),
         (r"<textarea><b /></textarea>", "holds text only"),
+        ("<@{view}>\"child\"</@>", "has no children"),
+        ("<@{view} name=\"x\" />", "names its slot after the view"),
     ];
     for (source, expected) in cases {
         let error = document_error(source);

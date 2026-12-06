@@ -61,6 +61,12 @@ fn build(element: &Element) -> TokenStream {
             TokenStream::new(),
             quote_spanned!(element.span=> ::core::compile_error!("an HTML element in native `html!`")),
         ),
+        Kind::HtmlView { .. } => (
+            TokenStream::new(),
+            quote_spanned!(element.span=> ::core::compile_error!(
+                "a native view in a document template; write it in document mode"
+            )),
+        ),
     };
 
     if element.children.is_empty() {

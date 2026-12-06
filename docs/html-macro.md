@@ -180,6 +180,7 @@ node.
 | `{if ..}`, `{for ..}` | fragments; a branch change replaces the branch |
 | `{for t in ts { <li key={t.id}>..</li> }}` | keyed list: items matched by key and moved when reordered (their nodes, state and focus kept) |
 | `<style>"css"</style>`, `style="decls"`, `css!("css")` | checked for syntax errors at compile time |
+| `<@{view} />` | a native GPUI view in a `<gpui-view>` slot that CSS lays out |
 
 ## Updates
 
@@ -195,6 +196,23 @@ Elements are created through `EngineDocument::insert_element`/`insert_text`, whi
 attributes at once (as the HTML parser creates elements, so a control's `type` and `value`
 are there when Blitz sets it up) and apply the same checks, CSS shim and limits as
 `set_attribute`/`append_*`.
+
+## Native views in slots
+
+A document can reserve a CSS-laid-out box for a live GPUI view. The element is
+`<gpui-view name="..">`; the view is mounted under that name with
+`HtmlDocument::mount(name, view, cx)`, and it paints in the box, at its place in the
+document's paint order. `mount_with_size` also reports the size the view wants, which sizes
+the box until author CSS sizes it otherwise. `<@{view} />` in a template does the same in
+one step: it lowers to a `<gpui-view>` slot named after the view's entity.
+
+The view inherits the clips around the slot and the opacity of the groups it sits in, and
+it takes clicks and focus there: a click on the view does not also reach the document,
+while the wheel still scrolls the document under it. What it does not inherit: transforms
+(the view is drawn upright at the slot's transformed box), filters, blend modes and masks.
+A view never paints into a raster: in a group that is rasterised (a backdrop filter, say),
+it paints above the group, so the content stacked above it in that group is under the view
+rather than over it.
 
 ## Diagnostics
 

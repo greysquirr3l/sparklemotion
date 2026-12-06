@@ -55,11 +55,15 @@ pub mod keys;
 mod media;
 mod menu_view;
 mod model;
+mod mount;
 #[cfg(test)]
 mod observe_tests;
 #[cfg(test)]
 mod portable_tests;
 mod scrollbars;
+mod slots;
+#[cfg(test)]
+mod slots_tests;
 mod template;
 #[cfg(test)]
 mod template_tests;
@@ -91,7 +95,10 @@ pub use events::{DomEvent, DomEventKind};
 pub use model::{
     DocumentModel, IntersectionEntry, IntersectionOptions, Menu, MenuOption, ObserverId,
 };
-pub use template::{Binder, DocumentTemplate, EventHandler, css, event_handler, html_document};
+pub use mount::MountError;
+pub use template::{
+    Binder, DocumentTemplate, EventHandler, css, event_handler, html_document, slot_view,
+};
 
 /// How the document is sized in its parent's layout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

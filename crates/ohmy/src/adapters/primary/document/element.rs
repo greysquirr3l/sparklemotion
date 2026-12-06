@@ -58,6 +58,8 @@ impl DocumentElement {
 pub struct Prepainted {
     frame: Option<Arc<Frame>>,
     hitbox: Hitbox,
+    /// The views laid out at the frame's slots.
+    slots: Vec<super::slots::PlacedSlot>,
 }
 
 impl std::fmt::Debug for Prepainted {
@@ -133,10 +135,19 @@ impl Element for DocumentElement {
             Sizing::Fill => media::for_bounds(bounds.size, window),
             Sizing::ContentHeight => media::for_content(bounds.size.width, window),
         };
+        let frame =
+            media.and_then(|media| self.model.update(cx, |model, cx| model.frame(media, cx)));
+        // The document's hitbox goes first, so the views' hitboxes sit above it.
+        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        // The views follow the layout of this very frame, so they never lag a resize.
+        let views = self.model.read(cx).slot_views().clone();
+        let slots = frame.as_ref().map_or_else(Vec::new, |frame| {
+            super::slots::prepaint(frame, bounds.origin, bounds, &views, window, cx)
+        });
         Prepainted {
-            frame: media
-                .and_then(|media| self.model.update(cx, |model, cx| model.frame(media, cx))),
-            hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            frame,
+            hitbox,
+            slots,
         }
     }
 
@@ -171,7 +182,14 @@ impl Element for DocumentElement {
             && let Ok(mut painter) = self.painter.try_borrow_mut()
         {
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                painter.paint(window, bounds.origin, &frame.flat, &frame.resources);
+                let placed = &mut prepainted.slots;
+                painter.paint_with_slots(
+                    window,
+                    bounds.origin,
+                    &frame.flat,
+                    &frame.resources,
+                    &mut |slot, window| super::slots::paint(placed, slot.node, window, cx),
+                );
                 super::scrollbars::paint(window, bounds.origin, frame.placed.spatial());
             });
         }

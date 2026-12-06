@@ -58,20 +58,20 @@ impl Listen {
 
 /// One node of a template.
 #[derive(Debug, Clone, PartialEq)]
-pub enum TemplateNode<H> {
+pub enum TemplateNode<H, V = ()> {
     /// An element.
-    Element(TemplateElement<H>),
+    Element(TemplateElement<H, V>),
     /// Text. Adjacent text nodes become one text node in the document, as they would in parsed
     /// HTML; empty text makes no node.
     Text(Text),
     /// A run of nodes that comes and goes as a unit: an `if` branch, a `for` loop, or one pass
     /// of a loop.
-    Fragment(Fragment<H>),
+    Fragment(Fragment<H, V>),
 }
 
 /// A run of nodes that comes and goes as a unit.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Fragment<H> {
+pub struct Fragment<H, V = ()> {
     /// Which branch produced the run. Runs with different tags are never patched into each
     /// other: the old one is removed and the new one inserted.
     pub tag: u32,
@@ -79,12 +79,12 @@ pub struct Fragment<H> {
     /// are matched by key and moved, not rewritten, when the list is reordered.
     pub key: Option<Text>,
     /// The nodes.
-    pub children: Vec<TemplateNode<H>>,
+    pub children: Vec<TemplateNode<H, V>>,
 }
 
 /// An element of a template.
 #[derive(Debug, Clone, PartialEq)]
-pub struct TemplateElement<H> {
+pub struct TemplateElement<H, V = ()> {
     /// The tag name, in lower case.
     pub tag: Text,
     /// The attributes in source order, each name once.
@@ -92,10 +92,12 @@ pub struct TemplateElement<H> {
     /// The handlers, called when the event reaches this element.
     pub listeners: Vec<(Listen, H)>,
     /// The children.
-    pub children: Vec<TemplateNode<H>>,
+    pub children: Vec<TemplateNode<H, V>>,
+    /// A native view the element is a slot for (a `<gpui-view>` made by `<@{view}>`).
+    pub view: Option<V>,
 }
 
-impl<H> TemplateElement<H> {
+impl<H, V> TemplateElement<H, V> {
     /// An element with no attributes, handlers or children.
     ///
     /// ```
@@ -111,57 +113,58 @@ impl<H> TemplateElement<H> {
             attributes: Vec::new(),
             listeners: Vec::new(),
             children: Vec::new(),
+            view: None,
         }
     }
 }
 
 /// What a braced child of a template can be: text (strings, characters, numbers), another
 /// template node, or a list or option of those.
-pub trait TemplateChild<H> {
+pub trait TemplateChild<H, V = ()> {
     /// Adds this child's nodes to `out`.
-    fn push_into(self, out: &mut Vec<TemplateNode<H>>);
+    fn push_into(self, out: &mut Vec<TemplateNode<H, V>>);
 }
 
-impl<H> TemplateChild<H> for TemplateNode<H> {
+impl<H, V> TemplateChild<H, V> for TemplateNode<H, V> {
     fn push_into(self, out: &mut Vec<Self>) {
         out.push(self);
     }
 }
 
-impl<H> TemplateChild<H> for Text {
-    fn push_into(self, out: &mut Vec<TemplateNode<H>>) {
+impl<H, V> TemplateChild<H, V> for Text {
+    fn push_into(self, out: &mut Vec<TemplateNode<H, V>>) {
         out.push(TemplateNode::Text(self));
     }
 }
 
-impl<H> TemplateChild<H> for String {
-    fn push_into(self, out: &mut Vec<TemplateNode<H>>) {
+impl<H, V> TemplateChild<H, V> for String {
+    fn push_into(self, out: &mut Vec<TemplateNode<H, V>>) {
         out.push(TemplateNode::Text(Cow::Owned(self)));
     }
 }
 
-impl<H> TemplateChild<H> for &str {
-    fn push_into(self, out: &mut Vec<TemplateNode<H>>) {
+impl<H, V> TemplateChild<H, V> for &str {
+    fn push_into(self, out: &mut Vec<TemplateNode<H, V>>) {
         out.push(TemplateNode::Text(Cow::Owned(self.to_owned())));
     }
 }
 
-impl<H> TemplateChild<H> for &String {
-    fn push_into(self, out: &mut Vec<TemplateNode<H>>) {
+impl<H, V> TemplateChild<H, V> for &String {
+    fn push_into(self, out: &mut Vec<TemplateNode<H, V>>) {
         out.push(TemplateNode::Text(Cow::Owned(self.clone())));
     }
 }
 
-impl<H, T: TemplateChild<H>> TemplateChild<H> for Option<T> {
-    fn push_into(self, out: &mut Vec<TemplateNode<H>>) {
+impl<H, V, T: TemplateChild<H, V>> TemplateChild<H, V> for Option<T> {
+    fn push_into(self, out: &mut Vec<TemplateNode<H, V>>) {
         if let Some(child) = self {
             child.push_into(out);
         }
     }
 }
 
-impl<H, T: TemplateChild<H>> TemplateChild<H> for Vec<T> {
-    fn push_into(self, out: &mut Vec<TemplateNode<H>>) {
+impl<H, V, T: TemplateChild<H, V>> TemplateChild<H, V> for Vec<T> {
+    fn push_into(self, out: &mut Vec<TemplateNode<H, V>>) {
         // One fragment, so a list that grows or shrinks moves no sibling after it.
         let mut children = Vec::with_capacity(self.len());
         for child in self {
@@ -177,8 +180,8 @@ impl<H, T: TemplateChild<H>> TemplateChild<H> for Vec<T> {
 
 macro_rules! display_child {
     ($($t:ty),*) => {$(
-        impl<H> TemplateChild<H> for $t {
-            fn push_into(self, out: &mut Vec<TemplateNode<H>>) {
+        impl<H, V> TemplateChild<H, V> for $t {
+            fn push_into(self, out: &mut Vec<TemplateNode<H, V>>) {
                 out.push(TemplateNode::Text(Cow::Owned(self.to_string())));
             }
         }
