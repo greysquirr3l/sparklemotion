@@ -1,4 +1,4 @@
-error: CSS syntax error at line 1, column 1: `color` has no value
+error: CSS syntax error at $DIR/tests/ui_document/fail_style_attribute_css.rs:4:44: `color` has no value
  --> tests/ui_document/fail_style_attribute_css.rs:4:43
   |
 4 |     let _page = html_document! { <p style="color: ; margin: 0">"hi"</p> };

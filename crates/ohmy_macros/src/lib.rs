@@ -107,7 +107,8 @@ fn expand_css(input: TokenStream) -> TokenStream {
         }
     };
     if let Err(error) = css_check::check(&css.value(), css_check::CssKind::Sheet) {
-        return syn::Error::new(css.span(), error.to_string()).into_compile_error();
+        return syn::Error::new(css.span(), error.describe(&css, "CSS syntax error"))
+            .into_compile_error();
     }
     let warnings = lower_document::css_warnings(&css, css_check::CssKind::Sheet);
     if warnings.is_empty() {

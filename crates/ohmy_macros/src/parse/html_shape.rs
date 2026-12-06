@@ -268,7 +268,10 @@ fn check_attrs(attrs: &[Attr]) -> syn::Result<()> {
             })) = &attr.form
             && let Err(error) = check(&css.value(), CssKind::Declarations)
         {
-            return Err(syn::Error::new(css.span(), error.to_string()));
+            return Err(syn::Error::new(
+                css.span(),
+                error.describe(css, "CSS syntax error"),
+            ));
         }
     }
     Ok(())
@@ -279,7 +282,10 @@ fn check_style_children(children: &[Node]) -> syn::Result<()> {
         match child {
             Node::Literal(css) => {
                 if let Err(error) = check(&css.value(), CssKind::Sheet) {
-                    return Err(syn::Error::new(css.span(), error.to_string()));
+                    return Err(syn::Error::new(
+                        css.span(),
+                        error.describe(css, "CSS syntax error"),
+                    ));
                 }
             }
             Node::Expr(_) => {}

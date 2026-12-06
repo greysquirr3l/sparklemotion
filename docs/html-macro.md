@@ -203,8 +203,7 @@ mismatched brackets, unclosed strings and comments, a rule without a block, a de
 without `:` or value, bad strings and URLs), `<html>`/`<head>`/`<body>`/`<script>`, upper-case
 tag names, unknown `on:` events, `on:x` without a handler, duplicate attributes, `key` anywhere but the element a `for` repeats,
 dynamic tags and the call form, non-text children of `<style>`, `<textarea>` and `<title>`.
-CSS errors name the line and column inside the literal; spans cover the whole literal,
-because stable Rust cannot point inside a string.
+CSS errors name their `file:line:column` (see Limits).
 
 Warning: a tag that is not an HTML element (nor a lower-case SVG element) and has no hyphen.
 A proc macro cannot raise a warning on stable Rust, so the expansion uses a deprecated
@@ -226,8 +225,12 @@ link.
   removes the last. With `key={..}` on the element it repeats, items are matched by key; the
   items that keep their relative order (the longest increasing run) stay, the rest are moved
   (`EngineDocument::move_node`, which keeps the node in the document).
-- CSS errors and warnings name the line and column inside the literal, but the span covers the
-  whole literal: pointing inside a string needs `Literal::subspan`, which is nightly-only.
+- CSS errors and warnings underline the whole literal: pointing inside a string needs
+  `Literal::subspan`, still nightly-only (rust-lang/rust#54725). The message names the exact
+  `file:line:column` instead (read with the stable `proc_macro::Span::line`/`column`/`file`,
+  Rust 1.88), which terminals and editors make clickable. A non-raw string
+  with escapes cannot be mapped exactly, so its messages name the line and column within the
+  string.
 - Inline `<svg>` is not drawn: SVG is compiled out of the engine because its SVG library reads
   local files named by `<image href>` with no hook to stop it (see `crates/ohmy/Cargo.toml`).
   SVG names are taken in lower case.

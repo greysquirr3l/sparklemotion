@@ -1,4 +1,4 @@
-error: CSS syntax error at line 3, column 22: expected `:` after `color`; a declaration is written `color: value`
+error: CSS syntax error at $DIR/tests/ui_document/fail_style_block_css.rs:7:22: expected `:` after `color`; a declaration is written `color: value`
  --> tests/ui_document/fail_style_block_css.rs:5:16
   |
 5 |           <style>"

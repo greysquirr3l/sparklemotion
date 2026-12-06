@@ -158,7 +158,7 @@ pub(crate) fn css_warnings(css: &syn::LitStr, kind: CssKind) -> TokenStream {
         .unwrap_or_default()
         .iter()
         .map(|w| {
-            let note = format!("CSS at line {}, column {}: {}", w.line, w.column, w.message);
+            let note = w.describe(css, "CSS");
             warning(css.span(), "UNKNOWN_CSS_PROPERTY", &note)
         })
         .collect()

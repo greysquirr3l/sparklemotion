@@ -36,6 +36,82 @@ impl std::fmt::Display for CssError {
     }
 }
 
+impl CssError {
+    /// The message for an issue in the CSS of `literal`, starting with `label`.
+    ///
+    /// Stable Rust cannot point a diagnostic inside a string (`Literal::subspan` is
+    /// nightly-only), so the underline covers the whole literal. The message names the issue's
+    /// place in the source file instead, which terminals and editors make clickable. When that
+    /// place cannot be known exactly (the toolchain gives no location, or escapes in a
+    /// non-raw string shift the text), it names the line and column within the string.
+    pub(crate) fn describe(&self, literal: &syn::LitStr, label: &str) -> String {
+        source_place(literal, self.line, self.column).map_or_else(
+            || {
+                format!(
+                    "{label} at line {}, column {} of the string: {}",
+                    self.line, self.column, self.message
+                )
+            },
+            |place| format!("{label} at {place}: {}", self.message),
+        )
+    }
+}
+
+/// `file:line:column` of the character at `line` and `column` (both from 1) of the literal's
+/// text.
+fn source_place(literal: &syn::LitStr, line: u32, column: u32) -> Option<String> {
+    let start = literal_start(literal)?;
+    place(&start, &literal.token().to_string(), line, column)
+}
+
+/// Where a literal starts in its file.
+struct Start {
+    file: String,
+    /// From 1.
+    line: usize,
+    /// From 1, of the literal's first character (the `"` or `r`).
+    column: usize,
+}
+
+/// The literal's place, from the compiler (`Span::line`, `column` and `file`, stable since
+/// Rust 1.88). `None` outside a macro expansion, as in unit tests.
+fn literal_start(literal: &syn::LitStr) -> Option<Start> {
+    if !proc_macro::is_available() {
+        return None;
+    }
+    let span = literal.span().unwrap();
+    Some(Start {
+        file: span.file(),
+        line: span.line(),
+        column: span.column(),
+    })
+}
+
+/// `file:line:column` of the character at `line` and `column` (both from 1) of the text of the
+/// literal written as `token`, which starts at `start`. `None` when escapes make the text
+/// differ from the source.
+fn place(start: &Start, token: &str, line: u32, column: u32) -> Option<String> {
+    let raw = token.starts_with('r');
+    if !raw && token.contains('\\') {
+        return None;
+    }
+    // `"`, or `r"`, `r#"` and so on: what comes before the text.
+    let opening = token.find('"')?.checked_add(1)?;
+    let line = usize::try_from(line).ok()?;
+    let column = usize::try_from(column).ok()?;
+    let file_line = start.line.checked_add(line.checked_sub(1)?)?;
+    let file_column = if line == 1 {
+        start
+            .column
+            .checked_add(opening)?
+            .checked_add(column)?
+            .checked_sub(1)?
+    } else {
+        column
+    };
+    Some(format!("{}:{file_line}:{file_column}", start.file))
+}
+
 /// Checks `css` as `kind`. A syntax error is an error; property names the engine does not
 /// know come back as warnings.
 pub(crate) fn check(css: &str, kind: CssKind) -> Result<Vec<CssError>, CssError> {
@@ -517,5 +593,42 @@ mod golden {
         }
         assert!(checked > 3, "only {checked} style blocks");
         assert_eq!(unknown, Vec::<String>::new());
+    }
+}
+
+#[cfg(test)]
+mod places {
+    use super::{Start, place};
+
+    fn at(line: usize, column: usize) -> Start {
+        Start {
+            file: "src/page.rs".into(),
+            line,
+            column,
+        }
+    }
+
+    #[test]
+    fn a_place_in_the_text_is_a_place_in_the_file() {
+        // `r#"` is 3 characters, so the text's first character is at column 10 + 3.
+        assert_eq!(
+            place(&at(4, 10), r##"r#"a { color: red"#"##, 1, 3).as_deref(),
+            Some("src/page.rs:4:15")
+        );
+        assert_eq!(
+            place(&at(4, 10), "\"a {\n  b }\"", 1, 1).as_deref(),
+            Some("src/page.rs:4:11")
+        );
+        // Line 2 of the text is the next line of the file, column for column.
+        assert_eq!(
+            place(&at(4, 10), "\"a {\n  b }\"", 2, 3).as_deref(),
+            Some("src/page.rs:5:3")
+        );
+    }
+
+    #[test]
+    fn escapes_leave_the_place_unknown() {
+        assert_eq!(place(&at(1, 1), r#""a {\n b }""#, 2, 2), None);
+        assert!(place(&at(1, 1), r##"r#"a { content: "\"" }"#"##, 1, 1).is_some());
     }
 }
