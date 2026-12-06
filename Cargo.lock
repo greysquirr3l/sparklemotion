@@ -573,7 +573,7 @@ dependencies = [
  "smallvec",
  "stylo",
  "stylo_dom",
- "stylo_static_prefs",
+ "stylo_static_prefs 0.22.0",
  "stylo_taffy",
  "stylo_traits",
  "taffy",
@@ -3967,7 +3967,7 @@ dependencies = [
  "serde_json",
  "stylo",
  "stylo_dom",
- "stylo_static_prefs",
+ "stylo_static_prefs 0.24.0",
  "thiserror 2.0.21",
  "tiny-skia",
  "trybuild",
@@ -5530,7 +5530,7 @@ dependencies = [
  "stylo_derive",
  "stylo_dom",
  "stylo_malloc_size_of",
- "stylo_static_prefs",
+ "stylo_static_prefs 0.22.0",
  "stylo_traits",
  "thin-vec",
  "to_shmem",
@@ -5599,6 +5599,15 @@ name = "stylo_static_prefs"
 version = "0.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6767c48a1590461db79f8b434ccc5a2d65600a3b716751f7999b35ccead1e024"
+dependencies = [
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "stylo_static_prefs"
+version = "0.24.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54e6457da825822c818512048e8adcbb80d12a4dc7bd4f848495d54cdcb5aed6"
 dependencies = [
  "toml 1.2.3+spec-1.1.0",
 ]
