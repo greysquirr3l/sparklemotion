@@ -44,7 +44,8 @@ pub struct DocumentModel {
     presenter: Presenter,
     /// Changed by every edit, so the presenter knows the last frame is stale.
     revision: u64,
-    epoch: Instant,
+    /// When the first frame was asked for, on GPUI's clock (which tests advance by hand).
+    epoch: Option<Instant>,
     pointer: Pointer,
     focus: Focus,
     drag: Drag,
@@ -104,7 +105,7 @@ impl DocumentModel {
             stylesheets,
             presenter: Presenter::default(),
             revision: 0,
-            epoch: Instant::now(),
+            epoch: None,
             pointer: Pointer::default(),
             focus: Focus::default(),
             drag: Drag::default(),
@@ -173,9 +174,11 @@ impl DocumentModel {
         for failure in std::mem::take(&mut self.failures) {
             cx.emit(DocumentEvent::Failed(failure));
         }
+        let now = cx.background_executor().now();
+        let epoch = *self.epoch.get_or_insert(now);
         let input = FrameInput {
             media,
-            now_seconds: self.epoch.elapsed().as_secs_f64(),
+            now_seconds: now.saturating_duration_since(epoch).as_secs_f64(),
             revision: self.revision,
         };
         let before = self.presenter.stats().builds;

@@ -20,6 +20,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod animation;
 pub mod border;
 pub mod build_report;
 pub mod classifier;
