@@ -105,6 +105,10 @@ pub(super) struct Ctx<'a> {
     doc: &'a BaseDocument,
     /// The inline `<svg>` elements ohmy parsed, drawn at the size they are laid out at.
     svgs: &'a super::svg::SvgStore,
+    /// The top layer in paint order: skipped where they sit in the tree and walked last.
+    top_layer: Vec<blitz_dom::NodeId>,
+    /// The top-layer element being walked now, which is not skipped.
+    walking_top: Option<blitz_dom::NodeId>,
     items: Vec<DisplayItem>,
     max_items: usize,
     max_payload: usize,
@@ -290,6 +294,12 @@ impl EngineDocument {
             let mut ctx = Ctx {
                 doc,
                 svgs: &self.svgs,
+                top_layer: self
+                    .top_layer()
+                    .into_iter()
+                    .map(super::query::blitz_id)
+                    .collect(),
+                walking_top: None,
                 items: Vec::new(),
                 max_items: limits.max_display_items,
                 max_payload: limits.max_display_payload,

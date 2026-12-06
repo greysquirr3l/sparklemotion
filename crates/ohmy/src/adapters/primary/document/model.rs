@@ -72,6 +72,8 @@ pub struct DocumentModel {
     drag_regions: Option<(Arc<Frame>, Vec<crate::domain::geometry::Rect>)>,
     /// The drag areas registered with the window at the last paint, in window coordinates.
     painted_drag: Vec<gpui::Bounds<gpui::Pixels>>,
+    /// Where the top layer starts in the frame it was found for (see `top_layer`).
+    top_split: Option<(Arc<Frame>, Option<usize>)>,
     /// Where the document was painted last, in window pixels.
     origin: gpui::Point<gpui::Pixels>,
     /// Shift was held on the last key press in the window.
@@ -136,6 +138,7 @@ impl DocumentModel {
             template_slots: Vec::new(),
             drag_regions: None,
             painted_drag: Vec::new(),
+            top_split: None,
         })
     }
 
@@ -274,8 +277,9 @@ impl DocumentModel {
         if let Err(error) = synced {
             cx.emit(DocumentEvent::Failed(error.to_string()));
         }
-        // Scroll-linked animations follow the offset, so the moved frame is not enough.
-        if self.engine.has_scroll_driven_animations() {
+        // Scroll-linked animations and elements placed against an anchor follow the offset, so
+        // the moved frame is not enough.
+        if self.engine.has_scroll_driven_animations() || self.engine.has_anchored() {
             self.revision = self.revision.wrapping_add(1);
         }
         self.observe();
@@ -434,5 +438,19 @@ impl DocumentModel {
     /// The drag areas registered with the window at the last paint.
     pub(super) fn painted_drag(&self) -> &[gpui::Bounds<gpui::Pixels>] {
         &self.painted_drag
+    }
+}
+
+impl DocumentModel {
+    /// Where the top layer starts in `frame`'s flat list, found once per frame.
+    pub(super) fn top_split(&mut self, frame: &Arc<Frame>) -> Option<usize> {
+        if let Some((seen, split)) = &self.top_split
+            && Arc::ptr_eq(seen, frame)
+        {
+            return *split;
+        }
+        let split = super::top_layer::split(frame, &self.engine.top_layer_nodes());
+        self.top_split = Some((Arc::clone(frame), split));
+        split
     }
 }

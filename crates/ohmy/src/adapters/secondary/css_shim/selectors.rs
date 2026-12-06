@@ -81,6 +81,9 @@ const MIRRORED: &[Mirrored] = &[
     mirrored("open", "[data-ohmy-open]", Capability::Open),
 ];
 
+/// `::backdrop` of a modal dialog: the `<ohmy-backdrop>` element the engine puts right after it.
+const BACKDROP: Mirrored = mirrored("backdrop", " + ohmy-backdrop", Capability::Open);
+
 /// The attribute that mirrors `pseudo_class` (written with or without its colon), for the
 /// engine to set when the state changes.
 ///
@@ -112,7 +115,8 @@ pub(super) struct PseudoEdit {
 
 /// Finds every mirrored pseudo-class in the selector list `text`, at any depth of `:is()`,
 /// `:not()`, `:has()`, `:where()` and `:nth-child(... of ...)`. Spans are offset by `offset`.
-/// A pseudo-element (`::name`) is never one.
+/// A pseudo-element (`::name`) is never one, except `::backdrop`, which becomes the sibling
+/// `ohmy-backdrop` element.
 pub(super) fn find(text: &str, offset: usize, out: &mut Vec<PseudoEdit>) {
     let mut parser = Parser::new(text);
     walk(&mut parser, offset, 0, out);
@@ -124,8 +128,8 @@ enum Before {
     Other,
     /// A colon that starts at this offset and ends at the next.
     Colon(usize, usize),
-    /// The second colon of `::`.
-    DoubleColon,
+    /// The second colon of `::`, which starts at this offset.
+    DoubleColon(usize),
 }
 
 fn walk(parser: &mut Parser<'_>, offset: usize, depth: usize, out: &mut Vec<PseudoEdit>) {
@@ -138,10 +142,19 @@ fn walk(parser: &mut Parser<'_>, offset: usize, depth: usize, out: &mut Vec<Pseu
         let end = parser.position().byte_index();
         let next = match &token {
             Token::Colon => match before {
-                Before::Colon(_, colon_end) if colon_end == start => Before::DoubleColon,
+                Before::Colon(colon, colon_end) if colon_end == start => Before::DoubleColon(colon),
                 _ => Before::Colon(start, end),
             },
             Token::Ident(name) => {
+                if let Before::DoubleColon(at) = before
+                    && name.eq_ignore_ascii_case(BACKDROP.pseudo)
+                {
+                    out.push(PseudoEdit {
+                        start: at.saturating_add(offset),
+                        end: end.saturating_add(offset),
+                        mirrored: &BACKDROP,
+                    });
+                }
                 if let Before::Colon(colon, _) = before
                     && let Some(m) = MIRRORED
                         .iter()

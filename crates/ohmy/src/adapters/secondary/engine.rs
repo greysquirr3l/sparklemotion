@@ -35,6 +35,7 @@
 //!   that [`EngineDocument::resolve`] brings up to date
 
 mod admission;
+mod anchors;
 mod attr_text;
 mod bindings;
 mod css_lengths;
@@ -77,6 +78,7 @@ mod states;
 mod svg;
 mod text_input;
 mod timelines;
+mod top_layer;
 mod validity;
 mod window;
 
@@ -88,6 +90,7 @@ pub use guard::silence_contained_panics;
 pub use limits::{LimitKind, Limits};
 pub use loader::{ChainLoader, EmbeddedLoader, FileLoader, LoadError, ResourceLoader, ResourceUrl};
 pub use text_input::{CaretMove, TextEdit, TextFieldState};
+pub use top_layer::PopoverAction;
 
 #[cfg(test)]
 mod tests;

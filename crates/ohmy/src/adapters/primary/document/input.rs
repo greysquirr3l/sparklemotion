@@ -21,17 +21,44 @@ pub(super) fn to_document(position: gpui::Point<Pixels>, origin: gpui::Point<Pix
     )
 }
 
+/// Where the document takes pointer events: its own hitbox, and the hitbox of its top layer
+/// when one is open, which GPUI draws later, above everything (see `top_layer`). The top
+/// layer's hitbox is set in its prepaint, before any event reaches these handlers.
+#[derive(Clone)]
+pub(super) struct Areas {
+    pub(super) document: Hitbox,
+    pub(super) top_layer: std::rc::Rc<std::cell::RefCell<Option<Hitbox>>>,
+}
+
+impl Areas {
+    fn any(&self, test: impl Fn(&Hitbox) -> bool) -> bool {
+        test(&self.document) || self.top_layer.borrow().as_ref().is_some_and(test)
+    }
+
+    fn is_hovered(&self, window: &Window) -> bool {
+        self.any(|h| h.is_hovered(window))
+    }
+
+    fn should_handle_scroll(&self, window: &Window) -> bool {
+        self.any(|h| h.should_handle_scroll(window))
+    }
+
+    fn contains(&self, point: gpui::Point<Pixels>) -> bool {
+        self.any(|h| h.bounds.contains(&point))
+    }
+}
+
 /// Scrolls the document under the pointer. A wheel delta points the way the content moves, so
 /// the scroll offset moves the other way. The event stops here when something scrolled, and
 /// goes on to the views around the document when nothing could.
 pub(super) fn on_scroll(
     window: &mut Window,
     model: Entity<DocumentModel>,
-    hitbox: Hitbox,
+    areas: Areas,
     origin: gpui::Point<Pixels>,
 ) {
     window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
-        if phase != DispatchPhase::Bubble || !hitbox.should_handle_scroll(window) {
+        if phase != DispatchPhase::Bubble || !areas.should_handle_scroll(window) {
             return;
         }
         let delta = event.delta.pixel_delta(px(LINE));
@@ -48,11 +75,11 @@ pub(super) fn on_scroll(
 pub(super) fn on_pointer(
     window: &mut Window,
     model: &Entity<DocumentModel>,
-    hitbox: &Hitbox,
+    areas: &Areas,
     focus: &FocusHandle,
     origin: gpui::Point<Pixels>,
 ) {
-    let (moved, area) = (model.clone(), hitbox.clone());
+    let (moved, area) = (model.clone(), areas.clone());
     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
         if phase != DispatchPhase::Bubble {
             return;
@@ -61,7 +88,7 @@ pub(super) fn on_pointer(
             if moved.update(cx, |model, _| model.take_cancel()) {
                 // GPUI started a drag that no draggable element asked for.
                 cx.stop_active_drag(window);
-            } else if area.bounds.contains(&event.position) {
+            } else if area.contains(event.position) {
                 let at = to_document(event.position, origin);
                 let deliveries = moved.update(cx, |model, _| model.drag_over(at));
                 events::deliver(deliveries, window, cx);
@@ -80,7 +107,7 @@ pub(super) fn on_pointer(
             moved.update(cx, DocumentModel::pointer_leave);
         }
     });
-    let (pressed, area, focus) = (model.clone(), hitbox.clone(), focus.clone());
+    let (pressed, area, focus) = (model.clone(), areas.clone(), focus.clone());
     window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
         if phase != DispatchPhase::Bubble
             || event.button != MouseButton::Left

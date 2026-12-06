@@ -56,13 +56,25 @@ pub(super) fn run(ctx: &mut Ctx<'_>) {
         },
     );
     paint_canvas(ctx, root, viewport);
-    let mut stack = vec![Task::Visit {
-        id: root_id,
-        flex_item: false,
-    }];
     // Every node is visited once, so the number of visits is bounded by the tree. The count is a
     // second guard in case a damaged tree lists a node twice.
     let mut visits = 0_usize;
+    drain(ctx, root_id, &mut visits);
+    // The top layer, oldest first, above everything else and outside its ancestors' groups.
+    // Each element's place still comes from its containing block, the viewport.
+    for top in ctx.top_layer.clone() {
+        ctx.walking_top = Some(top);
+        drain(ctx, top, &mut visits);
+    }
+    ctx.walking_top = None;
+}
+
+/// Walks the subtree of `start` to the end.
+fn drain(ctx: &mut Ctx<'_>, start: NodeId, visits: &mut usize) {
+    let mut stack = vec![Task::Visit {
+        id: start,
+        flex_item: false,
+    }];
     while let Some(task) = stack.pop() {
         if ctx.refused() {
             return;
@@ -70,9 +82,9 @@ pub(super) fn run(ctx: &mut Ctx<'_>) {
         match task {
             Task::Emit(item) => ctx.emit(*item),
             Task::Visit { id, flex_item } => {
-                visits = visits.saturating_add(1);
-                if visits > ctx.max_items {
-                    ctx.refuse(LimitKind::DisplayItems, visits, ctx.max_items);
+                *visits = visits.saturating_add(1);
+                if *visits > ctx.max_items {
+                    ctx.refuse(LimitKind::DisplayItems, *visits, ctx.max_items);
                     return;
                 }
                 visit(ctx, &mut stack, id, flex_item);
@@ -123,6 +135,10 @@ fn paint_canvas(ctx: &mut Ctx<'_>, root: &Node, viewport: Rect) {
 type Listed = (NodeId, i32);
 
 fn visit(ctx: &mut Ctx<'_>, stack: &mut Vec<Task>, id: NodeId, flex_item: bool) {
+    // A top-layer element paints in its own pass, after everything else.
+    if ctx.top_layer.contains(&id) && ctx.walking_top != Some(id) {
+        return;
+    }
     let Some(node) = ctx.doc.get_node(id) else {
         return;
     };

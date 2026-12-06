@@ -72,6 +72,7 @@ mod template_tests;
 #[cfg(test)]
 mod tests;
 mod theme;
+mod top_layer;
 mod window;
 #[cfg(test)]
 mod window_tests;
@@ -274,14 +275,18 @@ impl HtmlDocument {
     /// What a document shown in this view supports beyond the engine alone, for the CSS shim
     /// to answer `@supports` with: the engine's defaults, plus `position: sticky` (the view
     /// positions sticky boxes as their scroller moves) and `scroll-padding` (focus scrolling keeps
-    /// the document's `scroll-padding-top` clear), and `app-region` (the view
-    /// registers drag areas with the window).
+    /// the document's `scroll-padding-top` clear), `app-region` (the view
+    /// registers drag areas with the window), and popovers, `:open` and anchor positioning (the
+    /// view opens and dismisses popovers and dialogs, and the engine places them).
     #[must_use]
     pub fn capabilities() -> Capabilities {
         Capabilities::default()
             .with(Capability::PositionSticky, true)
             .with(Capability::ScrollPadding, true)
             .with(Capability::AppRegion, true)
+            .with(Capability::PopoverOpen, true)
+            .with(Capability::Open, true)
+            .with(Capability::AnchorPositioning, true)
     }
 
     /// [`new`](Self::new) with options: a base URL and resource loader, limits, the capability
@@ -662,6 +667,7 @@ impl Render for HtmlDocument {
             .on_action(cx.listener(Self::on_menu_previous))
             .on_action(cx.listener(Self::on_menu_choose))
             .on_action(cx.listener(Self::on_menu_close))
+            .on_action(cx.listener(Self::on_dismiss))
             .on_drag(dragged, |dragged, _, window, cx| {
                 drops::start(dragged, window, cx)
             })

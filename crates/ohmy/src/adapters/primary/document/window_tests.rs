@@ -332,3 +332,125 @@ fn window_a_transparent_titlebar_leaves_room_for_the_window_buttons() {
     };
     assert_eq!(inset.expect("set").trim(), want);
 }
+
+const SPLIT: &str = "<style>
+html, body { margin: 0; padding: 8px }
+.split { display: inline-flex; gap: 2px; anchor-name: --split }
+.split button { height: 40px; padding: 0 20px; border: 0 }
+.split:has(+ :popover-open) .chev { rotate: 180deg }
+.menu { position-anchor: --split; inset: auto; top: anchor(bottom); left: anchor(left);
+        min-width: anchor-size(width); margin: 4px 0 0; padding: 6px; border: none }
+</style>
+<div class=split id=split><button id=save>Save</button><button id=chev class=chev popovertarget=m>v</button></div>
+<div id=m popover class=menu><button id=draft>Save as draft</button></div>";
+
+fn engine_rect(
+    page: &Entity<HtmlDocument>,
+    vcx: &VisualTestContext,
+    id: &str,
+) -> crate::domain::geometry::Rect {
+    vcx.read(|cx| {
+        page.read(cx).handle().read(cx, |doc| {
+            let node = doc.element_by_id(id).expect("exists");
+            doc.rect_of(node).expect("laid out")
+        })
+    })
+}
+
+fn chevron_turn(page: &Entity<HtmlDocument>, vcx: &VisualTestContext) -> f32 {
+    vcx.read(|cx| {
+        page.read(cx).handle().read(cx, |doc| {
+            let node = doc.element_by_id("chev").expect("exists");
+            doc.transform_of(node)
+                .expect("styled")
+                .map_or(0.0, |m| m.b.atan2(m.a).to_degrees().abs())
+        })
+    })
+}
+
+fn popover_open(page: &Entity<HtmlDocument>, vcx: &VisualTestContext) -> bool {
+    vcx.read(|cx| {
+        page.read(cx).handle().read(cx, |doc| {
+            doc.is_popover_open(doc.element_by_id("m").expect("exists"))
+        })
+    })
+}
+
+fn click_at(vcx: &mut VisualTestContext, x: f32, y: f32) {
+    vcx.simulate_click(gpui::point(px(x), px(y)), gpui::Modifiers::default());
+    vcx.run_until_parked();
+}
+
+#[test]
+fn window_popover_opens_at_its_anchor_and_closes_outside_or_on_escape() {
+    let mut cx = TestAppContext::single();
+    let (page, _, vcx) = chrome(&mut cx, SPLIT);
+    let chev = engine_rect(&page, vcx, "chev");
+    let (cx_, cy_) = (
+        chev.origin.x.0 + chev.size.width.0 / 2.0,
+        chev.origin.y.0 + chev.size.height.0 / 2.0,
+    );
+    click_at(vcx, cx_, cy_);
+    assert!(popover_open(&page, vcx), "the chevron opens the menu");
+    let (split, menu) = (
+        engine_rect(&page, vcx, "split"),
+        engine_rect(&page, vcx, "m"),
+    );
+    assert_eq!(menu.origin.x, split.origin.x, "at the anchor's left edge");
+    assert_eq!(
+        menu.origin.y.0,
+        split.bottom().0 + 4.0,
+        "under it, after the margin"
+    );
+    assert!(
+        menu.size.width.0 >= split.size.width.0,
+        "at least its width"
+    );
+    assert!(
+        (chevron_turn(&page, vcx) - 180.0).abs() < 0.01,
+        "the chevron turns"
+    );
+
+    // A click inside the menu keeps it; a click outside closes it.
+    let draft = engine_rect(&page, vcx, "draft");
+    click_at(vcx, draft.origin.x.0 + 4.0, draft.origin.y.0 + 4.0);
+    assert!(popover_open(&page, vcx));
+    click_at(vcx, 600.0, 400.0);
+    assert!(!popover_open(&page, vcx), "a click outside closes it");
+    assert!(
+        chevron_turn(&page, vcx) < 0.01,
+        "and the chevron turns back"
+    );
+
+    click_at(vcx, cx_, cy_);
+    assert!(popover_open(&page, vcx));
+    vcx.update(|window, cx| {
+        let focus = page.read(cx).focus.clone();
+        window.focus(&focus, cx);
+    });
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(!popover_open(&page, vcx), "Escape closes it");
+}
+
+#[test]
+fn window_popover_open_and_anchor_positioning_are_supported() {
+    let mut cx = TestAppContext::single();
+    let (page, _, vcx) = chrome(&mut cx, "<p>x</p>");
+    for condition in [
+        "selector(:popover-open)",
+        "selector(:open)",
+        "(anchor-name: --a)",
+        "(position-anchor: --a)",
+        "(top: anchor(bottom))",
+        "(min-width: anchor-size(width))",
+        "(app-region: drag)",
+    ] {
+        let supported = vcx.read(|cx| {
+            page.read(cx)
+                .handle()
+                .read(cx, |doc| doc.supports(condition))
+        });
+        assert!(supported, "{condition}");
+    }
+}

@@ -20,7 +20,7 @@ mod rasters;
 mod report;
 
 pub use element::DisplayListElement;
-pub use painter::{PaintStats, Painter};
+pub use painter::{FramePart, PaintStats, Painter};
 pub use report::{Degraded, DegradedKind};
 
 use crate::domain::classifier::RasterReason;

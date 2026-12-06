@@ -53,11 +53,25 @@ static FORM_SHEET: LazyLock<UserAgentStylesheet> =
 /// `<gpui-view>` reserves a box for a native view: a block, sized by CSS or by the size the
 /// view reports (`slots.rs`). Its children are not shown; the view paints there instead. An
 /// element asked to fill a fullscreen window does, above everything (the view's `window.rs`).
+/// Then the top layer (`top_layer.rs`): popovers, modal dialogs and their backdrops, as
+/// Chrome's user-agent sheet styles them. Blitz's own sheet hides every popover with
+/// `[popover]:not(:popover-open):not(dialog[open])`, whose `:popover-open` never matches, so the
+/// open rule repeats its attribute selectors to outrank it; author rules still win, as an
+/// author origin beats a user-agent one whatever the specificity.
 const SLOTS: &str = "gpui-view{display:block}gpui-view>*{display:none}\
     [data-ohmy-fullscreen-element]{position:fixed!important;inset:0!important;\
     width:100%!important;height:100%!important;max-width:none!important;\
     max-height:none!important;margin:0!important;box-sizing:border-box!important;\
-    z-index:2147483647!important}";
+    z-index:2147483647!important}\
+    [popover]:not([data-ohmy-popover-open]):not(dialog[open]){display:none}\
+    [popover][popover][data-ohmy-popover-open][data-ohmy-popover-open]{display:block;\
+    position:fixed;inset:0;width:fit-content;\
+    height:fit-content;margin:auto;border:solid;padding:0.25em;overflow:auto;\
+    color:CanvasText;background-color:Canvas;z-index:2147483647}\
+    dialog[data-ohmy-modal]{position:fixed;inset:0;margin:auto;z-index:2147483647;\
+    max-width:calc(100% - 6px - 2em);max-height:calc(100% - 6px - 2em);overflow:auto}\
+    ohmy-backdrop{display:block;position:fixed;inset:0;background:rgba(0,0,0,0.1);\
+    z-index:2147483647}";
 
 static SLOT_SHEET: LazyLock<UserAgentStylesheet> =
     LazyLock::new(|| UserAgentStylesheet::parse(SLOTS));

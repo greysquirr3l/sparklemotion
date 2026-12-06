@@ -50,7 +50,18 @@ parsed: it reaches ohmy in `css_extracted_rules`, but nothing applies it yet.
   `[data-ohmy-focus-visible]` and `[data-ohmy-focus-within]`, and `set_state` mirrors
   `FocusVisible` and `Focus` into those attributes, so both work.
 - **`:placeholder-shown`, `:user-valid`, `:user-invalid`, `:popover-open`**: also hard-coded
-  false. The shim rewrites them to mirror attributes, which T13 and T19 set when they land.
+  false. The shim rewrites them to mirror attributes, which the form controls (T13) and the top
+  layer (T19) set.
+- **`:popover-open`, `:open`, `::backdrop` and anchor positioning in a window**: the matrix
+  probes the engine with its default capability table, a bare `popover` attribute and a box
+  in normal flow, so those rows stay unsupported there. `HtmlDocument::capabilities()` turns
+  `PopoverOpen`, `Open`, `AnchorPositioning` and `AppRegion` on, because the view drives the
+  top layer: popovers opened by `popovertarget` or `show_popover`, modal dialogs with a
+  `<ohmy-backdrop>` sibling for `::backdrop`, and `anchor()` / `anchor-size()` resolved for
+  top-layer elements after layout (see `docs/architecture.md`, "Window integration"). In a
+  window, `@supports selector(:popover-open)`, `selector(:open)`, `(anchor-name: --a)` and
+  `(top: anchor(bottom))` are true. Anchoring an element outside the top layer,
+  `position-area` and `position-try` are not supported.
 
 ## Why each gap exists
 

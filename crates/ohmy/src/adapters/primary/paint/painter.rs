@@ -138,11 +138,41 @@ impl Painter {
         resources: &ResourceTable,
         slots: &mut dyn FnMut(&SlotItem, &mut Window),
     ) {
+        self.paint_part(
+            window,
+            origin,
+            list,
+            resources,
+            0..usize::MAX,
+            FramePart::Whole,
+            slots,
+        );
+    }
+
+    /// Paints `range` of the items of `list`, which holds whole scopes, as `part` of a frame:
+    /// a document paints its content with [`FramePart::Start`] and its top layer, deferred
+    /// above everything else in the window, with [`FramePart::End`].
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the window, the list and its resources, where, which part, and the slot painter"
+    )]
+    pub fn paint_part(
+        &mut self,
+        window: &mut Window,
+        origin: Point<Pixels>,
+        list: &DisplayList,
+        resources: &ResourceTable,
+        range: std::ops::Range<usize>,
+        part: FramePart,
+        slots: &mut dyn FnMut(&SlotItem, &mut Window),
+    ) {
         let resolved = list.resolved();
         let list: &DisplayList = &resolved;
-        self.frames = self.frames.saturating_add(1);
-        for image in self.rasters.begin_frame() {
-            self.release(window, image);
+        if part != FramePart::End {
+            self.frames = self.frames.saturating_add(1);
+            for image in self.rasters.begin_frame() {
+                self.release(window, image);
+            }
         }
         let items = list.items();
         let walk = Walk {
@@ -153,10 +183,13 @@ impl Painter {
             place: Place { origin },
             scale: Scale::new(window.scale_factor()).unwrap_or(Scale::IDENTITY),
         };
-        self.walk(window, &walk, 0, items.len(), 1.0, slots);
-        self.rasters.end_frame();
-        for image in self.images.retire_unused() {
-            self.release(window, image);
+        let end = range.end.min(items.len());
+        self.walk(window, &walk, range.start.min(end), end, 1.0, slots);
+        if part != FramePart::Start {
+            self.rasters.end_frame();
+            for image in self.images.retire_unused() {
+                self.release(window, image);
+            }
         }
     }
 
@@ -377,6 +410,18 @@ impl Walk<'_> {
             None => Decision::Native,
         }
     }
+}
+
+/// Which part of a frame a paint call covers. The raster cache counts frames, so a frame painted
+/// in two calls begins in the first and ends in the second.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FramePart {
+    /// The whole frame.
+    Whole,
+    /// The first part; another call ends the frame.
+    Start,
+    /// The last part of a frame another call began.
+    End,
 }
 
 /// The index of each push's matching pop. The list is balanced, so every push has one.

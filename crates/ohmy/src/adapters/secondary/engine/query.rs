@@ -93,6 +93,28 @@ impl EngineDocument {
             .map(|p| domain_id(p.id))
     }
 
+    /// The tag name of an element, in lower case for HTML elements.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::NodeNotFound`] or [`EngineError::NotAnElement`].
+    pub fn tag_name(&self, node: NodeId) -> Result<String, EngineError> {
+        let element = self.element(node)?;
+        Ok(element
+            .element_data()
+            .map_or_else(String::new, |e| e.name.local.to_string()))
+    }
+
+    /// The node after `node` under the same parent, if any.
+    #[must_use]
+    pub fn next_sibling(&self, node: NodeId) -> Option<NodeId> {
+        let id = blitz_id(node);
+        let parent = self.doc.get_node(id)?.parent?;
+        let siblings = &self.doc.get_node(parent)?.children;
+        let at = siblings.iter().position(|c| *c == id)?;
+        siblings.get(at.checked_add(1)?).copied().map(domain_id)
+    }
+
     /// The element with this `id` attribute.
     #[must_use]
     pub fn element_by_id(&self, id: &str) -> Option<NodeId> {

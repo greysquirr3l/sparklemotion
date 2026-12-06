@@ -62,6 +62,14 @@ pub enum EngineError {
     /// The document node and the root element cannot be removed.
     #[error("node {0:?} is the document root and cannot be removed")]
     RootNode(NodeId),
+    /// The operation needs another kind of element: a popover, a `<dialog>`.
+    #[error("node {node:?} is not {expected}")]
+    WrongElement {
+        /// The element.
+        node: NodeId,
+        /// What it should have been.
+        expected: &'static str,
+    },
     /// A node to insert before is not a child of the parent named with it.
     #[error("node {node:?} is not a child of {parent:?}")]
     NotAChild {
