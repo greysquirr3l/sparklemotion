@@ -7,9 +7,13 @@ use std::path::PathBuf;
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::expand;
+use crate::{expand, expand_document};
 
 fn pretty(source: &str) -> Result<String, String> {
+    pretty_with(source, expand)
+}
+
+fn pretty_with(source: &str, expand: fn(TokenStream) -> TokenStream) -> Result<String, String> {
     let input: TokenStream = source.parse().map_err(|e| format!("lex error: {e}"))?;
     let expanded = expand(input);
     let file = syn::parse2::<syn::File>(quote! {
@@ -22,12 +26,15 @@ fn pretty(source: &str) -> Result<String, String> {
 }
 
 fn check(name: &str, source: &str) -> Result<(), String> {
-    let actual = pretty(source)?;
+    compare(name, &pretty(source)?)
+}
+
+fn compare(name: &str, actual: &str) -> Result<(), String> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("snapshots")
         .join(format!("{name}.rs.txt"));
     if std::env::var("OHMY_BLESS").is_ok_and(|v| v == "1") {
-        std::fs::write(&path, &actual).map_err(|e| format!("write {}: {e}", path.display()))?;
+        std::fs::write(&path, actual).map_err(|e| format!("write {}: {e}", path.display()))?;
         return Ok(());
     }
     let expected = std::fs::read_to_string(&path)
@@ -133,3 +140,100 @@ snapshot!(
     proposal_component_child,
     r#"<div>{Button::new("save")}</div>"#
 );
+
+macro_rules! document_snapshot {
+    ($name:ident, $source:literal) => {
+        #[test]
+        fn $name() -> Result<(), String> {
+            compare(stringify!($name), &pretty_with($source, expand_document)?)
+        }
+    };
+}
+
+document_snapshot!(
+    document_elements_attributes_and_text,
+    r#"<p class="lead" data-user-id={id} hidden>"Hello, " {name}</p>"#
+);
+document_snapshot!(
+    document_void_elements_and_flags,
+    r#"<input type="checkbox" checked={done} disabled><br><hr />"#
+);
+document_snapshot!(
+    document_style_block,
+    r#"<style>"p { color: teal }"</style><my-card>"custom"</my-card>"#
+);
+document_snapshot!(
+    document_event_handlers,
+    r#"<button on:click={|_, _, _| {}} on:submit={save}>"Save"</button>"#
+);
+document_snapshot!(
+    document_if_and_for,
+    r#"<ul>{for item in items { <li>{item}</li> }}</ul>{if open { <p>"open"</p> } else if busy { "busy" } else {}}"#
+);
+document_snapshot!(document_unknown_tag_warns, r#"<blink>"old"</blink>"#);
+
+/// The message of the `compile_error!` a document input expands to.
+fn document_error(source: &str) -> String {
+    let input: TokenStream = source.parse().expect("lexes");
+    let expanded = expand_document(input).to_string();
+    assert!(
+        expanded.contains("compile_error"),
+        "{source} expanded without an error: {expanded}"
+    );
+    expanded
+}
+
+#[test]
+fn document_reports_malformed_css_and_bad_markup() {
+    let cases = [
+        (
+            r#"<style>"p { color: teal"</style>"#,
+            "this `{` is never closed",
+        ),
+        (
+            r#"<style>"p { color }"</style>"#,
+            "expected `:` after `color`",
+        ),
+        (
+            r#"<div style="color red"></div>"#,
+            "expected `:` after `color`",
+        ),
+        (r"<style><p /></style>", "`<style>` holds CSS"),
+        ("<script></script>", "documents run no scripts"),
+        ("<body></body>", "the content of"),
+        ("<Div></Div>", "lower case"),
+        ("<div on:hover={f}></div>", "unknown event `on:hover`"),
+        ("<div on:click></div>", "takes a handler"),
+        (r#"<div class="a" class="b"></div>"#, "duplicate `class`"),
+        ("<div key={k}></div>", "patches lists by position"),
+        ("<div flex(1)></div>", "native `html!` syntax"),
+        ("<@{view} />", "dynamic tags"),
+        ("<div></span>", "mismatched closing tag"),
+        (
+            "<p>\"a\"</p></div>",
+            "closing tag without a matching opening tag",
+        ),
+        (r"<textarea><b /></textarea>", "holds text only"),
+    ];
+    for (source, expected) in cases {
+        let error = document_error(source);
+        assert!(error.contains(expected), "{source}: {error}");
+    }
+}
+
+#[test]
+fn document_css_macro_passes_good_css_through_and_refuses_bad_css() {
+    let good: TokenStream = r#""a { color: teal }""#.parse().expect("lexes");
+    assert_eq!(
+        crate::expand_css(good).to_string(),
+        r#""a { color: teal }""#
+    );
+    let bad: TokenStream = r#""a { color: teal""#.parse().expect("lexes");
+    assert!(crate::expand_css(bad).to_string().contains("never closed"));
+    let not_a_string: TokenStream = "a".parse().expect("lexes");
+    assert!(
+        crate::expand_css(not_a_string)
+            .to_string()
+            .contains("one string literal")
+    );
+}

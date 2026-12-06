@@ -1,4 +1,5 @@
-//! Attribute parsing: `flag`, `name={expr}`, `name="lit"`, and `name(args)`.
+//! Attribute parsing: `flag`, `name={expr}`, `name="lit"`, and `name(args)`. Document mode
+//! also takes `data-id`, `on:click` and `class`/`style`, and refuses the call form.
 
 use proc_macro2::Span;
 use syn::{
@@ -8,8 +9,15 @@ use syn::{
 
 use crate::ast::{Attr, AttrForm};
 
+use super::Mode;
+use super::name::{parse_name, peek_name};
+
 /// Parses attributes up to (not including) `>` or `/>`.
-pub(super) fn parse_attrs(input: ParseStream<'_>, tag_span: Span) -> syn::Result<Vec<Attr>> {
+pub(super) fn parse_attrs(
+    input: ParseStream<'_>,
+    tag_span: Span,
+    mode: Mode,
+) -> syn::Result<Vec<Attr>> {
     let mut attrs = Vec::new();
     loop {
         if input.is_empty() {
@@ -21,7 +29,10 @@ pub(super) fn parse_attrs(input: ParseStream<'_>, tag_span: Span) -> syn::Result
         if input.peek(Token![>]) || input.peek(Token![/]) {
             return Ok(attrs);
         }
-        attrs.push(parse_attr(input)?);
+        attrs.push(match mode {
+            Mode::Native => parse_attr(input)?,
+            Mode::Document => parse_html_attr(input)?,
+        });
     }
 }
 
@@ -36,7 +47,7 @@ fn parse_attr(input: ParseStream<'_>) -> syn::Result<Attr> {
 
     let form = if input.peek(Token![=]) {
         input.parse::<Token![=]>()?;
-        AttrForm::Value(parse_value(input, &name)?)
+        AttrForm::Value(parse_value(input, &name.to_string())?)
     } else if input.peek(syn::token::Paren) {
         let content;
         parenthesized!(content in input);
@@ -44,10 +55,39 @@ fn parse_attr(input: ParseStream<'_>) -> syn::Result<Attr> {
     } else {
         AttrForm::Flag
     };
-    Ok(Attr { name, form })
+    let text = name.to_string();
+    Ok(Attr { name, text, form })
 }
 
-fn parse_value(input: ParseStream<'_>, name: &Ident) -> syn::Result<Expr> {
+fn parse_html_attr(input: ParseStream<'_>) -> syn::Result<Attr> {
+    if !peek_name(input) {
+        return Err(
+            input.error("expected an attribute name such as `class`, `data-id` or `on:click`")
+        );
+    }
+    let name = parse_name(input, true)?;
+    let form = if input.peek(Token![=]) {
+        input.parse::<Token![=]>()?;
+        AttrForm::Value(parse_value(input, &name.text)?)
+    } else if input.peek(syn::token::Paren) {
+        return Err(syn::Error::new(
+            name.span,
+            format!(
+                "`{}(..)` is native `html!` syntax; in a document write `{}={{..}}` or `{}=\"..\"`",
+                name.text, name.text, name.text
+            ),
+        ));
+    } else {
+        AttrForm::Flag
+    };
+    Ok(Attr {
+        name: name.first,
+        text: name.text,
+        form,
+    })
+}
+
+fn parse_value(input: ParseStream<'_>, name: &str) -> syn::Result<Expr> {
     if input.peek(syn::token::Brace) {
         let content;
         braced!(content in input);

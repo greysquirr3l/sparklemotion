@@ -1,0 +1,9 @@
+error: CSS syntax error at line 3, column 22: expected `:` after `color`; a declaration is written `color: value`
+ --> tests/ui_document/fail_style_block_css.rs:5:16
+  |
+5 |           <style>"
+  |  ________________^
+6 | |             .card { padding: 8px }
+7 | |             .title { color teal }
+8 | |         "</style>
+  | |_________^

@@ -1,0 +1,41 @@
+fn snapshot() {
+    let _ = {
+        let mut nodes = ::std::vec::Vec::new();
+        {
+            let out = &mut nodes;
+            {
+                let mut element = ::ohmy::domain::template::TemplateElement::new("p");
+                element
+                    .attributes
+                    .push((
+                        ::std::borrow::Cow::Borrowed("class"),
+                        ::std::borrow::Cow::Borrowed("lead"),
+                    ));
+                if let ::core::option::Option::Some(value) = ::ohmy::domain::template::AttributeValue::into_attribute(
+                    id,
+                ) {
+                    element
+                        .attributes
+                        .push((::std::borrow::Cow::Borrowed("data-user-id"), value));
+                }
+                element
+                    .attributes
+                    .push((
+                        ::std::borrow::Cow::Borrowed("hidden"),
+                        ::std::borrow::Cow::Borrowed(""),
+                    ));
+                {
+                    let out = &mut element.children;
+                    out.push(
+                        ::ohmy::domain::template::TemplateNode::Text(
+                            ::std::borrow::Cow::Borrowed("Hello, "),
+                        ),
+                    );
+                    ::ohmy::domain::template::TemplateChild::push_into(name, out);
+                }
+                out.push(::ohmy::domain::template::TemplateNode::Element(element));
+            }
+        }
+        ::ohmy::adapters::primary::document::DocumentTemplate::new(nodes)
+    };
+}

@@ -34,11 +34,21 @@ pub(crate) enum Kind {
     Dynamic {
         value: Expr,
     },
+    /// An HTML element of a document template. `unknown` is set for a name that is not an
+    /// HTML element and has no hyphen, which the expansion warns about.
+    Html {
+        tag: String,
+        unknown: bool,
+    },
 }
 
 /// A method call written as an attribute.
 pub(crate) struct Attr {
+    /// The name, or its first part in document mode (`data` of `data-id`), for spans and for
+    /// the method call of native mode.
     pub(crate) name: Ident,
+    /// The whole name as written: `data-id`, `on:click`. The identifier's text in native mode.
+    pub(crate) text: String,
     pub(crate) form: AttrForm,
 }
 

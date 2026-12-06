@@ -1,0 +1,11 @@
+error: use of deprecated constant `main::UNKNOWN_HTML_TAG`: `<card>` is not an HTML element; custom elements need a hyphen, such as `<my-card>`
+ --> tests/ui_document/fail_unknown_tag.rs:7:44
+  |
+7 |     let _page = html_document! { <my-card><card>"Hi"</card></my-card> };
+  |                                            ^^^^
+  |
+note: the lint level is defined here
+ --> tests/ui_document/fail_unknown_tag.rs:1:9
+  |
+1 | #![deny(deprecated)]
+  |         ^^^^^^^^^^

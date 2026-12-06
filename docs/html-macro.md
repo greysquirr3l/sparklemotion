@@ -151,3 +151,73 @@ the generated tokens differ from it, and why.
   component is `IntoElement` but not `Element`. The wrapper is generic over the
   inner element rather than holding an `AnyElement`, so no boxing is added.
 - `scoped` is no longer a `const fn` (it calls `into_element`).
+
+# html_document! (document mode)
+
+Document mode is a second macro, `html_document!`, so the native `html!` keeps the
+proposal's semantics exactly. Both share one parser (`crates/ohmy_macros/src/parse`):
+a `Mode` flag widens names, allows `class`/`style`, ends void elements at `>`, and takes
+several top-level nodes. `if`/`for` and braced children are the same grammar. Lowering is
+separate (`lower_document.rs`). The macro and `css!` are exported from `ohmy` under the
+`document` feature.
+
+The input is the content of `<body>`. It evaluates to a `DocumentTemplate`: plain data
+(`domain::template`) with `&'static str` for literals and owned strings for bound values.
+There is no HTML string in between: `application::patch_template` writes the tree into the
+engine through a one-method port (`TemplateDom`), so every template node knows its document
+node.
+
+| Input | Meaning |
+|---|---|
+| `<p class="a">"text"</p>` | element, static attribute, text |
+| `<my-card>`, `data-id={v}`, `aria-label="x"` | hyphenated names |
+| `<br>`, `<input ..>`, `<img ..>` | void elements end at `>`; `<br />` also works |
+| `disabled` | present, empty |
+| `checked={bool}`, `title={Option<T>}` | written or left off (`AttributeValue`) |
+| `value={x}` | any string or number |
+| `{expr}` child | text (strings, numbers, `char`), another template, `Vec`/`Option` of those (`TemplateChild`) |
+| `on:click={handler}` | Rust handler on that element; also `submit`, `input`, `change`, `dragstart`, `dragover`, `drop` |
+| `{if ..}`, `{for ..}` | fragments; a branch change replaces the branch, lists patch by position |
+| `<style>"css"</style>`, `style="decls"`, `css!("css")` | checked for syntax errors at compile time |
+
+## Updates
+
+`HtmlDocument::from_template` mounts a template; `HtmlDocument::patch(template)` compares
+the new evaluation with what is mounted and writes only the differences (changed text,
+changed or removed attributes, replaced branches, list items added or removed at the end),
+returning `PatchStats`. `HtmlDocument::bind(&entity, render)` is the typed handle: it renders
+from the entity's state, patches on every `notify`, keeps the state alive with the document,
+and its `Binder::listener` makes handlers that update the state. Node handlers are replaced
+wholesale after each patch, since the engine reuses ids of removed nodes.
+
+Elements are created through `EngineDocument::insert_element`/`insert_text`, which take all
+attributes at once (as the HTML parser creates elements, so a control's `type` and `value`
+are there when Blitz sets it up) and apply the same checks, CSS shim and limits as
+`set_attribute`/`append_*`.
+
+## Diagnostics
+
+Errors: CSS syntax errors in `<style>` literals, `style` literals and `css!` (unclosed or
+mismatched brackets, unclosed strings and comments, a rule without a block, a declaration
+without `:` or value, bad strings and URLs), `<html>`/`<head>`/`<body>`/`<script>`, upper-case
+tag names, unknown `on:` events, `on:x` without a handler, duplicate attributes, `key`,
+dynamic tags and the call form, non-text children of `<style>`, `<textarea>` and `<title>`.
+CSS errors name the line and column inside the literal; spans cover the whole literal,
+because stable Rust cannot point inside a string.
+
+Warning: a tag that is not an HTML element (nor a lower-case SVG element) and has no hyphen.
+A proc macro cannot raise a warning on stable Rust, so the expansion uses a deprecated
+constant at the tag's span; `#![deny(deprecated)]` turns it into an error
+(`tests/ui_document/fail_unknown_tag.rs`).
+
+The CSS check knows syntax, not properties or values; those are the engine's and the shim's
+business at run time.
+
+## Limits
+
+- Lists patch by position: removing the first item rewrites the others and removes the last.
+  There is no keyed reordering (the engine has no move operation).
+- Inline `<svg>` is not drawn (SVG is compiled out of the engine), and SVG names are taken
+  in lower case.
+- A failed patch (an engine limit, a refused attribute value) empties the body and the next
+  patch mounts the template afresh.

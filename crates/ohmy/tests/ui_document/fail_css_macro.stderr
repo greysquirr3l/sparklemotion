@@ -1,0 +1,5 @@
+error: CSS syntax error at line 1, column 20: `}` closes nothing
+ --> tests/ui_document/fail_css_macro.rs:1:32
+  |
+1 | const THEME: &str = ohmy::css!("a { color: teal; } }");
+  |                                ^^^^^^^^^^^^^^^^^^^^^^

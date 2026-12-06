@@ -1,0 +1,5 @@
+error: documents run no scripts; handle events in Rust with `on:click={..}` and friends
+ --> tests/ui_document/fail_script.rs:4:35
+  |
+4 |     let _page = html_document! { <script>"alert(1)"</script> };
+  |                                   ^^^^^^

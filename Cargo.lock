@@ -3982,6 +3982,7 @@ version = "0.1.0"
 name = "ohmy_macros"
 version = "0.1.0"
 dependencies = [
+ "cssparser",
  "prettyplease",
  "proc-macro2",
  "quote",

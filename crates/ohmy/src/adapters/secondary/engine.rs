@@ -54,6 +54,7 @@ mod form_state;
 mod guard;
 mod html_lengths;
 mod html_scan;
+mod insert;
 mod keyframe_bindings;
 mod limits;
 mod loader;

@@ -9,5 +9,6 @@ pub mod build_display_list;
 pub mod build_frame;
 pub mod hit_test;
 pub mod load_document;
+pub mod patch_template;
 pub mod present_frame;
 pub mod set_environment;

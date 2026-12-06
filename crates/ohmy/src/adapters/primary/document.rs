@@ -60,6 +60,9 @@ mod observe_tests;
 #[cfg(test)]
 mod portable_tests;
 mod scrollbars;
+mod template;
+#[cfg(test)]
+mod template_tests;
 #[cfg(test)]
 mod tests;
 
@@ -76,6 +79,7 @@ use gpui::{
 use crate::adapters::primary::paint::{PaintStats, Painter};
 use crate::adapters::secondary::css_shim::{Capabilities, Capability};
 use crate::adapters::secondary::engine::{EngineDocument, EngineError, EngineOptions, LoadError};
+use crate::application::patch_template::MountedTemplate;
 use crate::application::present_frame::{Frame, PresentStats};
 use crate::domain::ids::NodeId;
 use crate::domain::scroll::ScrollState;
@@ -87,6 +91,7 @@ pub use events::{DomEvent, DomEventKind};
 pub use model::{
     DocumentModel, IntersectionEntry, IntersectionOptions, Menu, MenuOption, ObserverId,
 };
+pub use template::{Binder, DocumentTemplate, EventHandler, css, event_handler, html_document};
 
 /// How the document is sized in its parent's layout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -191,6 +196,11 @@ pub struct HtmlDocument {
     /// Focus is being handed to the window's next tab stop.
     leaving: bool,
     subscriptions: Vec<Subscription>,
+    /// The template the body was written from, when it was.
+    template: Option<MountedTemplate>,
+    /// What keeps a bound document following its state: the subscription, and the state
+    /// itself, which lives as long as the document showing it.
+    bindings: Vec<(Subscription, gpui::AnyEntity)>,
 }
 
 impl EventEmitter<DocumentEvent> for HtmlDocument {}
@@ -261,6 +271,8 @@ impl HtmlDocument {
             focus: cx.focus_handle().tab_stop(true),
             leaving: false,
             subscriptions: Vec::new(),
+            template: None,
+            bindings: Vec::new(),
         })
     }
 
