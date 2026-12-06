@@ -68,6 +68,7 @@ pub(super) struct LoadedSheetLog {
     pub(super) extracted: Vec<ExtractedRule>,
     pub(super) keyframes: Vec<KeyframesRule>,
     pub(super) scroll_driven: bool,
+    pub(super) allow_discrete: bool,
     pub(super) diagnostics: Vec<Diagnostic>,
 }
 
@@ -76,6 +77,7 @@ impl LoadedSheetLog {
         self.extracted.extend(shimmed.extracted.iter().cloned());
         self.keyframes.extend(shimmed.keyframes.iter().cloned());
         self.scroll_driven |= shimmed.scroll_driven;
+        self.allow_discrete |= shimmed.allow_discrete;
         let room = MAX_DIAGNOSTICS.saturating_sub(self.diagnostics.len());
         self.diagnostics
             .extend(shimmed.diagnostics.iter().copied().take(room));
@@ -154,8 +156,14 @@ pub(super) struct ShimState {
     /// Some CSS the document was given asks for a scroll-driven animation. It stays set:
     /// the scan that finds the animated elements is cheap to skip and harmless to run.
     scroll_driven: bool,
+    /// Some CSS the document was given has a transition with `allow-discrete`.
+    allow_discrete: bool,
+    /// Elements kept displayed while their exit transitions run.
+    pub(super) discrete: super::discrete::DiscreteState,
     /// The scroll-driven animations ohmy runs, and the style overrides it wrote for them.
     pub(super) timelines: super::timelines::TimelineState,
+    /// The `@starting-style` rules added back, and which elements they matched.
+    pub(super) starting: super::starting_style::StartingState,
 }
 
 impl ShimState {
@@ -173,7 +181,10 @@ impl ShimState {
             within: BTreeSet::new(),
             forms: FormState::default(),
             scroll_driven: false,
+            allow_discrete: false,
+            discrete: super::discrete::DiscreteState::default(),
             timelines: super::timelines::TimelineState::default(),
+            starting: super::starting_style::StartingState::default(),
         }
     }
 
@@ -198,6 +209,7 @@ impl ShimState {
 
     fn note(&mut self, shimmed: &Shimmed) {
         self.scroll_driven |= shimmed.scroll_driven;
+        self.allow_discrete |= shimmed.allow_discrete;
         let room = MAX_DIAGNOSTICS.saturating_sub(self.diagnostics.len());
         self.diagnostics
             .extend(shimmed.diagnostics.iter().copied().take(room));
@@ -209,6 +221,8 @@ impl ShimState {
         self.within.retain(|id| !ids.contains(id));
         self.forms.forget(ids);
         self.timelines.forget(ids);
+        self.starting.forget(ids);
+        self.discrete.forget(ids);
     }
 }
 
@@ -324,6 +338,8 @@ impl EngineDocument {
                     || !s.within.is_empty()
                     || !s.forms.is_empty()
                     || !s.timelines.is_empty()
+                    || !s.starting.is_empty()
+                    || !s.discrete.is_empty()
             })
     }
 
@@ -532,6 +548,19 @@ impl EngineDocument {
     #[must_use]
     pub fn has_scroll_driven_animations(&self) -> bool {
         self.wants_scroll_driven()
+    }
+
+    /// True when some CSS the document was given has a transition with `allow-discrete`, so the
+    /// engine looks for elements leaving with an exit transition when it resolves.
+    pub(super) fn wants_discrete(&self) -> bool {
+        self.shim.as_ref().is_some_and(|state| {
+            state.allow_discrete
+                || state
+                    .loaded
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .allow_discrete
+        })
     }
 
     /// True when some CSS the document was given asks for a scroll-driven animation, so the

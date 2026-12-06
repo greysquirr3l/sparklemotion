@@ -53,6 +53,8 @@ pub(super) struct Walked {
     pub(super) keyframes: Vec<KeyframesRule>,
     /// A declaration asks for a scroll-driven animation or names a timeline.
     pub(super) scroll_driven: bool,
+    /// A transition lets discrete properties (`display`) change part way.
+    pub(super) allow_discrete: bool,
     pub(super) diagnostics: Vec<Diagnostic>,
 }
 
@@ -272,6 +274,11 @@ impl Walker<'_> {
             if lower == "animation-timeline" {
                 self.edit(Edit::fixed(end, end, ";animation-duration:0s"));
             }
+        }
+        if matches!(lower.as_str(), "transition" | "transition-behavior")
+            && value.to_ascii_lowercase().contains("allow-discrete")
+        {
+            self.walked.allow_discrete = true;
         }
         let moves = dropped_property(&lower).is_some()
             || super::properties::ignored_property(&lower)

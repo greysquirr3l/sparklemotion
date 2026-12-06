@@ -158,6 +158,8 @@ pub struct Shimmed {
     /// A declaration asks for a scroll-driven animation (`animation-timeline: scroll()`) or
     /// sets up a timeline (`scroll-timeline-name`), so ohmy has scroll-driven work to do.
     pub scroll_driven: bool,
+    /// A transition has `allow-discrete`, so `display` may change part way through one.
+    pub allow_discrete: bool,
     /// What the shim could not rewrite.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -228,6 +230,7 @@ fn run(
         extracted: walked.extracted,
         keyframes: walked.keyframes,
         scroll_driven: walked.scroll_driven,
+        allow_discrete: walked.allow_discrete,
         diagnostics: walked.diagnostics,
     })
 }

@@ -15,8 +15,8 @@
 //! kept while it runs; per-keyframe timing functions are not applied; an inline style the page
 //! set on an animated property is replaced while the animation runs and removed after.
 
-mod parse;
-mod values;
+pub(super) mod parse;
+pub(super) mod values;
 
 use std::collections::BTreeMap;
 

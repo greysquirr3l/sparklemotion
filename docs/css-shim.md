@@ -136,6 +136,16 @@ stylesheet and returned as `ExtractedRule`s. `EngineDocument::css_extracted_rule
 them, for T14 and an optional container-query polyfill. The engine would otherwise parse
 `@starting-style` and never apply it, and Blitz's container-size query is a stub.
 
+ohmy adds the `@starting-style` rules back as one generated stylesheet
+(`engine/starting_style.rs`), each rule matching only an element marked
+`data-ohmy-starting` through `:where()`, so it adds no specificity and keeps its `@media` and
+`@supports` headers. A resolve after an edit marks the elements those rules match that are
+appearing (never styled, or not displayed at the last resolve) for one cascade and unmarks them
+for a second at the same time, so the engine transitions from the starting values.
+
+`@keyframes` rules stay in the stylesheet and are also reported (`css_keyframes(name)`), for the
+scroll-driven animations ohmy runs itself (`engine/timelines.rs`).
+
 ```rust
 pub struct ExtractedRule {
     pub kind: ExtractedKind,         // StartingStyle | Container { condition }
@@ -205,7 +215,7 @@ document takes it from `EngineOptions::capabilities`, and `css_capabilities()` r
 | `Open` | `:open` | false | T19 |
 | `AnchorPositioning` | `anchor-name`, `position-anchor`, `anchor()`, `anchor-size()`, `position-area`, `position-try*` | false | T19 |
 | `ScrollDrivenAnimations` | `scroll-timeline-*`, `view-timeline-*`, `timeline-scope`, `animation-range*`, `animation-timeline: scroll()` / `view()` / a named timeline | true | T14 (css-animations) |
-| `StartingStyle` | `@starting-style` | false | T14 |
+| `StartingStyle` | `@starting-style` | true | T14 |
 | `PositionSticky` | `position: sticky` | true in `HtmlDocument` | T12 (document-input) |
 | `ScrollPadding` | `scroll-padding*`, `scroll-margin*` | true in `HtmlDocument` (`scroll-padding-top` of the document) | T12 |
 | `AccentColor` | `accent-color` | true | T13 |

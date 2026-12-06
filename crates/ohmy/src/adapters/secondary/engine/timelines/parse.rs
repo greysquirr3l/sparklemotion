@@ -8,7 +8,7 @@ use crate::domain::timeline::{RangeEdge, RangeName, RangeOffset};
 
 /// The axis a timeline runs along; `block` and `inline` as in horizontal writing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Axis {
+pub(in crate::adapters::secondary::engine) enum Axis {
     /// `block` or `y`.
     Vertical,
     /// `inline` or `x`.
@@ -17,7 +17,7 @@ pub(super) enum Axis {
 
 /// Which scroller an anonymous `scroll()` timeline follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Scroller {
+pub(in crate::adapters::secondary::engine) enum Scroller {
     /// `nearest`: the nearest ancestor that scrolls.
     Nearest,
     /// `root`: the document.
@@ -28,16 +28,16 @@ pub(super) enum Scroller {
 
 /// `view-timeline-inset`: how far in from each end of the scrollport the view runs.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub(super) struct Inset {
+pub(in crate::adapters::secondary::engine) struct Inset {
     /// From the start; a fraction is of the scrollport.
-    pub(super) start: RangeOffset,
+    pub(in crate::adapters::secondary::engine) start: RangeOffset,
     /// From the end.
-    pub(super) end: RangeOffset,
+    pub(in crate::adapters::secondary::engine) end: RangeOffset,
 }
 
 /// What `animation-timeline` names.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) enum TimelineRef {
+pub(in crate::adapters::secondary::engine) enum TimelineRef {
     /// A timeline declared by `scroll-timeline-name` or `view-timeline-name`.
     Named(String),
     /// `scroll()`.
@@ -47,7 +47,7 @@ pub(super) enum TimelineRef {
 }
 
 /// The first item of a comma-separated list, ignoring commas inside parentheses.
-pub(super) fn first(list: &str) -> &str {
+pub(in crate::adapters::secondary::engine) fn first(list: &str) -> &str {
     let mut depth = 0_usize;
     for (i, c) in list.char_indices() {
         match c {
@@ -61,7 +61,7 @@ pub(super) fn first(list: &str) -> &str {
 }
 
 /// The names of a `scroll-timeline-name`, `view-timeline-name` or `timeline-scope` list.
-pub(super) fn names(value: &str) -> Vec<&str> {
+pub(in crate::adapters::secondary::engine) fn names(value: &str) -> Vec<&str> {
     value
         .split(',')
         .map(str::trim)
@@ -70,7 +70,7 @@ pub(super) fn names(value: &str) -> Vec<&str> {
 }
 
 /// `block`, `inline`, `x` or `y`; anything else is `block`.
-pub(super) fn axis(value: &str) -> Axis {
+pub(in crate::adapters::secondary::engine) fn axis(value: &str) -> Axis {
     match value.trim() {
         "inline" | "x" => Axis::Horizontal,
         _ => Axis::Vertical,
@@ -78,7 +78,7 @@ pub(super) fn axis(value: &str) -> Axis {
 }
 
 /// A `scroll-timeline` or `view-timeline` shorthand: each item's name and axis.
-pub(super) fn shorthand(value: &str) -> Vec<(&str, Axis)> {
+pub(in crate::adapters::secondary::engine) fn shorthand(value: &str) -> Vec<(&str, Axis)> {
     value
         .split(',')
         .filter_map(|item| {
@@ -99,7 +99,7 @@ fn function<'a>(value: &'a str, name: &str) -> Option<&'a str> {
 
 /// The first timeline `animation-timeline` names; `None` for `auto` and `none`, which leave the
 /// animation to the clock or switch it off.
-pub(super) fn timeline(value: &str) -> Option<TimelineRef> {
+pub(in crate::adapters::secondary::engine) fn timeline(value: &str) -> Option<TimelineRef> {
     let value = first(value);
     if value.starts_with("--") {
         return Some(TimelineRef::Named(value.to_owned()));
@@ -136,7 +136,7 @@ pub(super) fn timeline(value: &str) -> Option<TimelineRef> {
 }
 
 /// `view-timeline-inset` as written: one or two of `auto` or a length-percentage.
-pub(super) fn inset(value: &str) -> Inset {
+pub(in crate::adapters::secondary::engine) fn inset(value: &str) -> Inset {
     let parts: Vec<RangeOffset> = value.split_whitespace().map(inset_part).collect();
     inset_of(&parts)
 }
@@ -154,7 +154,7 @@ fn inset_of(parts: &[RangeOffset]) -> Inset {
 }
 
 /// A length-percentage: `0`, pixels or a percentage.
-pub(super) fn offset(word: &str) -> Option<RangeOffset> {
+pub(in crate::adapters::secondary::engine) fn offset(word: &str) -> Option<RangeOffset> {
     let word = word.trim();
     if let Some(percent) = word.strip_suffix('%') {
         return percent.parse().ok().map(RangeOffset::percent);
@@ -209,7 +209,7 @@ fn edge(
 
 /// `animation-range`: its start and end. A lone range name covers that range; a lone
 /// length-percentage starts there and ends at `normal`.
-pub(super) fn range(value: &str) -> (RangeEdge, RangeEdge) {
+pub(in crate::adapters::secondary::engine) fn range(value: &str) -> (RangeEdge, RangeEdge) {
     let mut words = first(value).split_whitespace().peekable();
     let Some(start) = edge(&mut words, RangeOffset::START) else {
         return (RangeEdge::NORMAL_START, RangeEdge::NORMAL_END);
@@ -222,7 +222,7 @@ pub(super) fn range(value: &str) -> (RangeEdge, RangeEdge) {
 }
 
 /// The first `animation-timing-function`.
-pub(super) fn easing(value: &str) -> Easing {
+pub(in crate::adapters::secondary::engine) fn easing(value: &str) -> Easing {
     let value = first(value);
     match value {
         "ease" => return Easing::EASE,
@@ -267,7 +267,7 @@ pub(super) fn easing(value: &str) -> Easing {
 }
 
 /// The first `animation-fill-mode`.
-pub(super) fn fill(value: &str) -> Fill {
+pub(in crate::adapters::secondary::engine) fn fill(value: &str) -> Fill {
     match first(value) {
         "forwards" => Fill::Forwards,
         "backwards" => Fill::Backwards,
@@ -277,7 +277,7 @@ pub(super) fn fill(value: &str) -> Fill {
 }
 
 /// The first `animation-direction`.
-pub(super) fn direction(value: &str) -> Direction {
+pub(in crate::adapters::secondary::engine) fn direction(value: &str) -> Direction {
     match first(value) {
         "reverse" => Direction::Reverse,
         "alternate" => Direction::Alternate,
@@ -287,7 +287,7 @@ pub(super) fn direction(value: &str) -> Direction {
 }
 
 /// The first `animation-iteration-count`.
-pub(super) fn iterations(value: &str) -> f64 {
+pub(in crate::adapters::secondary::engine) fn iterations(value: &str) -> f64 {
     match first(value) {
         "infinite" => f64::INFINITY,
         n => n.parse().ok().filter(|n: &f64| *n >= 0.0).unwrap_or(1.0),
@@ -295,7 +295,7 @@ pub(super) fn iterations(value: &str) -> f64 {
 }
 
 /// The offsets a keyframe selector list names: `from`, `to`, percentages. Others are left out.
-pub(super) fn keyframe_offsets(selector: &str) -> Vec<f64> {
+pub(in crate::adapters::secondary::engine) fn keyframe_offsets(selector: &str) -> Vec<f64> {
     selector
         .split(',')
         .filter_map(|s| match s.trim() {

@@ -276,27 +276,31 @@ pub fn rows() -> Vec<Row> {
         row(
             "`overlay` transition",
             "(transition: overlay 1s allow-discrete)",
-            "T14 (animations)",
-            "parses; running it needs the animation driver",
+            "T19 (window-integration)",
+            "parses; `overlay` only matters with a top layer, which T19 adds",
             || {
                 let ok = bare().declaration_is_valid("transition", "overlay 1s allow-discrete");
-                obs(
-                    ok,
-                    Effect::Cannot("needs the T14 animation driver to observe a run"),
-                )
+                obs(ok, Effect::Cannot("there is no top layer to leave yet"))
             },
         ),
         row(
             "`display` transition",
             "(transition: display 1s allow-discrete)",
             "T14 (animations)",
-            "parses; running it needs the animation driver",
+            "a closing element stays `display: block` 0.3s into a 1s `allow-discrete` transition",
             || {
+                let mut p = page(
+                    "<body><div id=t class=open></div></body>",
+                    "#t{height:5px;display:none;transition:display 1s allow-discrete}\
+                     #t.open{display:block}",
+                );
+                let t = p.id("t");
+                p.resolve(1.0);
+                p.doc.remove_class(t, "open").expect("closes");
+                p.resolve(1.0);
+                p.resolve(1.3);
                 let ok = bare().declaration_is_valid("transition", "display 1s allow-discrete");
-                obs(
-                    ok,
-                    Effect::Cannot("needs the T14 animation driver to observe a run"),
-                )
+                obs(ok, seen(p.computed("t", "display") == "block"))
             },
         ),
         row(

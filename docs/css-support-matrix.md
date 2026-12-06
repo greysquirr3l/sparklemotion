@@ -106,9 +106,9 @@ Outside the generated table, these are known and not being chased:
 ## Matrix
 
 <!-- matrix:start -->
-Totals with the shim: 41 supported, 6 parsed-but-ignored, 6 unsupported, 3 unknown.
+Totals with the shim: 44 supported, 4 parsed-but-ignored, 6 unsupported, 2 unknown.
 
-Totals for the engine alone: 27 supported, 11 parsed-but-ignored, 15 unsupported, 3 unknown.
+Totals for the engine alone: 27 supported, 12 parsed-but-ignored, 15 unsupported, 2 unknown.
 
 | Feature | Engine | With the shim | `@supports` probe | Engine answer | Answer with the shim | Gap owner | Evidence |
 |---|---|---|---|---|---|---|---|
@@ -145,8 +145,8 @@ Totals for the engine alone: 27 supported, 11 parsed-but-ignored, 15 unsupported
 | `anchor()` | unsupported | unsupported | `(top: anchor(bottom))` | false; honest | false; honest | T19 (anchor positioning) | box with `top: anchor(bottom)` lands under its anchor at 50,60 |
 | `anchor-size()` | unsupported | unsupported | `(width: anchor-size(width))` | false; honest | false; honest | T19 (anchor positioning) | box with `width: anchor-size(width)` is as wide as its 100px anchor |
 | `transition-behavior: allow-discrete` | supported | supported | `(transition-behavior: allow-discrete)` | true; honest | true; honest | - | `visibility` stays visible 0.3s into a transition to hidden |
-| `overlay` transition | unknown (needs the T14 animation driver to observe a run) | unknown (needs the T14 animation driver to observe a run) | `(transition: overlay 1s allow-discrete)` | true; unverified | true; unverified | T14 (animations) | parses; running it needs the animation driver |
-| `display` transition | unknown (needs the T14 animation driver to observe a run) | unknown (needs the T14 animation driver to observe a run) | `(transition: display 1s allow-discrete)` | true; unverified | true; unverified | T14 (animations) | parses; running it needs the animation driver |
+| `overlay` transition | unknown (there is no top layer to leave yet) | unknown (there is no top layer to leave yet) | `(transition: overlay 1s allow-discrete)` | true; unverified | true; unverified | T19 (window-integration) | parses; `overlay` only matters with a top layer, which T19 adds |
+| `display` transition | parsed-but-ignored | supported | `(transition: display 1s allow-discrete)` | true; DEFECT: claims support | true; honest | - | a closing element stays `display: block` 0.3s into a 1s `allow-discrete` transition |
 | `sibling-index()` | supported | supported | `(width: calc(sibling-index() * 10px))` | true; honest | true; honest | - | third child is 30px wide |
 | `sibling-count()` | supported | supported | `(width: calc(sibling-count() * 10px))` | true; honest | true; honest | - | three children give 30px |
 | `clip-path: polygon()` | supported | supported | `(clip-path: polygon(0 0, 100% 0, 50% 100%))` | true; honest | true; honest | - | computed value reaches the style; painting is T08/T10 |
@@ -162,8 +162,8 @@ Totals for the engine alone: 27 supported, 11 parsed-but-ignored, 15 unsupported
 | `clamp()`/`min()`/`max()`/`calc()` with units | supported | supported | `(width: clamp(10px, 50vw, 300px))` | true; honest | true; honest | - | four widths resolve to 300, 100, 100 and 180 |
 | `<video>` with a poster | unknown (only the box size is observable; poster painting is a T08/T09 concern) | unknown (only the box size is observable; poster painting is a T08/T09 concern) | - | n/a | n/a | T08 | a 100x50 box is laid out; the poster image is not observable through the API |
 | CSS nesting | supported | supported | `selector(&)` | true; honest | true; honest | - | `&.n` nested in `#t` raises the box |
-| `@starting-style` | unsupported | parsed-but-ignored | - | n/a | n/a | T14 (animations) | opacity transitions from the starting value, half way at 0.5s |
-| nested `@starting-style` | unsupported | parsed-but-ignored | - | n/a | n/a | T14 (animations) | same, with the rule nested inside `#t` |
+| `@starting-style` | unsupported | supported | - | n/a | n/a | - | opacity transitions from the starting value, half way at 0.5s |
+| nested `@starting-style` | unsupported | supported | - | n/a | n/a | - | same, with the rule nested inside `#t` |
 | `@supports` rule | supported | supported | `(display: flex)` | true; honest | true; honest | - | a true condition applies, a false one and `not` of it behave |
 | `@media (prefers-reduced-motion)` | parsed-but-ignored | supported | - | n/a | n/a | - | caller sets `reduce`; the engine never matches either value, the shim answers both from the caller |
 | `@property` | supported | supported | - | n/a | n/a | - | an unset typed property takes its registered initial value |
@@ -184,6 +184,7 @@ None.
 - `position: sticky` is parsed-but-ignored but `@supports (position: sticky)` is true. Fix: T12 (scroll state).
 - `animation-timeline` is parsed-but-ignored but `@supports (animation-timeline: scroll())` is true. Fix: T14 (animations).
 - view() timeline is parsed-but-ignored but `@supports (animation-timeline: view())` is true. Fix: T14 (animations).
+- `display` transition is parsed-but-ignored but `@supports (transition: display 1s allow-discrete)` is true. Fix: T14 (animations).
 - CSS counters is parsed-but-ignored but `@supports (counter-increment: c)` is true. Fix: T08.
 <!-- matrix:end -->
 

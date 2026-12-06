@@ -8,7 +8,10 @@ use style::stylesheets::{CssRuleType, UrlExtraData};
 /// The longhands `declarations` (`background: #e9eef6; height: 64px`) set, each with its value
 /// as the engine serialises it. Properties keyframes ignore (`animation-*`, `transition-*`,
 /// custom properties) and anything the engine rejects are left out.
-pub(super) fn longhands(declarations: &str, url_data: &UrlExtraData) -> Vec<(String, String)> {
+pub(in crate::adapters::secondary::engine) fn longhands(
+    declarations: &str,
+    url_data: &UrlExtraData,
+) -> Vec<(String, String)> {
     let block = parse_style_attribute(
         declarations,
         url_data,
@@ -56,7 +59,12 @@ fn kind(computed: &str) -> Kind {
 
 /// The value `t` (0..=1) of the way from `a` to `b`, for a property whose computed value is
 /// `computed`: `a` and `b` themselves at the ends, so the end states are exact.
-pub(super) fn mix(computed: &str, a: &str, b: &str, t: f64) -> String {
+pub(in crate::adapters::secondary::engine) fn mix(
+    computed: &str,
+    a: &str,
+    b: &str,
+    t: f64,
+) -> String {
     if t <= 0.0 || a == b {
         return a.to_owned();
     }
@@ -71,7 +79,7 @@ pub(super) fn mix(computed: &str, a: &str, b: &str, t: f64) -> String {
 }
 
 /// `a` for the first half, `b` for the second, as CSS animates what it cannot interpolate.
-pub(super) fn discrete(a: &str, b: &str, t: f64) -> String {
+pub(in crate::adapters::secondary::engine) fn discrete(a: &str, b: &str, t: f64) -> String {
     if t < 0.5 { a } else { b }.to_owned()
 }
 
