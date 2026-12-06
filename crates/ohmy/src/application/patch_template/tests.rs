@@ -125,6 +125,21 @@ impl TemplateDom for FakeDom {
                 attributes.retain(|(n, _)| n != name);
                 None
             }
+            DomOp::Move { node, before } => {
+                let parent = self
+                    .nodes
+                    .get(&node.0)
+                    .ok_or("gone")?
+                    .parent
+                    .ok_or("root")?;
+                let siblings = &mut self.nodes.get_mut(&parent).ok_or("gone")?.children;
+                siblings.retain(|c| *c != node.0);
+                let at = before
+                    .and_then(|b| siblings.iter().position(|c| *c == b.0))
+                    .unwrap_or(siblings.len());
+                siblings.insert(at, node.0);
+                None
+            }
             DomOp::Remove { node } => {
                 let parent = self.nodes.remove(&node.0).ok_or("gone")?.parent;
                 if let Some(parent) = parent.and_then(|p| self.nodes.get_mut(&p)) {
@@ -153,7 +168,11 @@ fn element(tag: &'static str, attributes: &[(&'static str, &str)], children: Vec
 }
 
 fn fragment(tag: u32, children: Vec<Node>) -> Node {
-    TemplateNode::Fragment(Fragment { tag, children })
+    TemplateNode::Fragment(Fragment {
+        tag,
+        key: None,
+        children,
+    })
 }
 
 /// `<p class={class}>"Count: " {count}</p>`, with an `if` and a `for` after it.
@@ -333,4 +352,96 @@ fn handlers_are_reported_on_their_nodes_after_every_patch() {
             handler: "press",
         }]
     );
+}
+
+fn keyed_list(items: &[&str]) -> Vec<Node> {
+    vec![
+        element("h2", &[], vec![text("List")]),
+        fragment(
+            0,
+            items
+                .iter()
+                .map(|item| {
+                    TemplateNode::Fragment(Fragment {
+                        tag: 0,
+                        key: Some(Cow::Owned((*item).to_owned())),
+                        children: vec![element("li", &[], vec![text((*item).to_owned())])],
+                    })
+                })
+                .collect(),
+        ),
+        element("footer", &[], vec![]),
+    ]
+}
+
+/// The `li` node of each item, by its text.
+fn items(dom: &FakeDom) -> Vec<(String, u64)> {
+    dom.nodes[&0]
+        .children
+        .iter()
+        .filter(|c| dom.nodes[c].tag.as_deref() == Some("li"))
+        .map(|c| (dom.nodes[&dom.nodes[c].children[0]].text.clone(), *c))
+        .collect()
+}
+
+#[test]
+fn a_keyed_list_moves_its_nodes_when_reordered() {
+    let (mut dom, mut template) = mounted(keyed_list(&["a", "b", "c", "d"]));
+    let before: BTreeMap<String, u64> = items(&dom).into_iter().collect();
+    let patched = template
+        .patch(&mut dom, keyed_list(&["d", "a", "b", "c"]))
+        .expect("patch");
+    assert_eq!(
+        patched.stats,
+        PatchStats {
+            moved: 1,
+            ..PatchStats::default()
+        }
+    );
+    let after = items(&dom);
+    assert_eq!(
+        after.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(),
+        ["d", "a", "b", "c"]
+    );
+    for (text, id) in &after {
+        assert_eq!(before[text], *id, "{text} kept its node");
+    }
+    assert!(dom.body().ends_with("<footer></footer></body>"));
+}
+
+#[test]
+fn removing_the_first_keyed_item_removes_only_it() {
+    let (mut dom, mut template) = mounted(keyed_list(&["a", "b", "c"]));
+    let before: BTreeMap<String, u64> = items(&dom).into_iter().collect();
+    let patched = template
+        .patch(&mut dom, keyed_list(&["b", "c"]))
+        .expect("patch");
+    assert_eq!(
+        patched.stats,
+        PatchStats {
+            removed: 1,
+            ..PatchStats::default()
+        }
+    );
+    assert_eq!(
+        items(&dom),
+        [("b".to_owned(), before["b"]), ("c".to_owned(), before["c"])]
+    );
+}
+
+#[test]
+fn a_keyed_list_reversed_inserts_and_removes_in_place() {
+    let (mut dom, mut template) = mounted(keyed_list(&["a", "b", "c", "d", "e"]));
+    template
+        .patch(&mut dom, keyed_list(&["e", "x", "c", "b", "a"]))
+        .expect("patch");
+    assert_eq!(
+        items(&dom)
+            .iter()
+            .map(|(t, _)| t.as_str())
+            .collect::<Vec<_>>(),
+        ["e", "x", "c", "b", "a"]
+    );
+    assert!(dom.body().starts_with("<body><h2>'List'</h2><li>'e'</li>"));
+    assert!(dom.body().ends_with("<li>'a'</li><footer></footer></body>"));
 }

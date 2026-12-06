@@ -1,0 +1,67 @@
+fn snapshot() {
+    let _ = {
+        let mut nodes = ::std::vec::Vec::new();
+        {
+            let out = &mut nodes;
+            {
+                let mut element = ::ohmy::domain::template::TemplateElement::new("ul");
+                {
+                    let out = &mut element.children;
+                    {
+                        let mut items = ::std::vec::Vec::new();
+                        for item in items {
+                            let key = ::core::option::Option::Some(
+                                ::std::borrow::Cow::Owned(
+                                    ::std::string::ToString::to_string(&(item.id)),
+                                ),
+                            );
+                            let mut item = ::std::vec::Vec::new();
+                            {
+                                let out = &mut item;
+                                {
+                                    let mut element = ::ohmy::domain::template::TemplateElement::new(
+                                        "li",
+                                    );
+                                    if let ::core::option::Option::Some(value) = ::ohmy::domain::template::AttributeValue::into_attribute(
+                                        item.tone,
+                                    ) {
+                                        element
+                                            .attributes
+                                            .push((::std::borrow::Cow::Borrowed("class"), value));
+                                    }
+                                    {
+                                        let out = &mut element.children;
+                                        ::ohmy::domain::template::TemplateChild::push_into(
+                                            item.title,
+                                            out,
+                                        );
+                                    }
+                                    out.push(
+                                        ::ohmy::domain::template::TemplateNode::Element(element),
+                                    );
+                                }
+                            }
+                            items
+                                .push(
+                                    ::ohmy::domain::template::TemplateNode::Fragment(::ohmy::domain::template::Fragment {
+                                        tag: 0,
+                                        key: key,
+                                        children: item,
+                                    }),
+                                );
+                        }
+                        out.push(
+                            ::ohmy::domain::template::TemplateNode::Fragment(::ohmy::domain::template::Fragment {
+                                tag: 0,
+                                key: ::core::option::Option::None,
+                                children: items,
+                            }),
+                        );
+                    }
+                }
+                out.push(::ohmy::domain::template::TemplateNode::Element(element));
+            }
+        }
+        ::ohmy::adapters::primary::document::DocumentTemplate::new(nodes)
+    };
+}

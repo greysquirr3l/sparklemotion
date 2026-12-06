@@ -10,6 +10,7 @@ fn snapshot() {
                     {
                         let mut items = ::std::vec::Vec::new();
                         for item in items {
+                            let key = ::core::option::Option::None;
                             let mut item = ::std::vec::Vec::new();
                             {
                                 let out = &mut item;
@@ -33,6 +34,7 @@ fn snapshot() {
                                 .push(
                                     ::ohmy::domain::template::TemplateNode::Fragment(::ohmy::domain::template::Fragment {
                                         tag: 0,
+                                        key: key,
                                         children: item,
                                     }),
                                 );
@@ -40,6 +42,7 @@ fn snapshot() {
                         out.push(
                             ::ohmy::domain::template::TemplateNode::Fragment(::ohmy::domain::template::Fragment {
                                 tag: 0,
+                                key: ::core::option::Option::None,
                                 children: items,
                             }),
                         );
@@ -88,6 +91,7 @@ fn snapshot() {
                 out.push(
                     ::ohmy::domain::template::TemplateNode::Fragment(::ohmy::domain::template::Fragment {
                         tag: tag,
+                        key: ::core::option::Option::None,
                         children: branch,
                     }),
                 );

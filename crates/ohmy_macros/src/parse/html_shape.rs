@@ -176,11 +176,21 @@ pub(super) fn resolve_html(
         _ => {}
     }
     let unknown = !tag.contains('-') && !ELEMENTS.contains(&tag.as_str());
+    // `key` names a pass of a `for` loop; it is not written to the document. Lowering checks
+    // that it sits on the element a loop repeats.
+    let mut key = None;
+    let mut rest = Vec::with_capacity(attrs.len());
+    for attr in attrs {
+        match attr.form {
+            AttrForm::Value(value) if attr.text == "key" => key = Some(value),
+            form => rest.push(Attr { form, ..attr }),
+        }
+    }
     Ok(Element {
         span,
         kind: Kind::Html { tag, unknown },
-        attrs,
-        key: None,
+        attrs: rest,
+        key,
         children,
     })
 }
@@ -223,10 +233,10 @@ fn check_attrs(attrs: &[Attr]) -> syn::Result<()> {
                 format!("duplicate `{}` attribute", attr.text),
             ));
         }
-        if attr.text == "key" {
+        if attr.text == "key" && !matches!(attr.form, AttrForm::Value(_)) {
             return Err(syn::Error::new(
                 span,
-                "`key` is native `html!` syntax; a document template patches lists by position",
+                "`key` needs a value: write `key={item.id}`",
             ));
         }
         if let Some(event) = attr.text.strip_prefix("on:") {

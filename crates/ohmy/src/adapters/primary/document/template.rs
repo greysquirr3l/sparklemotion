@@ -43,13 +43,16 @@ use super::{DocumentEvent, HtmlDocument};
 /// - `on:click={handler}` (also `on:submit`, `on:input`, `on:change`, `on:dragstart`,
 ///   `on:dragover`, `on:drop`) attaches a Rust handler, called with the
 ///   [`DomEvent`] as it bubbles.
-/// - `{if ..}` and `{for ..}` work as in native `html!`. Lists patch by position.
+/// - `{if ..}` and `{for ..}` work as in native `html!`. `key={..}` on the element a `for`
+///   repeats matches items by key, so a reordered list moves its nodes; without it, lists patch
+///   by position.
 /// - A braced child can be text (strings, numbers, characters), another template, or a list
 ///   or option of those.
 ///
 /// # Checked at compile time
 ///
-/// - `<style>` literals and `style="..."` literals are checked for CSS syntax errors.
+/// - `<style>` literals and `style="..."` literals are checked for CSS syntax errors. An
+///   unknown property name is a warning, with the nearest known name as a hint.
 /// - A tag that is not an HTML element and has no hyphen is a warning (a deprecation lint, the
 ///   only warning a macro can raise): `#![deny(deprecated)]` makes it an error.
 /// - `<html>`, `<head>`, `<body>` and `<script>` are errors, as are unknown `on:` events.
@@ -118,6 +121,7 @@ impl TemplateChild<EventHandler> for DocumentTemplate {
     fn push_into(self, out: &mut Vec<TemplateNode<EventHandler>>) {
         out.push(TemplateNode::Fragment(Fragment {
             tag: 0,
+            key: None,
             children: self.nodes,
         }));
     }

@@ -4,7 +4,9 @@
 //! [`MountedTemplate`] remembers which document node each template node became. Patching with a
 //! new evaluation of the same template compares the two trees and writes only the differences:
 //! a changed attribute is set, a changed text is replaced, and a fragment whose branch changed is
-//! removed and inserted again. Nodes match by position, so a list that shrinks loses its last
+//! removed and inserted again. A list whose runs all carry a key (`key={..}` in a `for`) is
+//! matched by key, and its nodes are moved when it is reordered. Other nodes match by
+//! position, so a list without keys that shrinks loses its last
 //! items and one that grows gains new ones at the end.
 
 use crate::domain::ids::NodeId;
@@ -62,6 +64,14 @@ pub enum DomOp<'a> {
         /// The node.
         node: NodeId,
     },
+    /// Move a node, with everything under it, among its siblings: before `before`, or to the
+    /// end of its parent. The node stays in the document, so it keeps its state and focus.
+    Move {
+        /// The node.
+        node: NodeId,
+        /// The sibling to move before; `None` moves to the end.
+        before: Option<NodeId>,
+    },
 }
 
 /// The document a template is written into.
@@ -89,13 +99,19 @@ pub struct PatchStats {
     pub attributes: usize,
     /// Text nodes whose text was replaced.
     pub texts: usize,
+    /// Nodes moved to a new place among their siblings (a keyed list reordered).
+    pub moved: usize,
 }
 
 impl PatchStats {
     /// True when nothing was written.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.inserted == 0 && self.removed == 0 && self.attributes == 0 && self.texts == 0
+        self.inserted == 0
+            && self.removed == 0
+            && self.attributes == 0
+            && self.texts == 0
+            && self.moved == 0
     }
 }
 
@@ -136,12 +152,10 @@ enum Mounted {
         children: Vec<Self>,
     },
     /// Empty text has no node.
-    Text {
-        id: Option<NodeId>,
-        text: Text,
-    },
+    Text { id: Option<NodeId>, text: Text },
     Fragment {
         tag: u32,
+        key: Option<Text>,
         children: Vec<Self>,
     },
 }
@@ -266,6 +280,9 @@ impl<D: TemplateDom, H> Writer<'_, D, H> {
         mut next: Option<NodeId>,
     ) -> Result<Vec<Mounted>, D::Error> {
         let new = normalize(new);
+        if keyed::is_keyed(&old, &new) {
+            return self.patch_keyed(parent, old, new, next);
+        }
         while old.len() > new.len() {
             if let Some(gone) = old.pop() {
                 self.remove(&gone)?;
@@ -330,14 +347,15 @@ impl<D: TemplateDom, H> Writer<'_, D, H> {
                 Ok(Mounted::Text { id, text: new })
             }
             (
-                Mounted::Fragment { tag, children },
+                Mounted::Fragment { tag, children, .. },
                 TemplateNode::Fragment(Fragment {
                     tag: new_tag,
+                    key,
                     children: new_children,
                 }),
             ) if tag == new_tag => {
                 let children = self.patch_list(parent, children, new_children, next)?;
-                Ok(Mounted::Fragment { tag, children })
+                Ok(Mounted::Fragment { tag, key, children })
             }
             (old, new) => {
                 self.remove(&old)?;
@@ -384,6 +402,7 @@ impl<D: TemplateDom, H> Writer<'_, D, H> {
                 let children = self.patch_list(parent, Vec::new(), fragment.children, next)?;
                 Ok(Mounted::Fragment {
                     tag: fragment.tag,
+                    key: fragment.key,
                     children,
                 })
             }
@@ -466,5 +485,6 @@ impl<D: TemplateDom, H> Writer<'_, D, H> {
     }
 }
 
+mod keyed;
 #[cfg(test)]
 mod tests;

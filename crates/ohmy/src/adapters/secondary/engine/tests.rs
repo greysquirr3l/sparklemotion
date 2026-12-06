@@ -5,6 +5,7 @@
 )]
 
 mod cascade;
+mod css_properties;
 pub(in crate::adapters::secondary::engine) mod hardening;
 mod incremental;
 mod interaction;

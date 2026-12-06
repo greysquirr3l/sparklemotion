@@ -7,6 +7,8 @@
 
 use cssparser::{ParseError, ParseErrorKind, Parser, SourceLocation, Token};
 
+use crate::css_properties::PROPERTIES;
+
 /// What a piece of CSS is.
 #[derive(Clone, Copy)]
 pub(crate) enum CssKind {
@@ -34,22 +36,28 @@ impl std::fmt::Display for CssError {
     }
 }
 
-/// Checks `css` as `kind`.
-pub(crate) fn check(css: &str, kind: CssKind) -> Result<(), CssError> {
+/// Checks `css` as `kind`. A syntax error is an error; property names the engine does not
+/// know come back as warnings.
+pub(crate) fn check(css: &str, kind: CssKind) -> Result<Vec<CssError>, CssError> {
     brackets(css)?;
     let mut parser = Parser::new(css);
-    let result = match kind {
-        CssKind::Sheet => rule_list(&mut parser),
-        CssKind::Declarations => declaration_list(&mut parser),
+    let mut found = Found {
+        warnings: Vec::new(),
     };
-    result.map_err(|error| match error.kind {
-        ParseErrorKind::Custom((location, message)) => at(location, message),
-        ParseErrorKind::Basic(basic) => CssError {
-            line: 1,
-            column: 1,
-            message: format!("{basic:?}"),
-        },
-    })
+    let result = match kind {
+        CssKind::Sheet => rule_list(&mut parser, &mut found),
+        CssKind::Declarations => declaration_list(&mut parser, &mut found, true),
+    };
+    result
+        .map(|()| found.warnings)
+        .map_err(|error| match error.kind {
+            ParseErrorKind::Custom((location, message)) => at(location, message),
+            ParseErrorKind::Basic(basic) => CssError {
+                line: 1,
+                column: 1,
+                message: format!("{basic:?}"),
+            },
+        })
 }
 
 const fn at(location: SourceLocation, message: String) -> CssError {
@@ -223,15 +231,71 @@ fn nested(p: &mut Parser<'_>) -> Checked {
     }
 }
 
+/// What a pass over the rules collects: unknown property names, as warnings.
+struct Found {
+    warnings: Vec<CssError>,
+}
+
+impl Found {
+    /// Notes `name` when it is not a known property. Custom properties and vendor-prefixed
+    /// names pass.
+    fn property(&mut self, location: SourceLocation, name: &str) {
+        let lower = name.to_ascii_lowercase();
+        if lower.starts_with('-') || PROPERTIES.binary_search(&lower.as_str()).is_ok() {
+            return;
+        }
+        let hint =
+            closest(&lower).map_or_else(String::new, |known| format!("; did you mean `{known}`?"));
+        self.warnings.push(at(
+            location,
+            format!("`{name}` is not a CSS property{hint}"),
+        ));
+    }
+}
+
+/// The known property nearest to `name`, at most two edits away.
+fn closest(name: &str) -> Option<&'static str> {
+    PROPERTIES
+        .iter()
+        .map(|known: &&'static str| (edits(name, known), *known))
+        .filter(|(distance, _)| *distance <= 2)
+        .min_by_key(|(distance, _)| *distance)
+        .map(|(_, known)| known)
+}
+
+/// Levenshtein distance.
+fn edits(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut diagonal = row.first().copied().unwrap_or(0);
+        if let Some(first) = row.first_mut() {
+            *first = i + 1;
+        }
+        for (j, cb) in b.iter().enumerate() {
+            let above = row.get(j + 1).copied().unwrap_or(0);
+            let left = row.get(j).copied().unwrap_or(0);
+            let value = (above + 1)
+                .min(left + 1)
+                .min(diagonal + usize::from(ca != *cb));
+            diagonal = above;
+            if let Some(slot) = row.get_mut(j + 1) {
+                *slot = value;
+            }
+        }
+    }
+    row.last().copied().unwrap_or(0)
+}
+
 /// Rules, as in a stylesheet or a `@media` block at the top level.
-fn rule_list(p: &mut Parser<'_>) -> Checked {
+fn rule_list(p: &mut Parser<'_>, found: &mut Found) -> Checked {
     loop {
         p.skip_whitespace();
         let location = p.current_source_location();
         let (tokens, end) = item(p)?;
         if let Some(Token::AtKeyword(name)) = tokens.first() {
             let name = name.to_string();
-            at_rule(p, &name, &end, true)?;
+            at_rule(p, &name, &end, true, found)?;
             continue;
         }
         let tokens: Vec<_> = tokens
@@ -240,7 +304,7 @@ fn rule_list(p: &mut Parser<'_>) -> Checked {
             .collect();
         match end {
             End::Block if tokens.is_empty() => fail(location, "a `{` block with no selector")?,
-            End::Block => p.parse_nested_block(declaration_list)?,
+            End::Block => p.parse_nested_block(|p| declaration_list(p, found, true))?,
             End::Semicolon if tokens.is_empty() => fail(location, "a `;` outside any rule")?,
             End::Semicolon => fail(location, "expected `{` after the selector, found `;`")?,
             End::Eof if tokens.is_empty() => return Ok(()),
@@ -249,22 +313,27 @@ fn rule_list(p: &mut Parser<'_>) -> Checked {
     }
 }
 
-/// Declarations, with nested rules allowed (CSS nesting).
-fn declaration_list(p: &mut Parser<'_>) -> Checked {
+/// Declarations, with nested rules allowed (CSS nesting). `properties` is false for the
+/// descriptors of `@font-face` and the like, whose names are not properties.
+fn declaration_list(p: &mut Parser<'_>, found: &mut Found, properties: bool) -> Checked {
     loop {
         p.skip_whitespace();
         let location = p.current_source_location();
         let (tokens, end) = item(p)?;
         if let Some(Token::AtKeyword(name)) = tokens.first() {
             let name = name.to_string();
-            at_rule(p, &name, &end, false)?;
+            at_rule(p, &name, &end, false, found)?;
             continue;
         }
         match end {
             End::Block if tokens.is_empty() => fail(location, "a `{` block with no selector")?,
-            End::Block => p.parse_nested_block(declaration_list)?,
+            End::Block => p.parse_nested_block(|p| declaration_list(p, found, properties))?,
             End::Semicolon | End::Eof => {
-                declaration(location, &tokens)?;
+                if let Some(name) = declaration(location, &tokens)?
+                    && properties
+                {
+                    found.property(location, &name);
+                }
                 if matches!(end, End::Eof) {
                     return Ok(());
                 }
@@ -273,30 +342,40 @@ fn declaration_list(p: &mut Parser<'_>) -> Checked {
     }
 }
 
-fn declaration(location: SourceLocation, tokens: &[Token<'_>]) -> Checked {
+/// Checks one declaration and returns its name.
+fn declaration(
+    location: SourceLocation,
+    tokens: &[Token<'_>],
+) -> Result<Option<String>, ParseError<Located>> {
     let mut rest = tokens
         .iter()
         .filter(|t| !matches!(t, Token::WhiteSpace(_) | Token::Comment(_)));
     match (rest.next(), rest.next()) {
-        (None, _) => Ok(()),
+        (None, _) => Ok(None),
         (Some(Token::Ident(name)), Some(Token::Colon)) => {
             if rest.next().is_none() && !name.starts_with("--") {
-                fail(location, format!("`{name}` has no value"))
+                Err(ParseError::custom((
+                    location,
+                    format!("`{name}` has no value"),
+                )))
             } else {
-                Ok(())
+                Ok(Some(name.to_string()))
             }
         }
-        (Some(Token::Ident(name)), _) => fail(
+        (Some(Token::Ident(name)), _) => Err(ParseError::custom((
             location,
             format!("expected `:` after `{name}`; a declaration is written `{name}: value`"),
-        ),
-        _ => fail(location, "expected a declaration such as `color: red`"),
+        ))),
+        _ => Err(ParseError::custom((
+            location,
+            "expected a declaration such as `color: red`".to_owned(),
+        ))),
     }
 }
 
 /// An at-rule whose prelude has been read. `top` is true in a rule list, false in a
 /// declaration list.
-fn at_rule(p: &mut Parser<'_>, name: &str, end: &End, top: bool) -> Checked {
+fn at_rule(p: &mut Parser<'_>, name: &str, end: &End, top: bool, found: &mut Found) -> Checked {
     if !matches!(end, End::Block) {
         return Ok(());
     }
@@ -308,19 +387,19 @@ fn at_rule(p: &mut Parser<'_>, name: &str, end: &End, top: bool) -> Checked {
     match name {
         "media" | "supports" | "container" | "layer" | "starting-style" | "scope" | "document" => {
             if top {
-                p.parse_nested_block(rule_list)
+                p.parse_nested_block(|p| rule_list(p, found))
             } else {
-                p.parse_nested_block(declaration_list)
+                p.parse_nested_block(|p| declaration_list(p, found, true))
             }
         }
-        "keyframes" => p.parse_nested_block(rule_list),
+        "keyframes" => p.parse_nested_block(|p| rule_list(p, found)),
+        "page" => p.parse_nested_block(|p| declaration_list(p, found, true)),
         "font-face"
-        | "page"
         | "property"
         | "counter-style"
         | "font-palette-values"
         | "view-transition"
-        | "position-try" => p.parse_nested_block(declaration_list),
+        | "position-try" => p.parse_nested_block(|p| declaration_list(p, found, false)),
         _ => p.parse_nested_block(nested),
     }
 }
@@ -330,7 +409,34 @@ mod tests {
     use super::*;
 
     fn sheet(css: &str) -> Result<(), String> {
-        check(css, CssKind::Sheet).map_err(|e| e.to_string())
+        check(css, CssKind::Sheet)
+            .map(|warnings| assert_eq!(warnings, [], "{css}"))
+            .map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn unknown_properties_are_warnings_with_a_suggestion() {
+        let css = ".a { colr: red; -webkit-thing: 1; --mine: 2; text-wrap: balance;\n  \
+                   backgrnd: blue; zzzz: 1 }\n@font-face { font-display: swap }";
+        let warnings = check(css, CssKind::Sheet).expect("parses");
+        let messages: Vec<String> = warnings.iter().map(ToString::to_string).collect();
+        assert_eq!(messages.len(), 3, "{messages:?}");
+        assert!(
+            messages[0].contains("`colr` is not a CSS property; did you mean `color`?"),
+            "{}",
+            messages[0]
+        );
+        assert!(messages[1].contains("line 2, column 3"), "{}", messages[1]);
+        assert!(
+            messages[1].contains("did you mean `background`?"),
+            "{}",
+            messages[1]
+        );
+        assert!(
+            messages[2].ends_with("`zzzz` is not a CSS property"),
+            "{}",
+            messages[2]
+        );
     }
 
     #[test]
@@ -353,7 +459,7 @@ mod tests {
         assert_eq!(sheet(css), Ok(()));
         assert_eq!(
             check("color: red; margin: 0 auto", CssKind::Declarations),
-            Ok(())
+            Ok(Vec::new())
         );
     }
 
@@ -378,5 +484,38 @@ mod tests {
             let error = sheet(css).expect_err(css);
             assert!(error.contains(expected), "{css:?}: {error}");
         }
+    }
+}
+
+/// The golden pages' stylesheets are real CSS: the property check must not warn about them.
+#[cfg(test)]
+mod golden {
+    use super::{CssKind, check};
+
+    #[test]
+    fn golden_pages_use_only_known_properties() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ohmy/tests/golden");
+        let mut checked = 0;
+        let mut unknown = Vec::new();
+        for entry in std::fs::read_dir(&dir).expect("the golden pages exist") {
+            let path = entry.expect("a directory entry").path();
+            if path.extension().is_none_or(|e| e != "html") {
+                continue;
+            }
+            let html = std::fs::read_to_string(&path).expect("a page");
+            for block in html.split("<style>").skip(1) {
+                let css = block.split("</style>").next().unwrap_or_default();
+                let warnings = check(css, CssKind::Sheet)
+                    .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                unknown.extend(
+                    warnings
+                        .into_iter()
+                        .map(|w| format!("{}: {w}", path.display())),
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 3, "only {checked} style blocks");
+        assert_eq!(unknown, Vec::<String>::new());
     }
 }

@@ -10,6 +10,7 @@ use quote::{format_ident, quote, quote_spanned};
 use syn::{Expr, ExprLit, Lit};
 
 use crate::ast::{Attr, AttrForm, Element, ElseBranch, ForNode, IfNode, Kind, Node};
+use crate::css_check::{CssKind, check};
 
 /// The domain module the template types live in.
 fn t() -> TokenStream {
@@ -63,7 +64,7 @@ fn lower_node(node: &Node, out: &Ident) -> TokenStream {
     let t = t();
     let cow = cow();
     match node {
-        Node::Element(element) => lower_element(element, out),
+        Node::Element(element) => lower_element(element, out, false),
         Node::Literal(lit) => quote_spanned! {lit.span()=>
             #out.push(#t::TemplateNode::Text(#cow::Borrowed(#lit)));
         },
@@ -75,19 +76,29 @@ fn lower_node(node: &Node, out: &Ident) -> TokenStream {
     }
 }
 
-fn lower_element(element: &Element, out: &Ident) -> TokenStream {
+/// `keyed` is set for the element a `for` repeats, the one place `key` belongs.
+fn lower_element(element: &Element, out: &Ident, keyed: bool) -> TokenStream {
     let t = t();
+    if let (Some(key), false) = (&element.key, keyed) {
+        return quote_spanned! {syn::spanned::Spanned::span(key)=>
+            ::core::compile_error!(
+                "`key` goes on the one element a `{for ..}` repeats, as in \
+                 `{for item in items { <li key={item.id}>..</li> }}`"
+            );
+        };
+    }
     let Kind::Html { tag, unknown } = &element.kind else {
         return quote_spanned! {element.span=>
             ::core::compile_error!("a native `html!` element in a document template");
         };
     };
     let el = hidden("element");
-    let warning = if *unknown {
+    let mut warning = if *unknown {
         unknown_tag_warning(tag, element.span)
     } else {
         TokenStream::new()
     };
+    warning.extend(element_css_warnings(element, tag));
     let attrs: Vec<TokenStream> = element
         .attrs
         .iter()
@@ -126,11 +137,53 @@ fn unknown_tag_warning(tag: &str, span: Span) -> TokenStream {
     let note = format!(
         "`<{tag}>` is not an HTML element; custom elements need a hyphen, such as `<my-{tag}>`"
     );
+    warning(span, "UNKNOWN_HTML_TAG", &note)
+}
+
+/// A warning at `span`, raised as the use of a deprecated constant named `name`.
+pub(crate) fn warning(span: Span, name: &str, note: &str) -> TokenStream {
+    let name = format_ident!("{}", name, span = span);
     quote_spanned! {span=>
-        #[deprecated(note = #note)]
-        const UNKNOWN_HTML_TAG: () = ();
-        let () = UNKNOWN_HTML_TAG;
+        {
+            #[deprecated(note = #note)]
+            const #name: () = ();
+            let () = #name;
+        }
     }
+}
+
+/// Warnings for the property names `css` uses that the engine does not know.
+pub(crate) fn css_warnings(css: &syn::LitStr, kind: CssKind) -> TokenStream {
+    check(&css.value(), kind)
+        .unwrap_or_default()
+        .iter()
+        .map(|w| {
+            let note = format!("CSS at line {}, column {}: {}", w.line, w.column, w.message);
+            warning(css.span(), "UNKNOWN_CSS_PROPERTY", &note)
+        })
+        .collect()
+}
+
+/// The CSS warnings of an element's `<style>` text and `style` attribute.
+fn element_css_warnings(element: &Element, tag: &str) -> TokenStream {
+    let mut out = TokenStream::new();
+    if tag == "style" {
+        for child in &element.children {
+            if let Node::Literal(css) = child {
+                out.extend(css_warnings(css, CssKind::Sheet));
+            }
+        }
+    }
+    for attr in &element.attrs {
+        if attr.text == "style"
+            && let AttrForm::Value(Expr::Lit(ExprLit {
+                lit: Lit::Str(css), ..
+            })) = &attr.form
+        {
+            out.extend(css_warnings(css, CssKind::Declarations));
+        }
+    }
+    out
 }
 
 fn lower_attr(attr: &Attr, el: &Ident) -> TokenStream {
@@ -198,6 +251,7 @@ fn lower_if_node(node: &IfNode, out: &Ident) -> TokenStream {
             let (#tag, #branch): (u32, ::std::vec::Vec<_>) = #chain;
             #out.push(#t::TemplateNode::Fragment(#t::Fragment {
                 tag: #tag,
+                key: ::core::option::Option::None,
                 children: #branch,
             }));
         }
@@ -228,15 +282,38 @@ fn lower_for(node: &ForNode, out: &Ident) -> TokenStream {
     let ForNode { pat, iter, .. } = node;
     let items = hidden("items");
     let item = hidden("item");
-    let body = filled(&item, &node.body);
+    let key = hidden("key");
+    let (body, key_value) = match node.body.as_slice() {
+        [Node::Element(element)] if element.key.is_some() => {
+            let out = hidden("out");
+            let lowered = lower_element(element, &out, true);
+            let value = element.key.as_ref().map(|k| {
+                quote!(::core::option::Option::Some(::std::borrow::Cow::Owned(
+                    ::std::string::ToString::to_string(&(#k))
+                )))
+            });
+            let body = quote! {
+                let mut #item = ::std::vec::Vec::new();
+                {
+                    let #out = &mut #item;
+                    #lowered
+                }
+            };
+            (body, value)
+        }
+        body => (filled(&item, body), None),
+    };
+    let key_value = key_value.unwrap_or_else(|| quote!(::core::option::Option::None));
     quote! {
         {
             let mut #items = ::std::vec::Vec::new();
             for #pat in #iter {
+                // The key is read before the body, which may move out of the loop variable.
+                let #key = #key_value;
                 #body
-                #items.push(#t::TemplateNode::Fragment(#t::Fragment { tag: 0, children: #item }));
+                #items.push(#t::TemplateNode::Fragment(#t::Fragment { tag: 0, key: #key, children: #item }));
             }
-            #out.push(#t::TemplateNode::Fragment(#t::Fragment { tag: 0, children: #items }));
+            #out.push(#t::TemplateNode::Fragment(#t::Fragment { tag: 0, key: ::core::option::Option::None, children: #items }));
         }
     }
 }

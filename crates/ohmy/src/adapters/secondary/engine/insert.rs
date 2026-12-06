@@ -112,6 +112,31 @@ impl EngineDocument {
         Ok(child)
     }
 
+    /// Moves a node, with everything under it, among its siblings: before `before`, or to the
+    /// end of its parent. The node stays in the document, so it keeps its form state and
+    /// focus, and no limit changes: the tree has the same nodes at the same depths.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::NodeNotFound`], [`EngineError::RootNode`] for a node without a
+    /// parent, or [`EngineError::NotAChild`] when `before` is not a sibling of `node`.
+    pub fn move_node(&mut self, node: NodeId, before: Option<NodeId>) -> Result<(), EngineError> {
+        let parent = self
+            .node(node)?
+            .parent
+            .map(domain_id)
+            .ok_or(EngineError::RootNode(node))?;
+        self.check_before(parent, before)?;
+        if before == Some(node) {
+            return Ok(());
+        }
+        self.mark_layout_stale();
+        self.guard_mut("move_node", |doc| {
+            let mut edit = doc.mutate();
+            place(&mut edit, parent, before, blitz_id(node));
+        })
+    }
+
     fn check_before(&self, parent: NodeId, before: Option<NodeId>) -> Result<(), EngineError> {
         let Some(before) = before else {
             return Ok(());
@@ -167,6 +192,7 @@ impl TemplateDom for EngineDocument {
                 self.remove_attribute(node, name).map(|()| None)
             }
             DomOp::Remove { node } => self.remove(node).map(|()| None),
+            DomOp::Move { node, before } => self.move_node(node, before).map(|()| None),
         }
     }
 }

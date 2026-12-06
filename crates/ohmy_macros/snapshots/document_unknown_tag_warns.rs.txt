@@ -4,11 +4,13 @@ fn snapshot() {
         {
             let out = &mut nodes;
             {
-                #[deprecated(
-                    note = "`<blink>` is not an HTML element; custom elements need a hyphen, such as `<my-blink>`"
-                )]
-                const UNKNOWN_HTML_TAG: () = ();
-                let () = UNKNOWN_HTML_TAG;
+                {
+                    #[deprecated(
+                        note = "`<blink>` is not an HTML element; custom elements need a hyphen, such as `<my-blink>`"
+                    )]
+                    const UNKNOWN_HTML_TAG: () = ();
+                    let () = UNKNOWN_HTML_TAG;
+                }
                 let mut element = ::ohmy::domain::template::TemplateElement::new(
                     "blink",
                 );

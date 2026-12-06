@@ -280,5 +280,17 @@ pub fn moved_property(property: &str, value: &str) -> Option<String> {
     .then(|| format!("{}{lower}", properties::MOVED_PREFIX))
 }
 
+/// The CSS properties the shim keeps though the engine drops or ignores them: valid CSS that a
+/// document may use.
+///
+/// ```
+/// use ohmy::adapters::secondary::css_shim::handled_properties;
+///
+/// assert!(handled_properties().any(|p| p == "accent-color"));
+/// ```
+pub fn handled_properties() -> impl Iterator<Item = &'static str> {
+    properties::handled()
+}
+
 #[cfg(test)]
 mod tests;

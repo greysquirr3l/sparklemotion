@@ -75,6 +75,9 @@ pub struct Fragment<H> {
     /// Which branch produced the run. Runs with different tags are never patched into each
     /// other: the old one is removed and the new one inserted.
     pub tag: u32,
+    /// The key of one pass of a keyed `for` loop. When every run in a list has a key, runs
+    /// are matched by key and moved, not rewritten, when the list is reordered.
+    pub key: Option<Text>,
     /// The nodes.
     pub children: Vec<TemplateNode<H>>,
 }
@@ -164,7 +167,11 @@ impl<H, T: TemplateChild<H>> TemplateChild<H> for Vec<T> {
         for child in self {
             child.push_into(&mut children);
         }
-        out.push(TemplateNode::Fragment(Fragment { tag: 0, children }));
+        out.push(TemplateNode::Fragment(Fragment {
+            tag: 0,
+            key: None,
+            children,
+        }));
     }
 }
 
@@ -258,6 +265,7 @@ mod tests {
             nodes(vec!["a", "b"]),
             [TemplateNode::Fragment(Fragment {
                 tag: 0,
+                key: None,
                 children: vec![
                     TemplateNode::Text(Cow::Borrowed("a")),
                     TemplateNode::Text(Cow::Borrowed("b")),

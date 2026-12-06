@@ -24,6 +24,12 @@ mod ast;
     reason = "conflicts with unreachable_pub in a proc-macro crate"
 )]
 mod css_check;
+// Generated from the engine's property table; see the file's header.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "conflicts with unreachable_pub in a proc-macro crate"
+)]
+mod css_properties;
 #[expect(
     clippy::redundant_pub_crate,
     reason = "conflicts with unreachable_pub in a proc-macro crate"
@@ -100,8 +106,14 @@ fn expand_css(input: TokenStream) -> TokenStream {
             .into_compile_error();
         }
     };
-    match css_check::check(&css.value(), css_check::CssKind::Sheet) {
-        Ok(()) => quote::quote!(#css),
-        Err(error) => syn::Error::new(css.span(), error.to_string()).into_compile_error(),
+    if let Err(error) = css_check::check(&css.value(), css_check::CssKind::Sheet) {
+        return syn::Error::new(css.span(), error.to_string()).into_compile_error();
+    }
+    let warnings = lower_document::css_warnings(&css, css_check::CssKind::Sheet);
+    if warnings.is_empty() {
+        quote::quote!(#css)
+    } else {
+        // A block, so the warnings can sit beside the literal in a `const` initializer.
+        quote::quote!({ #warnings #css })
     }
 }

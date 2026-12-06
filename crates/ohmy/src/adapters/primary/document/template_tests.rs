@@ -240,3 +240,73 @@ fn html_document_a_bound_document_follows_its_state_through_handlers() {
         "the button was patched, not rebuilt"
     );
 }
+
+struct Task {
+    id: u32,
+    title: &'static str,
+}
+
+fn tasks(order: &[u32]) -> DocumentTemplate {
+    let all = [
+        Task {
+            id: 1,
+            title: "Write",
+        },
+        Task {
+            id: 2,
+            title: "Review",
+        },
+        Task {
+            id: 3,
+            title: "Ship",
+        },
+    ];
+    let shown: Vec<&Task> = order
+        .iter()
+        .filter_map(|id| all.iter().find(|t| t.id == *id))
+        .collect();
+    html_document! {
+        <ol id="tasks">
+            {for task in shown { <li key={task.id} id={format!("t{}", task.id)}>{task.title}</li> }}
+        </ol>
+        <p id="after">"end"</p>
+    }
+}
+
+#[test]
+fn html_document_a_keyed_list_moves_its_items_when_reordered() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(&mut cx, |cx| {
+        let page = HtmlDocument::from_template(tasks(&[1, 2, 3]), cx).expect("mounts");
+        cx.new(|_| page)
+    });
+    let before = ["#t1", "#t2", "#t3"].map(|s| select(&page, vcx, s));
+    let stats = vcx
+        .update(|_, cx| page.update(cx, |page, cx| page.patch(tasks(&[3, 1, 2]), cx)))
+        .expect("patches");
+    assert_eq!(
+        stats,
+        PatchStats {
+            moved: 1,
+            ..PatchStats::default()
+        }
+    );
+    vcx.run_until_parked();
+    assert_eq!(text(&page, vcx, "#tasks"), "ShipWriteReview");
+    assert_eq!(["#t1", "#t2", "#t3"].map(|s| select(&page, vcx, s)), before);
+
+    // Dropping the first item removes it alone; the others keep their nodes.
+    let stats = vcx
+        .update(|_, cx| page.update(cx, |page, cx| page.patch(tasks(&[1, 2]), cx)))
+        .expect("patches");
+    assert_eq!(
+        stats,
+        PatchStats {
+            removed: 1,
+            ..PatchStats::default()
+        }
+    );
+    vcx.run_until_parked();
+    assert_eq!(text(&page, vcx, "#tasks"), "WriteReview");
+    assert_eq!(select(&page, vcx, "#t2"), before[1]);
+}

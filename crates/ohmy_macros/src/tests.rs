@@ -205,7 +205,11 @@ fn document_reports_malformed_css_and_bad_markup() {
         ("<div on:hover={f}></div>", "unknown event `on:hover`"),
         ("<div on:click></div>", "takes a handler"),
         (r#"<div class="a" class="b"></div>"#, "duplicate `class`"),
-        ("<div key={k}></div>", "patches lists by position"),
+        ("<div key={k}></div>", "goes on the one element"),
+        (
+            "<ul>{for i in xs { <li key></li> }}</ul>",
+            "`key` needs a value",
+        ),
         ("<div flex(1)></div>", "native `html!` syntax"),
         ("<@{view} />", "dynamic tags"),
         ("<div></span>", "mismatched closing tag"),
@@ -237,3 +241,7 @@ fn document_css_macro_passes_good_css_through_and_refuses_bad_css() {
             .contains("one string literal")
     );
 }
+document_snapshot!(
+    document_keyed_for,
+    r"<ul>{for item in items { <li key={item.id} class={item.tone}>{item.title}</li> }}</ul>"
+);
