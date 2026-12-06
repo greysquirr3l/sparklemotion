@@ -48,6 +48,8 @@ mod fields;
 mod focus_tests;
 #[cfg(test)]
 mod forms_tests;
+#[cfg(feature = "hot-reload")]
+mod hot_reload;
 mod input;
 #[cfg(test)]
 mod input_tests;
@@ -96,6 +98,8 @@ use crate::domain::viewport::MediaFeatures;
 pub use drag::{DragPreview, DraggedElement};
 pub use element::DocumentElement;
 pub use events::{DomEvent, DomEventKind};
+#[cfg(feature = "hot-reload")]
+pub use hot_reload::{HotReloadError, POLL as HOT_RELOAD_POLL};
 pub use model::{
     DocumentModel, IntersectionEntry, IntersectionOptions, Menu, MenuOption, ObserverId,
 };
@@ -226,6 +230,9 @@ pub struct HtmlDocument {
     theme: Option<crate::domain::theme::Theme>,
     /// What the document last told and heard from its window (see `window`).
     window: window::WindowState,
+    /// Stylesheets watched on disk (see `hot_reload`); each watch ends with the document.
+    #[cfg(feature = "hot-reload")]
+    watches: Vec<gpui::Task<()>>,
 }
 
 impl EventEmitter<DocumentEvent> for HtmlDocument {}
@@ -302,6 +309,8 @@ impl HtmlDocument {
             bindings: Vec::new(),
             theme: None,
             window: window::WindowState::default(),
+            #[cfg(feature = "hot-reload")]
+            watches: Vec::new(),
         };
         document.follow_theme(cx)?;
         Ok(document)
@@ -336,6 +345,7 @@ impl HtmlDocument {
     ) -> Result<(), EngineError> {
         self.model
             .update(cx, |model, cx| model.add_stylesheet(css, cx))
+            .map(|_| ())
     }
 
     /// Sets a `--custom-property` on the root element, for theming from Rust.

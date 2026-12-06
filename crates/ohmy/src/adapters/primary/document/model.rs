@@ -41,6 +41,8 @@ pub struct DocumentModel {
     engine: EngineDocument,
     options: EngineOptions,
     stylesheets: Vec<String>,
+    /// The `<style>` element of each stylesheet, in the same order.
+    sheet_nodes: Vec<crate::domain::ids::NodeId>,
     presenter: Presenter,
     /// Changed by every edit, so the presenter knows the last frame is stale.
     revision: u64,
@@ -91,12 +93,13 @@ fn parse(
     html: &str,
     stylesheets: &[String],
     options: &EngineOptions,
-) -> Result<EngineDocument, EngineError> {
+) -> Result<(EngineDocument, Vec<crate::domain::ids::NodeId>), EngineError> {
     let mut engine = EngineDocument::from_html(html, options.clone())?;
+    let mut nodes = Vec::with_capacity(stylesheets.len());
     for css in stylesheets {
-        engine.add_stylesheet(css)?;
+        nodes.push(engine.add_stylesheet(css)?);
     }
-    Ok(engine)
+    Ok((engine, nodes))
 }
 
 impl DocumentModel {
@@ -107,10 +110,12 @@ impl DocumentModel {
         } else {
             vec![css.to_owned()]
         };
+        let (engine, sheet_nodes) = parse(html, &stylesheets, &options)?;
         Ok(Self {
-            engine: parse(html, &stylesheets, &options)?,
+            engine,
             options,
             stylesheets,
+            sheet_nodes,
             presenter: Presenter::default(),
             revision: 0,
             epoch: None,
@@ -157,7 +162,7 @@ impl DocumentModel {
         html: &str,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), EngineError> {
-        self.engine = parse(html, &self.stylesheets, &self.options)?;
+        (self.engine, self.sheet_nodes) = parse(html, &self.stylesheets, &self.options)?;
         self.presenter.reset();
         self.revision = self.revision.wrapping_add(1);
         cx.notify();
@@ -169,9 +174,29 @@ impl DocumentModel {
         &mut self,
         css: &str,
         cx: &mut Context<'_, Self>,
-    ) -> Result<(), EngineError> {
-        self.edit(cx, |engine| engine.add_stylesheet(css))?;
+    ) -> Result<usize, EngineError> {
+        let node = self.edit(cx, |engine| engine.add_stylesheet(css))?;
         self.stylesheets.push(css.to_owned());
+        self.sheet_nodes.push(node);
+        Ok(self.stylesheets.len() - 1)
+    }
+
+    /// Replaces the text of the stylesheet `index` returned by
+    /// [`add_stylesheet`](Self::add_stylesheet), keeping the document and its state.
+    #[cfg(feature = "hot-reload")]
+    pub(super) fn replace_stylesheet(
+        &mut self,
+        index: usize,
+        css: &str,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), EngineError> {
+        let Some(&node) = self.sheet_nodes.get(index) else {
+            return Err(EngineError::NodeNotFound(crate::domain::ids::NodeId(0)));
+        };
+        self.edit(cx, |engine| engine.set_text(node, css))?;
+        if let Some(sheet) = self.stylesheets.get_mut(index) {
+            css.clone_into(sheet);
+        }
         Ok(())
     }
 
