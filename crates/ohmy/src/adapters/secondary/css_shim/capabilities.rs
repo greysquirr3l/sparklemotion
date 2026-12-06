@@ -44,11 +44,13 @@ pub enum Capability {
     TextWrap,
     /// `:valid`, `:invalid`, `:required` and `:optional`, from constraint validation.
     ConstraintValidation,
+    /// `app-region: drag` and `no-drag` (and `-webkit-app-region`), for custom titlebars.
+    AppRegion,
 }
 
 impl Capability {
     /// Every capability, in declaration order.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::FocusWithin,
         Self::FocusVisible,
         Self::PlaceholderShown,
@@ -66,6 +68,7 @@ impl Capability {
         Self::ScrollPadding,
         Self::TextWrap,
         Self::ConstraintValidation,
+        Self::AppRegion,
     ];
 
     /// The task that implements the behaviour and flips this capability.
@@ -78,7 +81,9 @@ impl Capability {
             | Self::AccentColor
             | Self::FieldSizing
             | Self::ConstraintValidation => "T13 (document-forms)",
-            Self::PopoverOpen | Self::Open | Self::AnchorPositioning => "T19 (window-integration)",
+            Self::PopoverOpen | Self::Open | Self::AnchorPositioning | Self::AppRegion => {
+                "T19 (window-integration)"
+            }
             Self::ScrollDrivenAnimations | Self::StartingStyle => "T14 (css-animations)",
             Self::PositionSticky | Self::ScrollPadding => "T12 (document-input)",
             Self::Counters | Self::TextWrap => "T08 (display-list builder), known gap",

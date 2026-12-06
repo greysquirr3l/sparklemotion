@@ -51,8 +51,13 @@ static FORM_SHEET: LazyLock<UserAgentStylesheet> =
     LazyLock::new(|| UserAgentStylesheet::parse(FORMS));
 
 /// `<gpui-view>` reserves a box for a native view: a block, sized by CSS or by the size the
-/// view reports (`slots.rs`). Its children are not shown; the view paints there instead.
-const SLOTS: &str = "gpui-view{display:block}gpui-view>*{display:none}";
+/// view reports (`slots.rs`). Its children are not shown; the view paints there instead. An
+/// element asked to fill a fullscreen window does, above everything (the view's `window.rs`).
+const SLOTS: &str = "gpui-view{display:block}gpui-view>*{display:none}\
+    [data-ohmy-fullscreen-element]{position:fixed!important;inset:0!important;\
+    width:100%!important;height:100%!important;max-width:none!important;\
+    max-height:none!important;margin:0!important;box-sizing:border-box!important;\
+    z-index:2147483647!important}";
 
 static SLOT_SHEET: LazyLock<UserAgentStylesheet> =
     LazyLock::new(|| UserAgentStylesheet::parse(SLOTS));

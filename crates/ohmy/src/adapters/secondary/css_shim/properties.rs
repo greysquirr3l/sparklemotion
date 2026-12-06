@@ -109,6 +109,8 @@ pub(super) const DROPPED: &[Dropped] = &[
     dropped("position-visibility", false, Capability::AnchorPositioning),
     dropped("text-wrap", true, Capability::TextWrap),
     dropped("text-wrap-style", true, Capability::TextWrap),
+    dropped("app-region", false, Capability::AppRegion),
+    dropped("-webkit-app-region", false, Capability::AppRegion),
 ];
 
 /// Properties that take `anchor()` or `anchor-size()`. A declaration of one whose value uses

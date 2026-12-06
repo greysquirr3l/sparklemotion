@@ -70,6 +70,7 @@ mod template_tests;
 #[cfg(test)]
 mod tests;
 mod theme;
+mod window;
 #[cfg(test)]
 mod window_tests;
 
@@ -102,6 +103,7 @@ pub use mount::MountError;
 pub use template::{
     Binder, DocumentTemplate, EventHandler, css, event_handler, html_document, slot_view,
 };
+pub use window::{WINDOW_CONTROLS_INSET, transparent_titlebar};
 
 /// How the document is sized in its parent's layout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -128,6 +130,15 @@ pub enum DocumentEvent {
     ResourceFailed(LoadError),
     /// The engine failed to present a frame; the last good frame stays on screen.
     Failed(String),
+    /// Something the document asked for does not work as written (an opaque background
+    /// under a window material); the document still renders.
+    Warning(String),
+    /// The window started or stopped being presented (minimised, on another space, covered).
+    VisibilityChanged(crate::domain::window::Visibility),
+    /// The window became the active window, or stopped being it.
+    ActiveChanged(bool),
+    /// The window entered or left fullscreen.
+    FullscreenChanged(bool),
 }
 
 /// Work done by a document over its lifetime, for tests and diagnostics.
@@ -213,6 +224,8 @@ pub struct HtmlDocument {
     bindings: Vec<(Subscription, gpui::AnyEntity)>,
     /// The theme whose tokens the root holds, when one was applied.
     theme: Option<crate::domain::theme::Theme>,
+    /// What the document last told and heard from its window (see `window`).
+    window: window::WindowState,
 }
 
 impl EventEmitter<DocumentEvent> for HtmlDocument {}
@@ -254,12 +267,14 @@ impl HtmlDocument {
     /// What a document shown in this view supports beyond the engine alone, for the CSS shim
     /// to answer `@supports` with: the engine's defaults, plus `position: sticky` (the view
     /// positions sticky boxes as their scroller moves) and `scroll-padding` (focus scrolling keeps
-    /// the document's `scroll-padding-top` clear).
+    /// the document's `scroll-padding-top` clear), and `app-region` (the view
+    /// registers drag areas with the window).
     #[must_use]
     pub fn capabilities() -> Capabilities {
         Capabilities::default()
             .with(Capability::PositionSticky, true)
             .with(Capability::ScrollPadding, true)
+            .with(Capability::AppRegion, true)
     }
 
     /// [`new`](Self::new) with options: a base URL and resource loader, limits, the capability
@@ -286,6 +301,7 @@ impl HtmlDocument {
             template: None,
             bindings: Vec::new(),
             theme: None,
+            window: window::WindowState::default(),
         };
         document.follow_theme(cx)?;
         Ok(document)
@@ -535,6 +551,13 @@ impl HtmlDocument {
         );
         self.subscriptions
             .push(cx.observe_window_appearance(window, |_, _, cx| cx.notify()));
+        // The window's state, for the document; the document's material, for the window.
+        self.subscriptions
+            .push(cx.observe_window_activation(window, Self::sync_window));
+        self.subscriptions
+            .push(cx.observe_window_bounds(window, Self::sync_window));
+        self.subscriptions
+            .push(cx.observe_window_visibility(window, Self::on_window_visibility));
         // The app's theme, written into the document before the frame that switches it.
         self.subscriptions.push(
             cx.observe_global::<crate::adapters::primary::theme::ActiveTheme>(
@@ -563,6 +586,7 @@ impl HtmlDocument {
 impl Render for HtmlDocument {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.connect(window, cx);
+        self.sync_window(window, cx);
         let element = DocumentElement::new(
             self.model.clone(),
             Rc::clone(&self.painter),

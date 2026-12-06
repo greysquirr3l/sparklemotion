@@ -66,6 +66,10 @@ pub struct DocumentModel {
     slots: std::collections::HashMap<crate::domain::slot::SlotName, gpui::AnyView>,
     /// The slots the template filled, which it empties when it no longer has them.
     template_slots: Vec<crate::domain::slot::SlotName>,
+    /// The drag areas of the frame they were read for (see `drag_areas`).
+    drag_regions: Option<(Arc<Frame>, Vec<crate::domain::geometry::Rect>)>,
+    /// The drag areas registered with the window at the last paint, in window coordinates.
+    painted_drag: Vec<gpui::Bounds<gpui::Pixels>>,
     /// Where the document was painted last, in window pixels.
     origin: gpui::Point<gpui::Pixels>,
     /// Shift was held on the last key press in the window.
@@ -125,6 +129,8 @@ impl DocumentModel {
             handlers: Handlers::default(),
             slots: std::collections::HashMap::new(),
             template_slots: Vec::new(),
+            drag_regions: None,
+            painted_drag: Vec::new(),
         })
     }
 
@@ -377,5 +383,31 @@ impl DocumentModel {
         }
         self.slots.extend(views);
         self.template_slots = names;
+    }
+}
+
+impl DocumentModel {
+    /// The areas of `frame` that drag the window (`app-region`), read once per frame.
+    pub(super) fn drag_areas(&mut self, frame: &Arc<Frame>) -> Vec<crate::domain::geometry::Rect> {
+        if let Some((seen, areas)) = &self.drag_regions
+            && Arc::ptr_eq(seen, frame)
+        {
+            return areas.clone();
+        }
+        // A document whose regions cannot be read has none; it still renders.
+        let regions = self.engine.app_regions().unwrap_or_default();
+        let areas = crate::domain::window::drag_areas(&regions);
+        self.drag_regions = Some((Arc::clone(frame), areas.clone()));
+        areas
+    }
+
+    /// Records the drag areas registered with the window.
+    pub(super) fn set_painted_drag(&mut self, areas: Vec<gpui::Bounds<gpui::Pixels>>) {
+        self.painted_drag = areas;
+    }
+
+    /// The drag areas registered with the window at the last paint.
+    pub(super) fn painted_drag(&self) -> &[gpui::Bounds<gpui::Pixels>] {
+        &self.painted_drag
     }
 }

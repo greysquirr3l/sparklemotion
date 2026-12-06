@@ -78,6 +78,7 @@ mod svg;
 mod text_input;
 mod timelines;
 mod validity;
+mod window;
 
 pub use datalist::DatalistOption;
 pub use document::{EngineDocument, EngineOptions, EngineParser};

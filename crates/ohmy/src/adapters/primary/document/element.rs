@@ -7,7 +7,7 @@ use std::sync::Arc;
 use gpui::{
     App, AvailableSpace, Bounds, ContentMask, Element, ElementId, ElementInputHandler, Entity,
     FocusHandle, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, LayoutId, Pixels,
-    Size, Style, Window, px, relative,
+    Size, Style, Window, WindowControlArea, px, relative,
 };
 
 use crate::adapters::primary::paint::Painter;
@@ -60,6 +60,8 @@ pub struct Prepainted {
     hitbox: Hitbox,
     /// The views laid out at the frame's slots.
     slots: Vec<super::slots::PlacedSlot>,
+    /// The areas that drag the window (`app-region: drag`).
+    drag: Vec<Hitbox>,
 }
 
 impl std::fmt::Debug for Prepainted {
@@ -144,10 +146,32 @@ impl Element for DocumentElement {
         let slots = frame.as_ref().map_or_else(Vec::new, |frame| {
             super::slots::prepaint(frame, bounds.origin, bounds, &views, window, cx)
         });
+        let drag = frame.as_ref().map_or_else(Vec::new, |frame| {
+            let areas = self.model.update(cx, |model, _| model.drag_areas(frame));
+            areas
+                .iter()
+                .filter_map(|rect| {
+                    let area = Bounds {
+                        origin: gpui::point(
+                            bounds.origin.x + px(rect.origin.x.0),
+                            bounds.origin.y + px(rect.origin.y.0),
+                        ),
+                        size: Size {
+                            width: px(rect.size.width.0),
+                            height: px(rect.size.height.0),
+                        },
+                    }
+                    .intersect(&bounds);
+                    (area.size.width > px(0.0) && area.size.height > px(0.0))
+                        .then(|| window.insert_hitbox(area, HitboxBehavior::Normal))
+                })
+                .collect()
+        });
         Prepainted {
             frame,
             hitbox,
             slots,
+            drag,
         }
     }
 
@@ -176,6 +200,13 @@ impl Element for DocumentElement {
             &self.focus,
             bounds.origin,
         );
+        // Custom titlebars: the drag areas move the window, as the system titlebar would.
+        let painted: Vec<Bounds<Pixels>> = prepainted.drag.iter().map(|h| h.bounds).collect();
+        for hitbox in &prepainted.drag {
+            window.insert_window_control_hitbox(WindowControlArea::Drag, hitbox.clone());
+        }
+        self.model
+            .update(cx, |model, _| model.set_painted_drag(painted));
         let cursor = self.model.read(cx).cursor();
         window.set_cursor_style(cursor, &prepainted.hitbox);
         if let Some(frame) = prepainted.frame.as_ref()
