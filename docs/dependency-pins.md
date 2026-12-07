@@ -201,6 +201,57 @@ and the audit above is what stands in for it. Every other crate in the tree is c
 `cargo deny`, which rejects yanked versions — CI would have failed on the stale lockfile
 rather than let it ship.
 
+## The local mirror
+
+`gpui-pre` is published by a single maintainer, and crates.io lets an owner
+*delete* a published crate outright rather than only yank it. A crate is
+deletable when it was published less than 72 hours ago, or when it has a
+single owner, fewer than 1000 downloads a month, and no reverse dependencies.
+`gpui-pre` has roughly 1.03M downloads a month and reverse dependencies, so
+deletion is blocked today; a publisher disappearing is not.
+
+The defense is a local mirror: the `.crate` archives cargo already downloaded,
+kept outside git and verified against the SHA-256 in `Cargo.lock`.
+
+```sh
+# While crates.io still serves the family:
+cargo run -p ohmy_conformance --bin mirror_gpui -- sync
+
+# Check the mirror against the lockfile, with no network:
+cargo run -p ohmy_conformance --bin mirror_gpui -- verify
+```
+
+`mirror/gpui-pre/` holds one archive per family member (21 archives, 6.5 MB).
+Each is checked against the checksum `Cargo.lock` records, so the mirror is
+verifiable without trusting the mirror itself: a tampered archive fails the
+check.
+
+### Restoring from the mirror
+
+Cargo's offline resolution needs the index cache blob *and* the `.crate`
+archive, and the index blob cannot be reconstructed from the archive. So
+restoring archives into the registry cache is not enough on its own.
+
+What works with no registry artifacts at all is a path patch: cargo resolves
+the family from disk, and the `Cargo.lock` entries for the patched packages
+lose their registry source and checksum.
+
+```sh
+scripts/restore-gpui.sh
+
+cargo --config mirror/gpui-pre-patch.toml build --offline --workspace
+```
+
+The script is a shell script rather than a Rust tool on purpose. The Rust
+mirror tool lives in `ohmy_conformance`, which depends on `gpui-pre`, so it
+cannot be built in the situation the restore path exists for. The script needs
+only `tar` and a SHA-256 tool, both of which are present before any Rust build
+works.
+
+The patch changes how the family resolves, so cargo rewrites `Cargo.lock`.
+Restore the committed lockfile with `git checkout Cargo.lock` once crates.io
+serves `gpui-pre` again.
+
 ## Provenance
 
 `gpui-pre` is a third-party snapshot of Zed's GPUI published to crates.io by a

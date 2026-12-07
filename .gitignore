@@ -135,3 +135,8 @@ RUN_LOG.md
 .tmp*
 
 vendor/
+
+# The gpui-pre mirror holds third-party archives cargo verifies by checksum
+# against Cargo.lock. The lockfile is what makes the mirror verifiable, so
+# the mirror itself stays out of git.
+mirror/
