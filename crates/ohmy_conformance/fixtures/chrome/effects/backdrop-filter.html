@@ -1,0 +1,10 @@
+<!doctype html>
+<meta name=fuzzy content="maxDifference=0-24;totalPixels=0-8000">
+<style>html, body { margin: 0; background: #fff }
+.bg { position: absolute; inset: 0; background: repeating-linear-gradient(45deg, #e33 0 12px, #fff 12px 24px, #36f 24px 36px) }
+.pane { position: absolute; width: 150px; height: 100px; background: rgb(255 255 255 / 0.2) }
+.blur { left: 20px; top: 30px; backdrop-filter: blur(6px) }
+.gray { left: 220px; top: 30px; backdrop-filter: grayscale(1) }
+.edge { left: 0; top: 170px; width: 400px; height: 130px; backdrop-filter: blur(10px) }
+</style>
+<div class=bg></div><div class='pane blur'></div><div class='pane gray'></div><div class='pane edge'></div>

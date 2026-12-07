@@ -142,7 +142,10 @@ pub(super) fn box_shadow(window: &mut Window, scope: &Scope<'_>, item: &BoxShado
                     x: px(layer.offset_x.get()),
                     y: px(layer.offset_y.get()),
                 },
-                blur_radius: px(layer.blur.get().max(0.0)),
+                // CSS's blur radius is twice the Gaussian's standard deviation; GPUI's shader
+                // takes the standard deviation. Measured against Chrome by the conformance
+                // harness (`chrome/effects/box-shadows.html`).
+                blur_radius: px(layer.blur.get().max(0.0) / 2.0),
                 spread_radius: px(layer.spread.get()),
                 inset: kind == ShadowKind::Inset,
             })

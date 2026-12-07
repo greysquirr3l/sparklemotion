@@ -9,5 +9,36 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 
+[[bin]]
+name = "chrome_refs"
+path = "src/tools/chrome_refs.rs"
+
+[[bin]]
+name = "fetch_wpt_fonts"
+path = "src/tools/fetch_wpt_fonts.rs"
+
+[[bin]]
+name = "import_wpt"
+path = "src/tools/import_wpt.rs"
+
+[[bin]]
+name = "paint_scene"
+path = "src/tools/paint_scene.rs"
+
+[dependencies]
+ohmy = { path = "../ohmy", features = ["document", "raster-effects", "serde"] }
+# HeadlessAppContext and the headless renderers live behind GPUI's test support.
+gpui = { workspace = true, features = ["test-support"] }
+gpui_platform = { workspace = true, features = ["test-support"] }
+anyhow = "1.0.105"
+# All three are already in Cargo.lock through gpui-pre, so they add no crate to the graph.
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Real CoreText shaping, as the paint tests use. Already in Cargo.lock through gpui-pre-platform.
+gpui_apple = { package = "gpui-pre-apple", version = "=0.3.15", features = ["font-kit"] }
+
 [lints]
 workspace = true

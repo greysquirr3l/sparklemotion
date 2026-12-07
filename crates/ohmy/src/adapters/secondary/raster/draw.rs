@@ -10,6 +10,7 @@ use tiny_skia::{
     Pixmap, PixmapPaint, Stroke as SkStroke, StrokeDash, Transform,
 };
 
+mod backdrop;
 mod picture;
 mod shadow;
 
@@ -165,6 +166,51 @@ const fn blend(mode: BlendMode) -> tiny_skia::BlendMode {
         BlendMode::Color => Sk::Color,
         BlendMode::Luminosity => Sk::Luminosity,
     }
+}
+
+/// The device pixels `rect` covers through `transform`, cut to a `width` by `height` layer;
+/// `None` when nothing of it is inside.
+fn device_area(
+    rect: Rect,
+    transform: Transform,
+    width: u32,
+    height: u32,
+) -> Option<backdrop::Area> {
+    let (x, y) = (rect.origin.x.0, rect.origin.y.0);
+    let (right, bottom) = (x + rect.size.width.0, y + rect.size.height.0);
+    let mut corners = [
+        tiny_skia::Point::from_xy(x, y),
+        tiny_skia::Point::from_xy(right, y),
+        tiny_skia::Point::from_xy(right, bottom),
+        tiny_skia::Point::from_xy(x, bottom),
+    ];
+    transform.map_points(&mut corners);
+    let fold = |pick: fn(f32, f32) -> f32, axis: fn(&tiny_skia::Point) -> f32| {
+        corners.iter().map(axis).reduce(pick)
+    };
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "layers are far below 2^24 pixels"
+    )]
+    let (w, h) = (width as f32, height as f32);
+    let x0 = fold(f32::min, |p| p.x)?.floor().clamp(0.0, w);
+    let y0 = fold(f32::min, |p| p.y)?.floor().clamp(0.0, h);
+    let x1 = fold(f32::max, |p| p.x)?.ceil().clamp(0.0, w);
+    let y1 = fold(f32::max, |p| p.y)?.ceil().clamp(0.0, h);
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to the layer, so non-negative whole numbers below 2^24"
+    )]
+    Some(backdrop::Area {
+        x: x0 as u32,
+        y: y0 as u32,
+        width: (x1 - x0) as u32,
+        height: (y1 - y0) as u32,
+    })
 }
 
 /// True when the context bounds what a backdrop filter inside it reads (Filter Effects 2, 4).
@@ -659,12 +705,40 @@ impl<'a> Canvas<'a> {
         if context.backdrop_filters.is_empty() {
             return Some(layer);
         }
-        let mut backdrop = self.layers.last()?.clone();
-        filter::apply(
-            &mut backdrop,
-            &context.backdrop_filters,
-            Similarity::of(inner)?,
-        )?;
+        let space = Similarity::of(inner)?;
+        let source = self.layers.last()?;
+        // Only what lies behind the border box is filtered, extended past its edge so a blur
+        // neither pulls in its surroundings nor fades where the box ends.
+        let Some(area) = device_area(context.border_box.rect, inner, width, height) else {
+            return Some(layer);
+        };
+        let outset = crate::domain::region::filter_outset(&context.backdrop_filters);
+        let reach = outset
+            .left
+            .max(outset.top)
+            .max(outset.right)
+            .max(outset.bottom);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "the reach is finite, non-negative and clamped to the layer's size"
+        )]
+        let reach = (reach * space.scale).ceil().clamp(0.0, f32::from(u16::MAX)) as u32;
+        let mut input = backdrop::padded(source, area, reach)?;
+        filter::apply(&mut input, &context.backdrop_filters, space)?;
+        let mut backdrop = Pixmap::new(width, height)?;
+        let (left, top) = (
+            i32::try_from(area.x).ok()? - i32::try_from(reach).ok()?,
+            i32::try_from(area.y).ok()? - i32::try_from(reach).ok()?,
+        );
+        backdrop.draw_pixmap(
+            left,
+            top,
+            input.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
         let mut region = Mask::new(width, height)?;
         region.fill_path(
             &shapes::rounded_rect(&context.border_box)?,

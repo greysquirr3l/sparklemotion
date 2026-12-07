@@ -1,0 +1,723 @@
+{
+  "width": 320,
+  "height": 200,
+  "fuzzy": null,
+  "resources": [],
+  "list": {
+    "items": [
+      {
+        "Border": {
+          "node": 4294967306,
+          "shape": {
+            "rect": {
+              "origin": {
+                "x": 10.0,
+                "y": 10.0
+              },
+              "size": {
+                "width": 60.0,
+                "height": 50.0
+              }
+            },
+            "radii": {
+              "top_left": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "top_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_left": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "top": {
+            "width": 6.0,
+            "style": "Solid",
+            "color": {
+              "r": 0.8,
+              "g": 0.13333334,
+              "b": 0.13333334,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "right": {
+            "width": 6.0,
+            "style": "Solid",
+            "color": {
+              "r": 0.8,
+              "g": 0.13333334,
+              "b": 0.13333334,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "bottom": {
+            "width": 6.0,
+            "style": "Solid",
+            "color": {
+              "r": 0.8,
+              "g": 0.13333334,
+              "b": 0.13333334,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "left": {
+            "width": 6.0,
+            "style": "Solid",
+            "color": {
+              "r": 0.8,
+              "g": 0.13333334,
+              "b": 0.13333334,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          }
+        }
+      },
+      {
+        "Border": {
+          "node": 4294967307,
+          "shape": {
+            "rect": {
+              "origin": {
+                "x": 90.0,
+                "y": 10.0
+              },
+              "size": {
+                "width": 60.0,
+                "height": 50.0
+              }
+            },
+            "radii": {
+              "top_left": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "top_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_left": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "top": {
+            "width": 2.0,
+            "style": "Solid",
+            "color": {
+              "r": 1.0,
+              "g": 0.0,
+              "b": 0.0,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "right": {
+            "width": 6.0,
+            "style": "Solid",
+            "color": {
+              "r": 0.0,
+              "g": 0.5019608,
+              "b": 0.0,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "bottom": {
+            "width": 10.0,
+            "style": "Solid",
+            "color": {
+              "r": 0.0,
+              "g": 0.0,
+              "b": 1.0,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "left": {
+            "width": 14.0,
+            "style": "Solid",
+            "color": {
+              "r": 1.0,
+              "g": 0.64705884,
+              "b": 0.0,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          }
+        }
+      },
+      {
+        "Border": {
+          "node": 4294967308,
+          "shape": {
+            "rect": {
+              "origin": {
+                "x": 170.0,
+                "y": 10.0
+              },
+              "size": {
+                "width": 60.0,
+                "height": 50.0
+              }
+            },
+            "radii": {
+              "top_left": {
+                "x": 20.0,
+                "y": 20.0
+              },
+              "top_right": {
+                "x": 20.0,
+                "y": 20.0
+              },
+              "bottom_right": {
+                "x": 20.0,
+                "y": 20.0
+              },
+              "bottom_left": {
+                "x": 20.0,
+                "y": 20.0
+              }
+            }
+          },
+          "top": {
+            "width": 8.0,
+            "style": "Solid",
+            "color": {
+              "r": 0.13333334,
+              "g": 0.4,
+              "b": 0.8,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "right": {
+            "width": 8.0,
+            "style": "Solid",
+            "color": {
+              "r": 0.13333334,
+              "g": 0.4,
+              "b": 0.8,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "bottom": {
+            "width": 8.0,
+            "style": "Solid",
+            "color": {
+              "r": 0.13333334,
+              "g": 0.4,
+              "b": 0.8,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "left": {
+            "width": 8.0,
+            "style": "Solid",
+            "color": {
+              "r": 0.13333334,
+              "g": 0.4,
+              "b": 0.8,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          }
+        }
+      },
+      {
+        "Border": {
+          "node": 4294967309,
+          "shape": {
+            "rect": {
+              "origin": {
+                "x": 250.0,
+                "y": 10.0
+              },
+              "size": {
+                "width": 60.0,
+                "height": 50.0
+              }
+            },
+            "radii": {
+              "top_left": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "top_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_left": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "top": {
+            "width": 4.0,
+            "style": "Dashed",
+            "color": {
+              "r": 0.13333334,
+              "g": 0.13333334,
+              "b": 0.13333334,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "right": {
+            "width": 4.0,
+            "style": "Dashed",
+            "color": {
+              "r": 0.13333334,
+              "g": 0.13333334,
+              "b": 0.13333334,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "bottom": {
+            "width": 4.0,
+            "style": "Dashed",
+            "color": {
+              "r": 0.13333334,
+              "g": 0.13333334,
+              "b": 0.13333334,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "left": {
+            "width": 4.0,
+            "style": "Dashed",
+            "color": {
+              "r": 0.13333334,
+              "g": 0.13333334,
+              "b": 0.13333334,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          }
+        }
+      },
+      {
+        "Border": {
+          "node": 4294967311,
+          "shape": {
+            "rect": {
+              "origin": {
+                "x": 10.0,
+                "y": 100.0
+              },
+              "size": {
+                "width": 60.0,
+                "height": 50.0
+              }
+            },
+            "radii": {
+              "top_left": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "top_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_left": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "top": {
+            "width": 6.0,
+            "style": "Dotted",
+            "color": {
+              "r": 0.6666667,
+              "g": 0.0,
+              "b": 0.6666667,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "right": {
+            "width": 6.0,
+            "style": "Dotted",
+            "color": {
+              "r": 0.6666667,
+              "g": 0.0,
+              "b": 0.6666667,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "bottom": {
+            "width": 6.0,
+            "style": "Dotted",
+            "color": {
+              "r": 0.6666667,
+              "g": 0.0,
+              "b": 0.6666667,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "left": {
+            "width": 6.0,
+            "style": "Dotted",
+            "color": {
+              "r": 0.6666667,
+              "g": 0.0,
+              "b": 0.6666667,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          }
+        }
+      },
+      {
+        "Border": {
+          "node": 4294967312,
+          "shape": {
+            "rect": {
+              "origin": {
+                "x": 90.0,
+                "y": 100.0
+              },
+              "size": {
+                "width": 60.0,
+                "height": 50.0
+              }
+            },
+            "radii": {
+              "top_left": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "top_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_left": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "top": {
+            "width": 9.0,
+            "style": "Double",
+            "color": {
+              "r": 0.0,
+              "g": 0.46666667,
+              "b": 0.0,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "right": {
+            "width": 9.0,
+            "style": "Double",
+            "color": {
+              "r": 0.0,
+              "g": 0.46666667,
+              "b": 0.0,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "bottom": {
+            "width": 9.0,
+            "style": "Double",
+            "color": {
+              "r": 0.0,
+              "g": 0.46666667,
+              "b": 0.0,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "left": {
+            "width": 9.0,
+            "style": "Double",
+            "color": {
+              "r": 0.0,
+              "g": 0.46666667,
+              "b": 0.0,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          }
+        }
+      },
+      {
+        "Border": {
+          "node": 4294967313,
+          "shape": {
+            "rect": {
+              "origin": {
+                "x": 170.0,
+                "y": 100.0
+              },
+              "size": {
+                "width": 60.0,
+                "height": 50.0
+              }
+            },
+            "radii": {
+              "top_left": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "top_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_left": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "top": {
+            "width": 10.0,
+            "style": "Ridge",
+            "color": {
+              "r": 0.53333336,
+              "g": 0.53333336,
+              "b": 0.53333336,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "right": {
+            "width": 10.0,
+            "style": "Ridge",
+            "color": {
+              "r": 0.53333336,
+              "g": 0.53333336,
+              "b": 0.53333336,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "bottom": {
+            "width": 10.0,
+            "style": "Ridge",
+            "color": {
+              "r": 0.53333336,
+              "g": 0.53333336,
+              "b": 0.53333336,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "left": {
+            "width": 10.0,
+            "style": "Ridge",
+            "color": {
+              "r": 0.53333336,
+              "g": 0.53333336,
+              "b": 0.53333336,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          }
+        }
+      },
+      {
+        "Border": {
+          "node": 4294967314,
+          "shape": {
+            "rect": {
+              "origin": {
+                "x": 250.0,
+                "y": 100.0
+              },
+              "size": {
+                "width": 60.0,
+                "height": 50.0
+              }
+            },
+            "radii": {
+              "top_left": {
+                "x": 30.0,
+                "y": 15.000001
+              },
+              "top_right": {
+                "x": 30.0,
+                "y": 15.000001
+              },
+              "bottom_right": {
+                "x": 30.0,
+                "y": 15.000001
+              },
+              "bottom_left": {
+                "x": 30.0,
+                "y": 15.000001
+              }
+            }
+          },
+          "top": {
+            "width": 5.0,
+            "style": "Solid",
+            "color": {
+              "r": 1.0,
+              "g": 0.53333336,
+              "b": 0.0,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "right": {
+            "width": 5.0,
+            "style": "Solid",
+            "color": {
+              "r": 1.0,
+              "g": 0.53333336,
+              "b": 0.0,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "bottom": {
+            "width": 5.0,
+            "style": "Solid",
+            "color": {
+              "r": 1.0,
+              "g": 0.53333336,
+              "b": 0.0,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          },
+          "left": {
+            "width": 5.0,
+            "style": "Solid",
+            "color": {
+              "r": 1.0,
+              "g": 0.53333336,
+              "b": 0.0,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          }
+        }
+      }
+    ],
+    "places": [
+      {
+        "spatial": 1,
+        "clip": null
+      },
+      {
+        "spatial": 1,
+        "clip": null
+      },
+      {
+        "spatial": 1,
+        "clip": null
+      },
+      {
+        "spatial": 1,
+        "clip": null
+      },
+      {
+        "spatial": 1,
+        "clip": null
+      },
+      {
+        "spatial": 1,
+        "clip": null
+      },
+      {
+        "spatial": 1,
+        "clip": null
+      },
+      {
+        "spatial": 1,
+        "clip": null
+      }
+    ],
+    "spatial": [
+      {
+        "parent": null,
+        "node": 4294967298,
+        "kind": {
+          "Root": {
+            "viewport": {
+              "origin": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 320.0,
+                "height": 200.0
+              }
+            }
+          }
+        }
+      },
+      {
+        "parent": 0,
+        "node": 4294967298,
+        "kind": {
+          "Scroll": {
+            "scrollport": {
+              "origin": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 320.0,
+                "height": 200.0
+              }
+            },
+            "content_size": {
+              "width": 320.0,
+              "height": 150.0
+            },
+            "offset": {
+              "x": 0.0,
+              "y": 0.0
+            }
+          }
+        }
+      }
+    ],
+    "clips": []
+  }
+}

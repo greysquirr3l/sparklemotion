@@ -1,3 +1,37 @@
 //! Reftest harness for `ohmy`. Not published.
 //!
-//! It compares paint output against reference images generated from Chrome.
+//! It renders fixtures offscreen with GPUI's headless renderer and compares the pixels: WPT
+//! reftests against their own reference pages, ohmy's pages against Chrome screenshots, and
+//! serialised display lists against blessed images (see [`fixture`]). `tests/conformance.rs`
+//! runs every fixture, writes `docs/conformance.md`, and fails when a fixture that used to pass
+//! stops passing.
+//!
+//! Two tools come with it, both run by hand: `chrome_refs` takes the Chrome screenshots, and
+//! `import_wpt` copies the curated WPT subset out of a WPT checkout. Neither runs in CI, which
+//! needs neither Chrome nor WPT.
+
+#![cfg_attr(
+    test,
+    expect(
+        dead_code_pub_in_binary,
+        reason = "the unit-test harness builds this crate as a binary; the API is used by \
+                  tests/conformance.rs and the two tools"
+    )
+)]
+
+pub mod compare;
+pub mod fixture;
+pub mod fonts;
+pub mod import;
+pub mod paint;
+pub mod render;
+pub mod report;
+pub mod run;
+
+use std::path::PathBuf;
+
+/// The fixtures directory of this crate.
+#[must_use]
+pub fn fixtures_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures")
+}

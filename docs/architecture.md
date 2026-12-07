@@ -352,9 +352,13 @@ clips, group opacity, all `filter` functions, `mask-image`, `mix-blend-mode`, `b
 transform puts behind the viewer, a filter under a skew or uneven scale, a context with both
 `filter` and `backdrop-filter`, and a blend or backdrop filter whose backdrop is the page.
 Not modelled: `backface-visibility` and `transform-style: preserve-3d` (each 3D context is
-flattened). Colour spaces and two numerics still need Chrome reference images (T20): colour
-filters run in sRGB-encoded values, `drop-shadow()` uses its blur as the deviation, and a
-backdrop blur reads transparent past the raster edge.
+flattened). The numerics T10 left open were settled against Chrome by the conformance harness
+(T20, `chrome/effects/`): colour filters run on sRGB-encoded values, as Chrome's do (every
+function in `filters-color.html` matches); `drop-shadow()` uses its blur as the deviation
+(its falloff in `filters-blur.html` matches within one level), unlike `box-shadow`, whose blur
+is twice the deviation on both routes; and a backdrop filter reads only what lies behind the
+border box, reflected at its edge (`backdrop-filter-root.html`: reflecting leaves 1,879 pixels
+more than 2 levels off, repeating the edge pixel 14,192, the earlier fade 18,543).
 
 **Fonts.** A glyph run carries Parley's glyph ids for one exact face (bytes and index), and GPUI
 finds a face only by family, weight and style. Measured on macOS: two faces can share all three
@@ -570,3 +574,56 @@ matches again when the popover closes.
 **Hot reload** (feature `hot-reload`). `watch_stylesheet(path, cx)` polls the file every 250 ms
 for a new size or modification time and replaces the stylesheet it added, in place, keeping
 its position in the cascade.
+
+## Conformance harness
+
+`crates/ohmy_conformance` (T20, not published) measures how close ohmy's pixels are to a
+browser's. `tests/conformance.rs` renders every fixture offscreen through GPUI's
+`HeadlessAppContext` with CoreText and the headless Metal renderer, at scale 1, compares the
+pixels with a per-fixture tolerance in WPT's `<meta name=fuzzy>` form, writes the actual,
+expected and diff images of a failure to `target/tmp/conformance/`, and generates
+`docs/conformance.md` with pass rates per area. It fails when a fixture listed in
+`expected-passes.txt` stops passing, or when the document or the list is stale;
+`OHMY_BLESS=1` rewrites both (and the paint references) from the run. Rendering is
+deterministic: the test clock stays put, and `tests/harness.rs` checks that two renders of a
+page, in one app and in two, are identical. The renderer and the tests are macOS-only; on
+Linux and Windows the crate compiles and `Renderer::new` reports that it cannot render.
+
+Three kinds of fixture, each its own area or set of areas:
+
+- **WPT** (`fixtures/wpt/`): 25 static reftests per area from `css-backgrounds`,
+  `css-borders`, `css-flexbox`, `css-grid`, `css-text`, `css-transforms`,
+  `css-transitions` (it has one), `filter-effects` and `compositing`, copied by `import_wpt`
+  from a WPT checkout with their stylesheets, images and fonts. Tests that run script, wait
+  (`reftest-wait`), use frames, inline SVG or remote resources, or chain references are
+  skipped; the rest are sampled evenly in path order, so a re-import of one commit picks the
+  same tests. Root-relative URLs are rewritten relative to each file, because the harness's
+  `FileLoader` serves one directory with no server. Test and reference are both rendered by
+  ohmy and compared exactly before the tolerance, as WPT compares them in a browser. Font
+  files never enter git (`.gitignore`), so the import lists the ones it used in
+  `wpt/FONT-FILES` and `fetch_wpt_fonts` downloads exactly those from WPT at the recorded
+  commit, applying the same URL rewrite; the tests fail and name that command when one is
+  missing, rather than run on fallback fonts.
+- **Chrome** (`fixtures/chrome/<area>/`): ohmy's own pages, compared with screenshots that
+  `chrome_refs` takes with Chrome's own headless `--screenshot` (no CDP client, so no new
+  crates), at scale 1 in sRGB. Headless Chrome lays out at least 500 px wide whatever the
+  window size and crops the screenshot, so the tool refuses narrower viewports. Skia and Metal
+  round 8-bit blending differently, so a channel 2 levels off or less does not count
+  (`compare::RENDERER_NOISE`). `effects/` covers what T10 rasterises: fills and gradients,
+  borders, clips, opacity, every filter function, masks, blend modes, backdrop filters at the
+  page root and inside a backdrop root, Ahem text with shadows, 3D transforms, box shadows
+  and images.
+- **paint** (`fixtures/paint/`): display lists serialised with the `serde` feature, like
+  WebRender's wrench scenes, painted by `DisplayListElement` with no HTML or layout, so a
+  failure is a paint regression and not an engine one. The images a list uses are PNG files
+  named by path. `paint_scene` writes a fixture from a text-free page under `paint/src/`.
+  Each list is painted through the raster route, which the reference comes from, and the
+  native route, reported beside it.
+
+What the first runs found and fixed in ohmy: a scale change alone left Blitz's scrollable
+overflow and element transforms at the old scale (every page showed scrollbars after the test
+window went from scale 2 to 1, and a box moved with `translateX(30px)` moved 15 px), so
+`set_media` now damages every node when the scale changes; the raster cache key hashed seven
+colour filters by amount alone, so `contrast(0.4)` reused `opacity(0.4)`'s pixels; native box
+shadows passed the CSS blur radius where GPUI takes the deviation; and backdrop filters
+filtered the whole layer before cutting it to the border box.

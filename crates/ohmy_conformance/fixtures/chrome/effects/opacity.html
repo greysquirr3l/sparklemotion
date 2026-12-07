@@ -1,0 +1,15 @@
+<!doctype html>
+<meta name=fuzzy content="maxDifference=0-4;totalPixels=0-200">
+<style>html, body { margin: 0; background: #fff }
+.g { position: absolute; top: 20px }
+.g div { width: 90px; height: 90px; background: #06c }
+.g div + div { margin: -50px 0 0 50px; background: #0a4 }
+.one { left: 20px; opacity: 0.5 }
+.two { left: 200px }
+.two div { opacity: 0.5 }
+.nested { position: absolute; left: 20px; top: 180px; width: 300px; height: 90px; background: #c33; opacity: 0.6 }
+.nested div { width: 150px; height: 60px; margin: 15px; background: #ff0; opacity: 0.5 }
+</style>
+<div class='g one'><div></div><div></div></div>
+<div class='g two'><div></div><div></div></div>
+<div class=nested><div></div></div>

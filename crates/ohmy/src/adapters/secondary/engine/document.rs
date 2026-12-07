@@ -230,6 +230,29 @@ fn blitz_viewport(media: &MediaFeatures) -> BlitzViewport {
     )
 }
 
+/// Marks every element for Blitz to recompute its scrollable overflow and transform. Blitz keeps
+/// both in device pixels and recomputes them only for damaged nodes, and a scale change alone
+/// damages none, so after a move to a display of another scale they would stay at the old one:
+/// a short document would scroll, and a rotated box would be placed for the old scale.
+fn recalculate_overflow(doc: &mut HtmlDocument) {
+    use style::selector_parser::RestyleDamage;
+
+    let mut ids = Vec::new();
+    let mut stack = vec![doc.root_node().id];
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.get_node(id) else {
+            continue;
+        };
+        ids.push(id);
+        stack.extend(node.children.iter().copied());
+    }
+    for id in ids {
+        if let Some(node) = doc.get_node_mut(id) {
+            node.insert_damage(RestyleDamage::RECALCULATE_OVERFLOW);
+        }
+    }
+}
+
 impl EngineDocument {
     /// Parses an HTML document and lays out nothing yet; call [`resolve`](Self::resolve).
     ///
@@ -504,7 +527,11 @@ impl EngineDocument {
     /// Returns [`EngineError::EnginePanic`] or [`EngineError::Poisoned`], and
     /// [`EngineError::LimitExceeded`] when a re-shimmed stylesheet crosses a CSS limit.
     pub fn set_media(&mut self, media: MediaFeatures) -> Result<(), EngineError> {
+        let rescaled = media.viewport.scale() != self.media.viewport.scale();
         self.guard_mut("set_media", |doc| doc.set_viewport(blitz_viewport(&media)))?;
+        if rescaled {
+            self.guard_mut("set_media", recalculate_overflow)?;
+        }
         self.media = media;
         self.reshim_for_media(media)
     }

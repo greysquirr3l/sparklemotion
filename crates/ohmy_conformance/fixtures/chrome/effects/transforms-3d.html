@@ -1,0 +1,10 @@
+<!doctype html>
+<meta name=fuzzy content="maxDifference=0-80;totalPixels=0-1500">
+<style>html, body { margin: 0; background: #fff }
+.stage { position: absolute; top: 40px; width: 160px; height: 160px; perspective: 300px }
+.stage div { width: 120px; height: 120px; margin: 20px; background: linear-gradient(#36f, #f63) }
+.y { left: 20px } .y div { transform: rotateY(45deg) }
+.x { left: 220px } .x div { transform: rotateX(40deg) translateZ(-30px) }
+.flat { position: absolute; left: 140px; top: 220px; width: 120px; height: 50px; background: #2a2; transform: perspective(200px) rotateY(-30deg) }
+</style>
+<div class='stage y'><div></div></div><div class='stage x'><div></div></div><div class=flat></div>
