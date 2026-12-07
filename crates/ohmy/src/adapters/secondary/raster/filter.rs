@@ -85,7 +85,9 @@ pub(super) fn apply(layer: &mut Pixmap, filters: &[Filter], space: Similarity) -
 
 /// The standard deviation of a `drop-shadow()` blur. Filter Effects 1 writes the function as
 /// an feGaussianBlur whose `stdDeviation` is the blur length, and `region::filter_outset`
-/// measures it the same way; a reftest against Chrome is what settles it.
+/// measures it the same way. Chrome agrees: `chrome/effects/filters-blur.html` in the
+/// conformance harness matches its falloff within one level (unlike `box-shadow`, whose blur
+/// is twice the deviation).
 const fn drop_shadow_sigma(blur: f32) -> f32 {
     blur
 }

@@ -1,0 +1,18 @@
+<!doctype html>
+<meta name="ohmy-size" content="320x200">
+<style>
+  html, body { margin: 0 }
+  .clip { position: absolute; left: 10px; top: 10px; width: 120px; height: 90px;
+          overflow: hidden; border-radius: 24px; background: #eee }
+  .clip div { width: 160px; height: 40px; margin: 20px 0 0 -20px; background: #c33 }
+  .group { position: absolute; left: 150px; top: 10px; opacity: 0.5 }
+  .group div { width: 70px; height: 70px; background: #06c }
+  .group div + div { margin: -40px 0 0 40px; background: #0a4 }
+  .turn { position: absolute; left: 40px; top: 120px; width: 120px; height: 40px;
+          background: #f90; transform: rotate(-12deg) }
+  .scale { position: absolute; left: 200px; top: 120px; width: 60px; height: 40px;
+           background: #639; transform: scale(1.5) skewX(10deg) }
+</style>
+<div class=clip><div></div></div>
+<div class=group><div></div><div></div></div>
+<div class=turn></div><div class=scale></div>

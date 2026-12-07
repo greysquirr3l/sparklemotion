@@ -1,0 +1,104 @@
+{
+  "width": 200,
+  "height": 120,
+  "fuzzy": null,
+  "resources": [
+    {
+      "kind": "image",
+      "id": 0,
+      "path": "paint/images/image-0.png"
+    }
+  ],
+  "list": {
+    "items": [
+      {
+        "Image": {
+          "node": 4294967306,
+          "resource": 0,
+          "rect": {
+            "origin": {
+              "x": 20.0,
+              "y": 10.0
+            },
+            "size": {
+              "width": 160.0,
+              "height": 100.0
+            }
+          },
+          "fit": "Fill",
+          "radii": {
+            "top_left": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "top_right": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bottom_right": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "bottom_left": {
+              "x": 0.0,
+              "y": 0.0
+            }
+          }
+        }
+      }
+    ],
+    "places": [
+      {
+        "spatial": 1,
+        "clip": null
+      }
+    ],
+    "spatial": [
+      {
+        "parent": null,
+        "node": 4294967298,
+        "kind": {
+          "Root": {
+            "viewport": {
+              "origin": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 200.0,
+                "height": 120.0
+              }
+            }
+          }
+        }
+      },
+      {
+        "parent": 0,
+        "node": 4294967298,
+        "kind": {
+          "Scroll": {
+            "scrollport": {
+              "origin": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 200.0,
+                "height": 120.0
+              }
+            },
+            "content_size": {
+              "width": 200.0,
+              "height": 110.0
+            },
+            "offset": {
+              "x": 0.0,
+              "y": 0.0
+            }
+          }
+        }
+      }
+    ],
+    "clips": []
+  }
+}

@@ -1,0 +1,84 @@
+//! Runs every fixture, checks `docs/conformance.md`, and fails on a regression.
+//!
+//! With `OHMY_BLESS=1` it rewrites the paint fixtures' reference images, the document, and
+//! `expected-passes.txt` from this run instead; read the diff before committing it.
+
+#![cfg(target_os = "macos")]
+
+use std::path::PathBuf;
+
+use anyhow::{Context as _, bail};
+use ohmy_conformance::fixture::discover;
+use ohmy_conformance::fixtures_dir;
+use ohmy_conformance::render::Renderer;
+use ohmy_conformance::report::{markdown, passing_list, regressions};
+use ohmy_conformance::run::{Outcome, Settings, Verdict, run};
+
+/// Where WPT tests came from, as `import_wpt` recorded it in the manifest.
+fn wpt_source(root: &std::path::Path) -> String {
+    std::fs::read_to_string(root.join("wpt/MANIFEST"))
+        .ok()
+        .and_then(|text| {
+            text.lines()
+                .find_map(|l| l.strip_prefix("# Source: ").map(str::to_owned))
+        })
+        .unwrap_or_else(|| "none imported".to_owned())
+}
+
+#[test]
+fn conformance() -> anyhow::Result<()> {
+    let bless = std::env::var("OHMY_BLESS").is_ok_and(|v| v == "1");
+    let root = fixtures_dir();
+    let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let doc_path = crate_dir.join("../../docs/conformance.md");
+    let expected_path = crate_dir.join("expected-passes.txt");
+    let diffs = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("conformance");
+    if diffs.exists() {
+        std::fs::remove_dir_all(&diffs)?;
+    }
+    let settings = Settings {
+        root: root.clone(),
+        diffs: Some(diffs.clone()),
+        bless_paint: bless,
+    };
+    // Without the fonts, Ahem tests would pass or fail on fallback fonts.
+    ohmy_conformance::fonts::require(&root)?;
+    let mut renderer = Renderer::new()?;
+    let outcomes: Vec<Outcome> = discover(&root)?
+        .iter()
+        .map(|fixture| run(&mut renderer, fixture, &settings))
+        .collect();
+    let doc = markdown(&outcomes, &wpt_source(&root))?;
+    let passing = passing_list(&outcomes);
+    if bless {
+        std::fs::write(&doc_path, &doc)?;
+        std::fs::write(&expected_path, &passing)?;
+        return Ok(());
+    }
+    let errors: Vec<&Outcome> = outcomes
+        .iter()
+        .filter(|o| matches!(o.verdict, Verdict::Error(_)) && o.area == "paint")
+        .collect();
+    if !errors.is_empty() {
+        bail!("paint fixtures could not run: {errors:#?}");
+    }
+    let expected = std::fs::read_to_string(&expected_path)
+        .with_context(|| format!("reading {}", expected_path.display()))?;
+    let lost = regressions(&expected, &outcomes);
+    if !lost.is_empty() {
+        bail!(
+            "{} fixtures that passed before fail now; images are in {}:\n{}",
+            lost.len(),
+            diffs.display(),
+            lost.join("\n")
+        );
+    }
+    let current = std::fs::read_to_string(&doc_path).unwrap_or_default();
+    if current != doc || expected != passing {
+        bail!(
+            "docs/conformance.md or expected-passes.txt is stale (new passes or changed \
+             results); run with OHMY_BLESS=1 and review the diff"
+        );
+    }
+    Ok(())
+}

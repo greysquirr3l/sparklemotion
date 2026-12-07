@@ -139,14 +139,34 @@ fn mix_filter(state: &mut u64, value: &Filter) {
             integer(state, 0);
             number(state, radius.get());
         }
-        Filter::Brightness(amount)
-        | Filter::Contrast(amount)
-        | Filter::Grayscale(amount)
-        | Filter::Invert(amount)
-        | Filter::Opacity(amount)
-        | Filter::Saturate(amount)
-        | Filter::Sepia(amount) => {
+        // Each kind needs its own tag: `contrast(0.4)` and `opacity(0.4)` share an amount, and
+        // one hash for both made the raster cache hand one the other's pixels.
+        Filter::Brightness(amount) => {
             integer(state, 1);
+            number(state, *amount);
+        }
+        Filter::Contrast(amount) => {
+            integer(state, 4);
+            number(state, *amount);
+        }
+        Filter::Grayscale(amount) => {
+            integer(state, 5);
+            number(state, *amount);
+        }
+        Filter::Invert(amount) => {
+            integer(state, 6);
+            number(state, *amount);
+        }
+        Filter::Opacity(amount) => {
+            integer(state, 7);
+            number(state, *amount);
+        }
+        Filter::Saturate(amount) => {
+            integer(state, 8);
+            number(state, *amount);
+        }
+        Filter::Sepia(amount) => {
+            integer(state, 9);
             number(state, *amount);
         }
         Filter::HueRotate(degrees) => {
@@ -600,6 +620,32 @@ pub fn content_hash(items: &[DisplayItem], origin: Point) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filters_with_the_same_amount_hash_apart() {
+        let hash = |filter: Filter| {
+            let mut state = 0_u64;
+            mix_filter(&mut state, &filter);
+            state
+        };
+        let kinds = [
+            Filter::Brightness(0.4),
+            Filter::Contrast(0.4),
+            Filter::Grayscale(0.4),
+            Filter::Invert(0.4),
+            Filter::Opacity(0.4),
+            Filter::Saturate(0.4),
+            Filter::Sepia(0.4),
+            Filter::HueRotate(0.4),
+            Filter::Blur(crate::domain::geometry::Px(0.4)),
+        ];
+        let hashes: std::collections::HashSet<u64> = kinds.iter().map(|f| hash(*f)).collect();
+        assert_eq!(
+            hashes.len(),
+            kinds.len(),
+            "contrast(0.4) must not reuse opacity(0.4)'s pixels"
+        );
+    }
     use crate::domain::border::{BorderItem, BorderStyle};
     use crate::domain::color::Rgba;
     use crate::domain::fill::{Fill, FillItem};

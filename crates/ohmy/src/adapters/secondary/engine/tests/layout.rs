@@ -209,3 +209,72 @@ fn the_snapshot_of_a_paragraph_of_many_spans_is_fast() {
         started.elapsed()
     );
 }
+
+/// The document scroller's content size, from a fresh display list.
+fn scroll_content(doc: &EngineDocument) -> (f32, f32) {
+    use crate::domain::spatial::SpatialKind;
+    let build = doc.build_display_list().expect("builds");
+    build
+        .list
+        .spatial()
+        .iter()
+        .find_map(|node| match node.kind {
+            SpatialKind::Scroll { content_size, .. } => {
+                Some((content_size.width.0, content_size.height.0))
+            }
+            _ => None,
+        })
+        .expect("the document scroller")
+}
+
+#[test]
+fn a_scale_change_alone_keeps_a_short_document_unscrollable() {
+    use crate::domain::geometry::{Px, Scale};
+    use crate::domain::viewport::Viewport;
+    let at = |scale: f32| MediaFeatures {
+        viewport: Viewport::new(Px(400.0), Px(300.0), Scale::new(scale).expect("a scale"))
+            .expect("a viewport"),
+        ..MediaFeatures::default()
+    };
+    let mut doc = styled("<body><div id=a></div></body>", &css("#a{height:50px}"));
+    doc.set_media(at(2.0)).expect("media");
+    doc.resolve(0.0).expect("resolves");
+    assert_eq!(scroll_content(&doc), (400.0, 50.0), "at scale 2");
+    // Moving the window to a scale 1 display changes no CSS length, but Blitz keeps the
+    // scrollable overflow in device pixels.
+    doc.set_media(at(1.0)).expect("media");
+    doc.resolve(0.0).expect("resolves");
+    assert_eq!(scroll_content(&doc), (400.0, 50.0), "at scale 1");
+    doc.set_media(at(2.0)).expect("media");
+    doc.resolve(0.0).expect("resolves");
+    assert_eq!(scroll_content(&doc), (400.0, 50.0), "back at scale 2");
+}
+
+#[test]
+fn a_scale_change_alone_keeps_transforms_in_css_pixels() {
+    use crate::domain::geometry::{Px, Scale};
+    use crate::domain::viewport::Viewport;
+    let at = |scale: f32| MediaFeatures {
+        viewport: Viewport::new(Px(400.0), Px(300.0), Scale::new(scale).expect("a scale"))
+            .expect("a viewport"),
+        ..MediaFeatures::default()
+    };
+    let mut doc = styled(
+        "<body><div id=r></div></body>",
+        &css("#r{width:20px;height:20px;transform:translateX(30px)}"),
+    );
+    let shift = |doc: &EngineDocument| {
+        doc.transform_of(by_id(doc, "r"))
+            .expect("styled")
+            .map_or(0.0, |m| m.e)
+    };
+    for scale in [2.0, 1.0, 3.0] {
+        doc.set_media(at(scale)).expect("media");
+        doc.resolve(0.0).expect("resolves");
+        assert!(
+            (shift(&doc) - 30.0).abs() < 0.01,
+            "at scale {scale}: {}",
+            shift(&doc)
+        );
+    }
+}
