@@ -199,8 +199,13 @@ fn open(cx: &mut App) -> Result<(), Failed> {
                 cx.subscribe(&page, |shell: &mut Shell, _, event: &DocumentEvent, cx| {
                     let message = match event {
                         DocumentEvent::ResourceFailed(error) => error.to_string(),
-                        DocumentEvent::Failed(error) => error.clone(),
-                        DocumentEvent::Presented { .. } => return,
+                        DocumentEvent::Failed(error) | DocumentEvent::Warning(error) => {
+                            error.clone()
+                        }
+                        DocumentEvent::Presented { .. }
+                        | DocumentEvent::VisibilityChanged(_)
+                        | DocumentEvent::ActiveChanged(_)
+                        | DocumentEvent::FullscreenChanged(_) => return,
                     };
                     shell.status = message.into();
                     cx.notify();

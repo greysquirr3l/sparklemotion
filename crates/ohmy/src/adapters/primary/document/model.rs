@@ -41,6 +41,8 @@ pub struct DocumentModel {
     engine: EngineDocument,
     options: EngineOptions,
     stylesheets: Vec<String>,
+    /// The `<style>` element of each stylesheet, in the same order.
+    sheet_nodes: Vec<crate::domain::ids::NodeId>,
     presenter: Presenter,
     /// Changed by every edit, so the presenter knows the last frame is stale.
     revision: u64,
@@ -66,6 +68,12 @@ pub struct DocumentModel {
     slots: std::collections::HashMap<crate::domain::slot::SlotName, gpui::AnyView>,
     /// The slots the template filled, which it empties when it no longer has them.
     template_slots: Vec<crate::domain::slot::SlotName>,
+    /// The drag areas of the frame they were read for (see `drag_areas`).
+    drag_regions: Option<(Arc<Frame>, Vec<crate::domain::geometry::Rect>)>,
+    /// The drag areas registered with the window at the last paint, in window coordinates.
+    painted_drag: Vec<gpui::Bounds<gpui::Pixels>>,
+    /// Where the top layer starts in the frame it was found for (see `top_layer`).
+    top_split: Option<(Arc<Frame>, Option<usize>)>,
     /// Where the document was painted last, in window pixels.
     origin: gpui::Point<gpui::Pixels>,
     /// Shift was held on the last key press in the window.
@@ -87,12 +95,13 @@ fn parse(
     html: &str,
     stylesheets: &[String],
     options: &EngineOptions,
-) -> Result<EngineDocument, EngineError> {
+) -> Result<(EngineDocument, Vec<crate::domain::ids::NodeId>), EngineError> {
     let mut engine = EngineDocument::from_html(html, options.clone())?;
+    let mut nodes = Vec::with_capacity(stylesheets.len());
     for css in stylesheets {
-        engine.add_stylesheet(css)?;
+        nodes.push(engine.add_stylesheet(css)?);
     }
-    Ok(engine)
+    Ok((engine, nodes))
 }
 
 impl DocumentModel {
@@ -103,10 +112,12 @@ impl DocumentModel {
         } else {
             vec![css.to_owned()]
         };
+        let (engine, sheet_nodes) = parse(html, &stylesheets, &options)?;
         Ok(Self {
-            engine: parse(html, &stylesheets, &options)?,
+            engine,
             options,
             stylesheets,
+            sheet_nodes,
             presenter: Presenter::default(),
             revision: 0,
             epoch: None,
@@ -125,6 +136,9 @@ impl DocumentModel {
             handlers: Handlers::default(),
             slots: std::collections::HashMap::new(),
             template_slots: Vec::new(),
+            drag_regions: None,
+            painted_drag: Vec::new(),
+            top_split: None,
         })
     }
 
@@ -151,7 +165,7 @@ impl DocumentModel {
         html: &str,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), EngineError> {
-        self.engine = parse(html, &self.stylesheets, &self.options)?;
+        (self.engine, self.sheet_nodes) = parse(html, &self.stylesheets, &self.options)?;
         self.presenter.reset();
         self.revision = self.revision.wrapping_add(1);
         cx.notify();
@@ -163,9 +177,29 @@ impl DocumentModel {
         &mut self,
         css: &str,
         cx: &mut Context<'_, Self>,
-    ) -> Result<(), EngineError> {
-        self.edit(cx, |engine| engine.add_stylesheet(css))?;
+    ) -> Result<usize, EngineError> {
+        let node = self.edit(cx, |engine| engine.add_stylesheet(css))?;
         self.stylesheets.push(css.to_owned());
+        self.sheet_nodes.push(node);
+        Ok(self.stylesheets.len() - 1)
+    }
+
+    /// Replaces the text of the stylesheet `index` returned by
+    /// [`add_stylesheet`](Self::add_stylesheet), keeping the document and its state.
+    #[cfg(feature = "hot-reload")]
+    pub(super) fn replace_stylesheet(
+        &mut self,
+        index: usize,
+        css: &str,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), EngineError> {
+        let Some(&node) = self.sheet_nodes.get(index) else {
+            return Err(EngineError::NodeNotFound(crate::domain::ids::NodeId(0)));
+        };
+        self.edit(cx, |engine| engine.set_text(node, css))?;
+        if let Some(sheet) = self.stylesheets.get_mut(index) {
+            css.clone_into(sheet);
+        }
         Ok(())
     }
 
@@ -243,8 +277,9 @@ impl DocumentModel {
         if let Err(error) = synced {
             cx.emit(DocumentEvent::Failed(error.to_string()));
         }
-        // Scroll-linked animations follow the offset, so the moved frame is not enough.
-        if self.engine.has_scroll_driven_animations() {
+        // Scroll-linked animations and elements placed against an anchor follow the offset, so
+        // the moved frame is not enough.
+        if self.engine.has_scroll_driven_animations() || self.engine.has_anchored() {
             self.revision = self.revision.wrapping_add(1);
         }
         self.observe();
@@ -377,5 +412,45 @@ impl DocumentModel {
         }
         self.slots.extend(views);
         self.template_slots = names;
+    }
+}
+
+impl DocumentModel {
+    /// The areas of `frame` that drag the window (`app-region`), read once per frame.
+    pub(super) fn drag_areas(&mut self, frame: &Arc<Frame>) -> Vec<crate::domain::geometry::Rect> {
+        if let Some((seen, areas)) = &self.drag_regions
+            && Arc::ptr_eq(seen, frame)
+        {
+            return areas.clone();
+        }
+        // A document whose regions cannot be read has none; it still renders.
+        let regions = self.engine.app_regions().unwrap_or_default();
+        let areas = crate::domain::window::drag_areas(&regions);
+        self.drag_regions = Some((Arc::clone(frame), areas.clone()));
+        areas
+    }
+
+    /// Records the drag areas registered with the window.
+    pub(super) fn set_painted_drag(&mut self, areas: Vec<gpui::Bounds<gpui::Pixels>>) {
+        self.painted_drag = areas;
+    }
+
+    /// The drag areas registered with the window at the last paint.
+    pub(super) fn painted_drag(&self) -> &[gpui::Bounds<gpui::Pixels>] {
+        &self.painted_drag
+    }
+}
+
+impl DocumentModel {
+    /// Where the top layer starts in `frame`'s flat list, found once per frame.
+    pub(super) fn top_split(&mut self, frame: &Arc<Frame>) -> Option<usize> {
+        if let Some((seen, split)) = &self.top_split
+            && Arc::ptr_eq(seen, frame)
+        {
+            return *split;
+        }
+        let split = super::top_layer::split(frame, &self.engine.top_layer_nodes());
+        self.top_split = Some((Arc::clone(frame), split));
+        split
     }
 }

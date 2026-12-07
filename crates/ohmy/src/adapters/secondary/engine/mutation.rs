@@ -80,12 +80,14 @@ impl EngineDocument {
         self.after_attribute_change(node, &name)
     }
 
-    /// Keeps a password field's mask in step with its `value` and `type`.
+    /// Restyles the `:has()` anchors the change can affect, and keeps a password field's mask in
+    /// step with its `value` and `type`.
     pub(super) fn after_attribute_change(
         &mut self,
         node: NodeId,
         name: &str,
     ) -> Result<(), EngineError> {
+        self.restyle_has_anchors(node);
         if name.eq_ignore_ascii_case("value") {
             self.sync_password(node, true)?;
         } else if name.eq_ignore_ascii_case("type") {

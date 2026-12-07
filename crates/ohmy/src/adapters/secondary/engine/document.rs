@@ -160,6 +160,10 @@ pub struct EngineDocument {
     pub(super) svgs: super::svg::SvgStore,
     /// The sizes slot views reported (see `slots`).
     pub(super) slots: super::slots::SlotSizes,
+    /// Open popovers and modal dialogs (see `top_layer`).
+    pub(super) top_layer: super::top_layer::TopLayer,
+    /// What anchor positioning wrote (see `anchors`).
+    pub(super) anchored: super::anchors::Anchored,
 }
 
 impl std::fmt::Debug for EngineOptions {
@@ -331,6 +335,8 @@ impl EngineDocument {
             drained: Cell::new(0),
             svgs: super::svg::SvgStore::default(),
             slots: super::slots::SlotSizes::default(),
+            top_layer: super::top_layer::TopLayer::default(),
+            anchored: super::anchors::Anchored::default(),
         };
         document.shim_parsed_tree()?;
         Ok(document)
@@ -537,6 +543,9 @@ impl EngineDocument {
         let passwords = !self.resolved.get() || self.layout_stale.get();
         if forms {
             self.mirror_form_state()?;
+            // `:open`, and the top layer without the elements removed since.
+            self.prune_top_layer();
+            self.mirror_open()?;
         }
         // `forms` also says the document changed since the last resolve: only then can an
         // element have started to appear.
@@ -578,6 +587,11 @@ impl EngineDocument {
             self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
         }
         if passwords && self.mask_new_passwords()? {
+            self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        }
+        // Top-layer elements placed against their anchors need the layout just made, and their
+        // new place one more.
+        if self.position_anchored()? {
             self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
         }
         // An `<svg>` needs its computed colours to be written out, and its new size one more

@@ -4,3 +4,4 @@
 pub mod document;
 pub mod html;
 pub mod paint;
+pub mod theme;

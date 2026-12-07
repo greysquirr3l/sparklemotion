@@ -28,6 +28,7 @@ pub(crate) const PROPERTIES: &[&str] = &[
     "animation-range-start",
     "animation-timeline",
     "animation-timing-function",
+    "app-region",
     "appearance",
     "aspect-ratio",
     "backdrop-filter",

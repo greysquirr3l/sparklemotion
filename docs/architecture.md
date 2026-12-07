@@ -512,3 +512,61 @@ are found once per process; on a stock macOS install they are Hoefler Text, `.SF
 Apple Braille (about 3 MB of font files, held for the life of the process). Families whose tied
 files are byte-identical copies are skipped, and so is a family whose file also holds another
 family's faces. Ties inside one `.ttc` were already stable.
+
+## Window integration
+
+`adapters/primary/theme.rs` and `adapters/primary/document/{theme,window,top_layer,hot_reload}.rs`
+connect a document to its window and to the native views around it.
+
+**Theme.** `domain::theme::Theme` is one palette (canvas, surface, elevated, overlay, text,
+muted text, border, accent, the text on the accent, radius) with `light()` and `dark()`. The
+primary adapter keeps it as a GPUI global (`set_theme`, `theme(cx)`); native views read it
+directly, and every `HtmlDocument` observes the global and writes it to its root as `--theme-*`
+custom properties, so one call restyles both. `register_fonts` hands font bytes to GPUI's text
+system and to the engine's font context (`engine::register_font`), so documents and native
+text resolve the same bundled family.
+
+**Titlebars and materials.** `transparent_titlebar()` gives the window options for a document
+that draws its own titlebar; `--window-controls-inset` on the root tells the CSS how much room
+the traffic lights need. `app-region: drag` (and `-webkit-app-region`) become
+`domain::window::AppRegion`s; `drag_areas` subtracts the `no-drag` boxes from the `drag` ones,
+and the element inserts each remaining rectangle as a `WindowControlArea::Drag` hitbox.
+`<meta name="ohmy-window-material" content="..">` (`transparent`, `blurred`, `mica`,
+`mica-alt`) selects the window's background appearance; a material over an opaque canvas
+shows nothing, and the view warns about it. The root also carries
+`data-ohmy-window-inactive`, `-fullscreen` and `-hidden`, and the view emits `ActiveChanged`,
+`VisibilityChanged` and `FullscreenChanged`. `request_fullscreen(node)` marks the element with
+`data-ohmy-fullscreen-element`, which a UA rule stretches over the window.
+
+**Top layer.** Open popovers and modal dialogs live in `engine/top_layer.rs`. The engine keeps
+the list in opening order and mirrors the state into attributes the CSS shim maps to
+selectors: `:popover-open` to `[data-ohmy-popover-open]`, `:open` to `[data-ohmy-open]`,
+`::backdrop` to a `<ohmy-backdrop>` sibling inserted after a modal dialog. `popovertarget`
+buttons, light dismiss (a press outside every open auto popover) and Escape (`Dismiss`, bound in
+the `doc` key context) are handled there too; the view exposes `show_popover`, `hide_popover`,
+`show_modal` and `close_dialog`. The display list builder skips top-layer elements in the
+normal walk and visits them afterwards, oldest first, so they paint above everything and
+outside their ancestors' clips and groups. The view splits the frame at the first top-layer
+item: `DocumentElement` paints the part before it, clipped to its bounds, and the rest goes to
+`window.defer_draw` as a `TopLayerElement` (laid out as a root first, as GPUI requires), so it
+paints above native elements drawn after the document and may overflow the document's box. Its
+`BlockMouse` hitbox occludes what lies beneath, and the document's input handlers treat it as
+part of the document. Limits: a native view in a slot inside a top-layer element is not painted
+there, and a modal dialog does not make the rest of the document inert.
+
+**Anchor positioning.** Stylo's servo build drops anchor positioning, so the shim moves
+`anchor-name`, `position-anchor` and every inset or size that uses `anchor()` or
+`anchor-size()` to `--ohmy-*` custom properties. After layout, `engine/anchors.rs` resolves
+them for each top-layer element against its anchor's box (by `position-anchor`, else the
+button that opened it), writes the pixel values inline and lays out once more; scrolling
+re-resolves while an element is anchored. Elements outside the top layer, `position-area` and
+`position-try` are not supported.
+
+**`:has()` across siblings.** Blitz snapshots only the element whose attribute or state
+changed. `restyle_has_anchors` therefore also marks the earlier siblings of the element and of
+each ancestor that Stylo flagged as `:has()` anchors, so `.split:has(+ :popover-open)`
+matches again when the popover closes.
+
+**Hot reload** (feature `hot-reload`). `watch_stylesheet(path, cx)` polls the file every 250 ms
+for a new size or modification time and replaces the stylesheet it added, in place, keeping
+its position in the cascade.

@@ -130,42 +130,59 @@ const HAS_SUBJECT: usize = 1 << 6;
 const HAS_NON_SUBJECT: usize = 1 << 7;
 
 impl EngineDocument {
-    /// Restyles the ancestors of `node` that anchor a `:has()`. Blitz snapshots only the
-    /// element whose state changed, so `.card:has(.handle:hover)` would not match again
-    /// otherwise. Only flagged ancestors are touched: the anchor itself when it is the subject,
-    /// its subtree when the `:has()` sits earlier in the selector.
+    /// Restyles the elements that anchor a `:has()` the change at `node` can affect: its
+    /// ancestors, and the earlier siblings of it and of each ancestor (`.a:has(+ .b:hover)`,
+    /// `.a:has(~ * .b)`). Blitz snapshots only the element that changed, so those would not
+    /// match again otherwise. Only flagged anchors are touched: the anchor itself when it is the
+    /// subject, its subtree when the `:has()` sits earlier in the selector.
     pub(super) fn restyle_has_anchors(&mut self, node: NodeId) {
         use style::invalidation::element::restyle_hints::RestyleHint;
 
-        let mut current = self.doc.get_node(blitz_id(node)).and_then(|n| n.parent);
-        let mut steps = 0_usize;
-        while let Some(id) = current {
-            steps = steps.saturating_add(1);
-            if steps > self.limits.max_dom_depth {
-                break;
-            }
-            let Some(ancestor) = self.doc.get_node(id) else {
-                break;
-            };
-            let parent = ancestor.parent;
-            let flags = if ancestor.is_element() {
-                ancestor.selector_flags().get().bits()
+        let hint_for = |n: &blitz_dom::Node| {
+            let flags = if n.is_element() {
+                n.selector_flags().get().bits()
             } else {
                 0
             };
-            let hint = if flags & HAS_NON_SUBJECT != 0 {
+            if flags & HAS_NON_SUBJECT != 0 {
                 Some(RestyleHint::restyle_subtree())
             } else if flags & HAS_SUBJECT != 0 {
                 Some(RestyleHint::RESTYLE_SELF)
             } else {
                 None
-            };
-            if let Some(hint) = hint
-                && let Some(ancestor) = self.doc.get_node_mut(id)
-            {
-                ancestor.set_restyle_hint(hint);
             }
-            current = parent;
+        };
+        let mut hints = Vec::new();
+        let mut level = Some(blitz_id(node));
+        let mut steps = 0_usize;
+        while let Some(id) = level {
+            steps = steps.saturating_add(1);
+            if steps > self.limits.max_dom_depth {
+                break;
+            }
+            let Some(here) = self.doc.get_node(id) else {
+                break;
+            };
+            let parent = here.parent;
+            if id != blitz_id(node)
+                && let Some(hint) = hint_for(here)
+            {
+                hints.push((id, hint));
+            }
+            // Earlier siblings, which a `+` or `~` inside a `:has()` can reach from here.
+            if let Some(siblings) = parent.and_then(|p| self.doc.get_node(p)) {
+                for &sibling in siblings.children.iter().take_while(|&&s| s != id) {
+                    if let Some(hint) = self.doc.get_node(sibling).and_then(hint_for) {
+                        hints.push((sibling, hint));
+                    }
+                }
+            }
+            level = parent;
+        }
+        for (id, hint) in hints {
+            if let Some(anchor) = self.doc.get_node_mut(id) {
+                anchor.set_restyle_hint(hint);
+            }
         }
     }
 }

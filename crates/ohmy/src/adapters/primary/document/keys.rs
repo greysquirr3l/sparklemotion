@@ -101,6 +101,8 @@ mod defined {
             Paste,
             /// Enter: a new line in a text area, the form's submission in a field.
             Newline,
+            /// Escape: closes the newest popover or modal dialog.
+            Dismiss,
         ]
     );
 
@@ -185,6 +187,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("home", ScrollToTop, page),
         KeyBinding::new("end", ScrollToBottom, page),
         KeyBinding::new(cmd!("c"), Copy, page),
+        KeyBinding::new("escape", Dismiss, doc),
     ]);
     let field = Some(FIELD_CONTEXT);
     cx.bind_keys([

@@ -335,3 +335,19 @@ fn slots_a_view_paints_under_content_stacked_above_it_and_takes_group_opacity() 
         "half opacity over white: {half:?}"
     );
 }
+
+#[test]
+fn window_bundled_fonts_are_registered_with_gpui() {
+    const FAMILY: &str = "Ohmy Window CoreText";
+    let text: Arc<dyn gpui::PlatformTextSystem> = Arc::new(gpui_apple::AppleTextSystem::new());
+    let mut cx = HeadlessAppContext::with_platform(
+        text,
+        Arc::new(()),
+        gpui_platform::current_headless_renderer,
+    );
+    let font = crate::adapters::secondary::test_font::ttf_boxes(FAMILY);
+    cx.update(|cx| crate::adapters::primary::theme::register_fonts(vec![font], cx))
+        .expect("registers");
+    let names = cx.update(|cx| cx.text_system().all_font_names());
+    assert!(names.iter().any(|name| name == FAMILY), "{names:?}");
+}

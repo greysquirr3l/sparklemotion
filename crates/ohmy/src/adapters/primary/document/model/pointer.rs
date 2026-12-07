@@ -2,6 +2,7 @@
 
 use gpui::{Context, CursorStyle};
 
+use crate::adapters::secondary::engine::{EngineDocument, EngineError};
 use crate::application::set_environment::move_pointer_state;
 use crate::domain::element_state::ElementState;
 use crate::domain::geometry::Point;
@@ -146,6 +147,8 @@ impl DocumentModel {
         let pressed = std::mem::take(&mut self.pointer.pressed);
         self.move_state(ElementState::Active, &pressed, &[], cx);
         let Some(hit) = self.hit(point) else {
+            // A click on nothing is a click outside every popover.
+            self.press_popovers(None, cx);
             return Vec::new();
         };
         // The click goes to the innermost element that holds both the press and the release.
@@ -161,6 +164,7 @@ impl DocumentModel {
         if let Some((button, form)) = self.submitted_form(target) {
             out.extend(self.submit(form, Some(button)));
         }
+        self.press_popovers(Some(target), cx);
         out.extend(self.toggle_control(target, cx));
         self.open_menu(target, cx);
         if self.engine.is_text_field(target) {
@@ -177,5 +181,38 @@ impl DocumentModel {
             .iter()
             .find(|n| self.engine.matches(**n, SUBMITTER).unwrap_or(false))?;
         Some((button, self.form_of(button)?))
+    }
+}
+
+impl DocumentModel {
+    /// A click at `target`: a `popovertarget` button opens or closes its popover, and a click
+    /// outside the open auto popovers closes them. The document is edited only when a popover
+    /// is involved.
+    fn press_popovers(&mut self, target: Option<NodeId>, cx: &mut Context<'_, Self>) {
+        let involved = !self.engine.top_layer().is_empty()
+            || target.is_some_and(|t| self.engine.popover_invoker(t).is_some());
+        if involved {
+            let result = self.edit(cx, |engine| engine.press_for_popovers(target).map(|_| ()));
+            Self::report(result, cx);
+        }
+    }
+
+    /// Escape: closes the newest auto popover or modal dialog. Returns false when there was
+    /// none, for the key to go on to the next handler.
+    pub(in crate::adapters::primary::document) fn dismiss_top(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        if self.engine.top_layer().is_empty() {
+            return false;
+        }
+        let result = self.edit(cx, EngineDocument::dismiss_top);
+        match result {
+            Ok(closed) => closed,
+            Err(error) => {
+                Self::report::<EngineError>(Err(error), cx);
+                false
+            }
+        }
     }
 }

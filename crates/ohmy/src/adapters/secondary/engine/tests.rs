@@ -19,5 +19,6 @@ mod starting_style;
 mod support;
 mod svg;
 mod timelines;
+mod top_layer;
 mod transforms;
 mod typed_animation;

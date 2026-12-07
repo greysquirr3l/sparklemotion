@@ -48,6 +48,8 @@ mod fields;
 mod focus_tests;
 #[cfg(test)]
 mod forms_tests;
+#[cfg(feature = "hot-reload")]
+mod hot_reload;
 mod input;
 #[cfg(test)]
 mod input_tests;
@@ -69,6 +71,11 @@ mod template;
 mod template_tests;
 #[cfg(test)]
 mod tests;
+mod theme;
+mod top_layer;
+mod window;
+#[cfg(test)]
+mod window_tests;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -92,6 +99,8 @@ use crate::domain::viewport::MediaFeatures;
 pub use drag::{DragPreview, DraggedElement};
 pub use element::DocumentElement;
 pub use events::{DomEvent, DomEventKind};
+#[cfg(feature = "hot-reload")]
+pub use hot_reload::{HotReloadError, POLL as HOT_RELOAD_POLL};
 pub use model::{
     DocumentModel, IntersectionEntry, IntersectionOptions, Menu, MenuOption, ObserverId,
 };
@@ -99,6 +108,7 @@ pub use mount::MountError;
 pub use template::{
     Binder, DocumentTemplate, EventHandler, css, event_handler, html_document, slot_view,
 };
+pub use window::{WINDOW_CONTROLS_INSET, transparent_titlebar};
 
 /// How the document is sized in its parent's layout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -125,6 +135,15 @@ pub enum DocumentEvent {
     ResourceFailed(LoadError),
     /// The engine failed to present a frame; the last good frame stays on screen.
     Failed(String),
+    /// Something the document asked for does not work as written (an opaque background
+    /// under a window material); the document still renders.
+    Warning(String),
+    /// The window started or stopped being presented (minimised, on another space, covered).
+    VisibilityChanged(crate::domain::window::Visibility),
+    /// The window became the active window, or stopped being it.
+    ActiveChanged(bool),
+    /// The window entered or left fullscreen.
+    FullscreenChanged(bool),
 }
 
 /// Work done by a document over its lifetime, for tests and diagnostics.
@@ -208,6 +227,13 @@ pub struct HtmlDocument {
     /// What keeps a bound document following its state: the subscription, and the state
     /// itself, which lives as long as the document showing it.
     bindings: Vec<(Subscription, gpui::AnyEntity)>,
+    /// The theme whose tokens the root holds, when one was applied.
+    theme: Option<crate::domain::theme::Theme>,
+    /// What the document last told and heard from its window (see `window`).
+    window: window::WindowState,
+    /// Stylesheets watched on disk (see `hot_reload`); each watch ends with the document.
+    #[cfg(feature = "hot-reload")]
+    watches: Vec<gpui::Task<()>>,
 }
 
 impl EventEmitter<DocumentEvent> for HtmlDocument {}
@@ -249,12 +275,18 @@ impl HtmlDocument {
     /// What a document shown in this view supports beyond the engine alone, for the CSS shim
     /// to answer `@supports` with: the engine's defaults, plus `position: sticky` (the view
     /// positions sticky boxes as their scroller moves) and `scroll-padding` (focus scrolling keeps
-    /// the document's `scroll-padding-top` clear).
+    /// the document's `scroll-padding-top` clear), `app-region` (the view
+    /// registers drag areas with the window), and popovers, `:open` and anchor positioning (the
+    /// view opens and dismisses popovers and dialogs, and the engine places them).
     #[must_use]
     pub fn capabilities() -> Capabilities {
         Capabilities::default()
             .with(Capability::PositionSticky, true)
             .with(Capability::ScrollPadding, true)
+            .with(Capability::AppRegion, true)
+            .with(Capability::PopoverOpen, true)
+            .with(Capability::Open, true)
+            .with(Capability::AnchorPositioning, true)
     }
 
     /// [`new`](Self::new) with options: a base URL and resource loader, limits, the capability
@@ -271,7 +303,7 @@ impl HtmlDocument {
     ) -> Result<Self, EngineError> {
         let model = DocumentModel::new(html, css, options)?;
         keys::bind_keys(cx);
-        Ok(Self {
+        let mut document = Self {
             model: cx.new(|_| model),
             painter: Rc::new(RefCell::new(painter())),
             sizing: Sizing::default(),
@@ -280,7 +312,13 @@ impl HtmlDocument {
             subscriptions: Vec::new(),
             template: None,
             bindings: Vec::new(),
-        })
+            theme: None,
+            window: window::WindowState::default(),
+            #[cfg(feature = "hot-reload")]
+            watches: Vec::new(),
+        };
+        document.follow_theme(cx)?;
+        Ok(document)
     }
 
     /// Sets how the document is sized in its parent.
@@ -312,6 +350,7 @@ impl HtmlDocument {
     ) -> Result<(), EngineError> {
         self.model
             .update(cx, |model, cx| model.add_stylesheet(css, cx))
+            .map(|_| ())
     }
 
     /// Sets a `--custom-property` on the root element, for theming from Rust.
@@ -527,6 +566,20 @@ impl HtmlDocument {
         );
         self.subscriptions
             .push(cx.observe_window_appearance(window, |_, _, cx| cx.notify()));
+        // The window's state, for the document; the document's material, for the window.
+        self.subscriptions
+            .push(cx.observe_window_activation(window, Self::sync_window));
+        self.subscriptions
+            .push(cx.observe_window_bounds(window, Self::sync_window));
+        self.subscriptions
+            .push(cx.observe_window_visibility(window, Self::on_window_visibility));
+        // The app's theme, written into the document before the frame that switches it.
+        self.subscriptions.push(
+            cx.observe_global::<crate::adapters::primary::theme::ActiveTheme>(
+                Self::on_theme_changed,
+            ),
+        );
+        self.on_theme_changed(cx);
         let focus = self.focus.clone();
         self.subscriptions
             .push(cx.on_focus(&focus, window, Self::on_focus_in));
@@ -548,6 +601,7 @@ impl HtmlDocument {
 impl Render for HtmlDocument {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.connect(window, cx);
+        self.sync_window(window, cx);
         let element = DocumentElement::new(
             self.model.clone(),
             Rc::clone(&self.painter),
@@ -613,6 +667,7 @@ impl Render for HtmlDocument {
             .on_action(cx.listener(Self::on_menu_previous))
             .on_action(cx.listener(Self::on_menu_choose))
             .on_action(cx.listener(Self::on_menu_close))
+            .on_action(cx.listener(Self::on_dismiss))
             .on_drag(dragged, |dragged, _, window, cx| {
                 drops::start(dragged, window, cx)
             })
