@@ -50,6 +50,16 @@ proptest = "1.12.0"
 # spike_paint only. Already in Cargo.lock through gpui-pre and blitz-dom, so it adds no crate
 # to the graph.
 harfrust = "0.12.0"
+# The performance benchmarks (benches/). Already in Cargo.lock through gpui-pre's
+# gpui-pre-bench-metrics, so it adds no crate to the graph.
+criterion = "0.8.2"
+
+# The performance benchmarks. They measure the engine, not a window, so they need no GPUI
+# runtime and no display; the harness runs them against a headless document.
+[[bench]]
+name = "document"
+harness = false
+required-features = ["document"]
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 # Heap profiling for the paint allocation test (PERF-12), tests/paint_alloc.rs.

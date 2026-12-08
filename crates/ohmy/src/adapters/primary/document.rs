@@ -153,6 +153,11 @@ pub struct DocumentStats {
     pub present: PresentStats,
     /// Paint work.
     pub paint: PaintStats,
+    /// What the last frame cost, layer by layer.
+    ///
+    /// The resolve and build layers are the engine's, and are zero when the last frame reused
+    /// the one before it.
+    pub frame: crate::domain::frame_cost::LayerCost,
 }
 
 /// A handle to a document's model for queries and edits, usable away from the view. An edit
@@ -542,12 +547,18 @@ impl HtmlDocument {
     /// Work done so far.
     #[must_use]
     pub fn stats(&self, cx: &App) -> DocumentStats {
+        let present_cost = self.model.read(cx).present_cost();
+        let paint_cost = self.painter.try_borrow().map_or_else(
+            |_| crate::domain::frame_cost::LayerCost::default(),
+            |p| p.last_frame_cost(),
+        );
         DocumentStats {
             present: self.model.read(cx).stats(),
             paint: self
                 .painter
                 .try_borrow()
                 .map_or_else(|_| PaintStats::default(), |p| p.stats()),
+            frame: present_cost.added(&paint_cost),
         }
     }
 
