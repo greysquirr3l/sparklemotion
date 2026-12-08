@@ -72,6 +72,9 @@ pub(super) const DROPPED: &[Dropped] = &[
         Capability::ScrollPadding,
     ),
     dropped("scroll-margin-block-end", false, Capability::ScrollPadding),
+    dropped("scroll-snap-type", false, Capability::ScrollSnap),
+    dropped("scroll-snap-align", false, Capability::ScrollSnap),
+    dropped("scroll-snap-stop", false, Capability::ScrollSnap),
     dropped("scroll-timeline", false, Capability::ScrollDrivenAnimations),
     dropped(
         "scroll-timeline-name",
