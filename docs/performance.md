@@ -1,0 +1,239 @@
+# Performance
+
+ohmy renders documents at 120 fps. This page says what a frame is allowed to cost, which
+layer spent the time, how to measure it, and which parts of the work are known to miss the
+budget.
+
+## The frame budget
+
+At 120 fps a frame has **8.33 ms**. A document frame spends it in four layers, and the
+engine and the painter each account for their own:
+
+| Layer | What it does | Who measures it |
+|---|---|---|
+| `resolve` | The cascade, the layout, and the animations that the new time moved | `EngineDocument::take_layer_cost()` |
+| `build` | Walking the styled tree into the display list | `EngineDocument::take_layer_cost()` |
+| `native_paint` | The GPUI primitives: boxes, text, images | `Painter::last_frame_cost()` |
+| `raster` | The CPU rasteriser: blur, clip paths, filters | `Painter::last_frame_cost()` |
+
+The two engine layers come back from the engine; the two paint layers come back from the
+painter. `HtmlDocument::stats()` joins them into one `LayerCost` under `frame`, so one
+reading says how a frame was spent:
+
+```rust
+let stats = page.read(cx).stats(cx);
+println!("{:?}", stats.frame);
+```
+
+The split is a seam, not a guess: the engine's `resolve` and `build` are timed where they
+run, and the painter charges the raster time to `raster` and everything else in the same
+walk to `native_paint`, so neither is counted twice.
+
+## What the numbers are
+
+Measured on an M-series Mac with `cargo bench -p ohmy --features document`, release build.
+Criterion reports a confidence interval; the middle figure is the estimate.
+
+| Benchmark | Time | Notes |
+|---|---|---|
+| `initial_load/2000_nodes` | ~50 ms | Parse, cascade, layout and build of a 2,000-node page, from nothing |
+| `hover/restyle_a_row` | ~336 µs | A restyle of one row in a 200-row list |
+| `scroll/a_page` | ~1.3 ms | A scroll of a 400-line page, with the resolve and build that follow |
+| `animation/transform_scale` | ~5.1 µs | One frame of a running transform animation |
+| `pattern_lab/periodic_table_build` | ~182 µs | The display list of the periodic table: 118 clipped hexagons |
+| `pattern_lab/periodic_table_hover` | ~695 µs | The same, with one hexagon hovered and scaled |
+| `scroll_timeline_lab/across_the_whole_range` | ~2.3 ms | Eight scroll steps, each with 40 live `view(inline)` timelines |
+| `layers/resolve` | ~71 µs | One resolve of the 2,000-node page |
+| `layers/build_display_list` | ~1.4 ms | One display list build of the same page |
+
+### Reading the table
+
+- **A scroll is cheap.** The scroll path moves the offset in the spatial table and rebuilds
+  the display list against it. It does not re-run the cascade or the layout, so a scroll of a
+  400-line page costs about 1.3 ms rather than the 50 ms a full load costs.
+- **A load is not a frame.** 50 ms for 2,000 nodes is the price of opening a page, not the
+  price of a frame in it. It happens once.
+- **The display list build dominates the engine.** For a 2,000-node page, the build is
+  ~1.4 ms against the resolve's ~71 µs: twenty times as much. The build is where a page's
+  size shows up, and the cascade is not.
+- **The hover cost is a restyle, not a rebuild.** ~336 µs to restyle one row of a 200-row
+  list, because the cascade only re-runs for the element that changed and its ancestors.
+- **An animation is cheap.** ~5 µs to move the time, bind the keyframes and rebuild the
+  display list of a card that is transforming. The cost of an animation is in the paint, not
+  in the style.
+
+## The allocation gates
+
+Allocation is measured with [dhat](https://docs.rs/dhat), which replaces the global
+allocator for the length of a test. Three tests are the gates:
+
+| Test | What it holds | Measured | Budget |
+|---|---|---|---|
+| `tests/document_idle.rs` | An idle frame allocates nothing beyond an empty entity update | 0 bytes | 0 bytes |
+| `tests/document_alloc.rs` | A hover restyle | ~70 KiB a frame | 256 KiB a frame |
+| `tests/document_alloc.rs` | A scroll | ~27 KiB a frame | 128 KiB a frame |
+| `tests/paint_alloc.rs` | Painting an unchanged display list allocates no new resources | — | One image copy |
+The idle gate is the strict one: a frame that has nothing to do must not allocate at all. It
+compares the frame against an entity update that does nothing, and requires them to cost the
+same. The other two have a per-frame budget, because a frame that does work has to build
+something.
+
+These run in CI. A regression that makes a frame allocate more than its budget fails the
+build.
+
+## Profiling
+
+### Where the time went
+
+`cargo bench --bench document -- --profile-time 10` runs a benchmark for about ten seconds
+with no analysis, which is what a sampling profiler wants:
+
+```bash
+cargo bench -p ohmy --features document --bench document -- \
+    layers/build_display_list --profile-time 10
+```
+
+Then attach a profiler to the running process. [samply](https://github.com/rustdesk/samply)
+is the quickest:
+
+```bash
+samply record -- cargo bench -p ohmy --features document --bench document -- \
+    layers/build_display_list --profile-time 10
+```
+
+On macOS, Instruments' Time Profiler does the same thing and shows the Metal side too,
+which `samply` does not. Both need a release build with symbols. The `bench` profile already
+has `debug = 1` (line tables only), which is enough to name a line and cheap enough to
+leave on.
+
+### Where the memory went
+
+dhat names the source of every allocation. A test that runs under it writes a report:
+
+```bash
+cargo test -p ohmy --all-features --test document_alloc
+```
+
+The report lands in `target/dhat/heaps/`. The gates use `Profiler::builder().testing()`,
+which asserts instead of writing a file; drop `.testing()` to get the report.
+
+### Reading a profile
+
+The interesting question is always "which layer". Start at the layer split rather than at
+the hottest function:
+
+```rust
+let stats = page.read(cx).stats(cx);
+eprintln!("{:?}", stats.frame);
+```
+
+A frame that is over budget with a large `build` is a document that is too large or a
+display list that is rebuilt too often. A frame that is over budget with a large `raster`
+is a raster effect that is being redrawn every frame.
+
+## The raster workloads
+
+The rasteriser runs on the CPU, so an effect that has to be redrawn every frame is the one
+that can miss the budget. These are the ones that do.
+
+`tests/raster_budget.rs` measures the rasteriser directly, with a display list built by hand,
+so the number is the rasteriser's own cost and not the window's paint. Each workload covers
+a 600 × 400 CSS-pixel area — the size of a dialog — at a 16-pixel blur:
+
+| Workload | Cost to raster | Over the 8.33 ms budget? |
+|---|---|---|
+| A plain fill | ~160 µs | No |
+| A `clip-path: polygon()` hexagon | ~880 µs | No |
+| A `filter: blur(16px)` group | ~10.3 ms | **Yes** |
+| A `backdrop-filter: blur(16px)` panel | ~14.5 ms | **Yes** |
+
+**Blur is the effect that misses the budget.** A 16-pixel blur over a dialog-sized panel
+takes longer than the whole frame it is meant to fit into. The clip path is comfortably
+inside the budget, because clipping a path is a mask rather than a convolution.
+
+The pattern is that a raster effect is cached as long as the thing it applies to does not
+move and its shape does not change. That is why the periodic table's hover is the
+interesting case: hovering one hexagon scales it, and only the hovered one may be
+re-rasterized. The rest of the 118 are cached.
+
+**A blur cannot be cached while its content moves.** The cache key covers the content of the
+part the effect applies to, so a blurred panel over animating content misses the cache every
+frame. The cost is the 10-14 ms above, every frame. Two things follow:
+
+- A blurred panel over animating content is the workload that decides whether the fork
+  phase runs. It is over the budget on its own.
+- A blur over content that does not move is cached, and costs nothing after the first frame.
+  The periodic table's 118 hexagons are clipped rather than blurred, which is why it stays
+  inside the budget.
+
+### Other effects
+
+| Effect | Behaviour |
+|---|---|
+| A `transform` on an element | The element is rasterized, and the cache key covers the transform, so an animating transform misses the cache every frame. The cost is a layer of the element's size, not a convolution, so it stays inside the budget. |
+| A `border-radius` with a shadow | Drawn with GPUI primitives where the radii are circular, rasterized where they are not |
+| A `mix-blend-mode` | Needs its own layer, so the group is rasterized once and then cached |
+| An `opacity` below 1 on a group of several primitives | The group is rasterized, so it is opaque as one image |
+
+Run the measurement with:
+
+```bash
+cargo test -p ohmy --all-features --release --test raster_budget -- --nocapture
+```
+
+A debug build runs the convolution about a hundred times slower, so only a release build says
+what a frame costs; the test prints the profile it ran under. The numbers move with the
+machine, so the test asserts a runaway bound rather than the frame budget itself, and
+`docs/performance.md` quotes the numbers from a release build.
+
+## Optimizations
+
+An optimization is applied when a profile shows the need, and the change is recorded with
+the numbers before and after.
+
+### Applied
+
+- **The layer split.** The engine's `resolve` and `build` are timed where they run, and the
+  painter charges the raster time to `raster` and everything else in the same walk to
+  `native_paint`, so neither is counted twice. Before this, a profile said a frame was slow
+  and not where. After it, the measurements above say the display list build dominates the
+  engine, and that the rasteriser is the layer that misses the budget.
+- **The scroll path does not touch the engine.** A scroll moves the offset in the spatial
+  table and rebuilds the display list against it. It does not re-run the cascade or the
+  layout, so a scroll of a 400-line page costs ~1.3 ms where a reload of the same page
+  costs ~50 ms. This was already the design; the benchmark is what shows it.
+
+### Considered and not applied
+
+- **Splitting the glyph cache key.** WebRender splits a font key (the bytes) from a font
+  instance key (the size, the variations, the synthetic bold and skew). The lookup hashes
+  one small instance id instead of the size and variations of every run. The glyph cache
+  lookup does not appear in a profile of any of the workloads here, so the split would be
+  complexity without a measured gain.
+- **The memory optimizations in the memory performance list.** None of them is needed: the
+  allocation gates show that the idle frame allocates nothing and that the working frames
+  allocate a bounded amount per frame.
+- **Making the blur cheaper.** The blur is over the budget, so this is the obvious next
+  step. It is not applied here because the fix depends on the answer to whether the fork
+  phase runs, which is a decision about the project rather than a profile.
+
+## Running the benchmarks
+
+```bash
+# Every benchmark.
+cargo bench -p ohmy --features document
+
+# One benchmark.
+cargo bench -p ohmy --features document --bench document -- hover
+
+# With the full statistics.
+cargo bench -p ohmy --features document --bench document -- --verbose
+
+# Comparing against a saved run.
+cargo bench -p ohmy --features document --bench document -- --save-baseline before
+cargo bench -p ohmy --features document --bench document -- --baseline before
+```
+
+Benchmarks only run in release builds. `cargo bench --workspace --all-features --no-run`
+builds them without running them, which is what CI does: the numbers move on every machine
+and every run, so CI checks that they build, not what they say.

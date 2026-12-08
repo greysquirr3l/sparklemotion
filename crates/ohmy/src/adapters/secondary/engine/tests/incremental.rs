@@ -42,20 +42,20 @@ fn a_small_mutation_resolves_faster_than_a_full_rebuild() {
     // the two cost the same. A full build lays out 1 500 rows; the edit restyles one cell.
     const RUNS: u32 = 7;
     let html = big_page();
-    let mut full_runs = Vec::new();
-    let mut doc = None;
-    for _ in 0..RUNS {
-        let started = Instant::now();
-        let built = build(&html);
-        full_runs.push(started.elapsed());
-        doc = Some(built);
-    }
-    let mut doc = doc.expect("built at least once");
-
+    let mut doc = build(&html);
     let cell = by_id(&doc, "c700");
+    let mut full_runs = Vec::new();
     let mut incremental_runs = Vec::new();
-    for step in 1..=RUNS {
-        let at = f64::from(step);
+    for step in 0..RUNS {
+        // The two measurements share a phase. A machine that gets busy in the middle of a run
+        // slows both down, so the ratio they measure holds; measured in separate phases, a
+        // busy moment lands on one of them and fails a test that is about the algorithm.
+        let started = Instant::now();
+        let full = build(&html);
+        full_runs.push(started.elapsed());
+        drop(full);
+
+        let at = f64::from(step) + 1.0;
         let started = Instant::now();
         doc.toggle_class(cell, "on", None).expect("toggles");
         doc.resolve(at).expect("resolve");
