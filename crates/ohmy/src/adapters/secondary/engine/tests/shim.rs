@@ -446,3 +446,101 @@ fn computed_style_before_the_first_resolve_asks_for_one_and_does_not_poison() {
     );
     assert!(doc.root().is_some(), "the document is still usable");
 }
+
+/// The computed `font-variation-settings` of the element with `id`.
+fn variations(doc: &EngineDocument, element: &str) -> String {
+    doc.computed_style(id(doc, element), "font-variation-settings")
+        .expect("computed")
+}
+
+#[test]
+fn shim_optical_size_follows_the_font_size_and_author_axes_still_inherit() {
+    let html = "<body><div id=box><p id=p>a <span id=big>b</span></p>\
+                <h1 id=short>c</h1><em id=off>d <b id=off_child>e</b></em>\
+                <i id=reset>f</i><u id=normal>g</u><s id=own>h</s></div></body>";
+    let css = "body{font-size:16px}#box{font-variation-settings:\"wght\" 500}\
+               #big{font-size:30px}#short{font:700 24px sans-serif}\
+               #off{font-optical-sizing:none}#reset{font-variation-settings:\"wdth\" 80 !important}\
+               #normal{font-variation-settings:normal}#own{font-variation-settings:\"opsz\" 9}";
+    let doc = page(html, css);
+    // `font-optical-sizing: auto`: the optical size is the element's own font size, and the
+    // container's axes reach its descendants as inherited values do.
+    assert_eq!(variations(&doc, "p"), "\"opsz\" 16, \"wght\" 500");
+    assert_eq!(variations(&doc, "big"), "\"opsz\" 30, \"wght\" 500");
+    // The shorthand resets the author's axes on its element, not the optical size.
+    assert_eq!(variations(&doc, "short"), "\"opsz\" 24");
+    // `none` drops the optical size, for the element's descendants too.
+    assert_eq!(variations(&doc, "off"), "\"ohmy\" 0, \"wght\" 500");
+    assert_eq!(variations(&doc, "off_child"), "\"ohmy\" 0, \"wght\" 500");
+    assert_eq!(variations(&doc, "reset"), "\"opsz\" 16, \"wdth\" 80");
+    assert_eq!(variations(&doc, "normal"), "\"opsz\" 16");
+    // An author `opsz` comes after the automatic one, which Stylo then drops.
+    assert_eq!(variations(&doc, "own"), "\"opsz\" 9");
+}
+
+#[test]
+fn shim_optical_sizing_follows_the_cascade_through_var_shorthands_and_inline_styles() {
+    let html = "<body><div id=off><p id=var>a</p><p id=back>b <span id=inner>c</span></p>\
+                </div><p id=inline>d</p><p id=plain>e</p></body>";
+    let css = "body{font-size:10px}:root{--o:none}#var{font-optical-sizing:var(--o)}\
+               #off{font-optical-sizing:none}#back{font:12px serif}";
+    let mut doc = page(html, css);
+    // A value only the cascade knows, which the shim cannot rewrite from the source.
+    assert_eq!(variations(&doc, "var"), "\"ohmy\" 0");
+    // The shorthand resets `font-optical-sizing` to `auto` under a `none` ancestor, and its
+    // descendants inherit that.
+    assert_eq!(variations(&doc, "back"), "\"opsz\" 12");
+    assert_eq!(variations(&doc, "inner"), "\"opsz\" 12");
+    // Only where the value changes from the parent's is an element marked.
+    let inner = id(&doc, "inner");
+    assert_eq!(doc.attribute(inner, "data-ohmy-opsz").expect("reads"), None);
+
+    let inline = id(&doc, "inline");
+    doc.set_style_property(inline, "font-optical-sizing", "none")
+        .expect("valid");
+    doc.set_style_property(inline, "font-variation-settings", "\"wght\" 600")
+        .expect("valid");
+    doc.resolve(0.1).expect("resolve");
+    assert_eq!(variations(&doc, "inline"), "\"ohmy\" 0, \"wght\" 600");
+    doc.remove_style_property(inline, "font-optical-sizing")
+        .expect("removes");
+    doc.remove_style_property(inline, "font-variation-settings")
+        .expect("removes");
+    doc.resolve(0.2).expect("resolve");
+    assert_eq!(variations(&doc, "inline"), "\"opsz\" 10");
+    assert_eq!(
+        doc.attribute(inline, "data-ohmy-opsz").expect("reads"),
+        None
+    );
+
+    // An inline `font` shorthand resets the author's axes as a stylesheet one does.
+    let plain = id(&doc, "plain");
+    doc.set_style_property(plain, "font-variation-settings", "\"wght\" 300")
+        .expect("valid");
+    doc.set_style_property(plain, "font", "14px serif")
+        .expect("valid");
+    doc.resolve(0.3).expect("resolve");
+    assert_eq!(variations(&doc, "plain"), "\"opsz\" 14");
+}
+
+#[test]
+fn shim_removing_a_moved_inline_property_removes_its_custom_property() {
+    let mut doc = page("<body><input type=checkbox id=c></body>", "");
+    let node = id(&doc, "c");
+    doc.set_style_property(node, "accent-color", "red")
+        .expect("valid");
+    doc.resolve(0.1).expect("resolve");
+    assert_eq!(
+        doc.computed_style(node, "--ohmy-accent-color")
+            .expect("computed"),
+        "rgb(255, 0, 0)"
+    );
+    doc.remove_style_property(node, "accent-color")
+        .expect("removes");
+    doc.resolve(0.2).expect("resolve");
+    assert_eq!(
+        doc.computed_style(node, "--ohmy-accent-color")
+            .expect("computed"),
+        "auto"
+    );
+}

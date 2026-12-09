@@ -76,6 +76,10 @@ pub struct DocumentModel {
     top_split: Option<(Arc<Frame>, Option<usize>)>,
     /// Where the document was painted last, in window pixels.
     origin: gpui::Point<gpui::Pixels>,
+    /// What the last presented frame's resolve and build cost, as the engine measured them.
+    ///
+    /// The paint layers are counted by the painter, which owns them.
+    present_cost: crate::domain::frame_cost::LayerCost,
     /// Shift was held on the last key press in the window.
     shift: bool,
 }
@@ -132,6 +136,7 @@ impl DocumentModel {
             pending: Vec::new(),
             observers: Observers::default(),
             origin: gpui::Point::default(),
+            present_cost: crate::domain::frame_cost::LayerCost::default(),
             shift: false,
             handlers: Handlers::default(),
             slots: std::collections::HashMap::new(),
@@ -224,6 +229,9 @@ impl DocumentModel {
         let before = self.presenter.stats().builds;
         let result = self.presenter.present(&mut self.engine, input);
         let built = self.presenter.stats().builds != before;
+        // The engine counts what its resolve and build cost; the paint layers are counted by
+        // the painter, which owns them.
+        self.present_cost = self.engine.take_layer_cost();
         match result {
             Ok(frame) => {
                 if built {
@@ -374,6 +382,11 @@ impl DocumentModel {
     /// Work done so far.
     pub(super) const fn stats(&self) -> PresentStats {
         self.presenter.stats()
+    }
+
+    /// What the last presented frame's resolve and build cost.
+    pub(super) const fn present_cost(&self) -> crate::domain::frame_cost::LayerCost {
+        self.present_cost
     }
 }
 

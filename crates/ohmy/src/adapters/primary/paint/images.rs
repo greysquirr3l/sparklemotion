@@ -94,12 +94,23 @@ pub(super) const fn bytes_of(data: &ImageData) -> &Arc<[u8]> {
 /// image loader does.
 #[must_use]
 pub(super) fn decode(data: &ImageData) -> Option<Decoded> {
-    let rgba = match data {
+    let bgra = match data {
+        // Raw pixels (a raster the rasteriser drew every frame it changes) are swapped into
+        // BGRA as they are copied out of the shared buffer: one pass rather than a copy and a
+        // swap.
         ImageData::Rgba8 {
             width,
             height,
             pixels,
-        } => image::RgbaImage::from_raw(*width, *height, pixels.to_vec())?,
+        } => {
+            let swapped: Vec<u8> = pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|&[r, g, b, a]| [b, g, r, a])
+                .collect();
+            image::RgbaImage::from_raw(*width, *height, swapped)?
+        }
         ImageData::Encoded { format, bytes } => {
             use image::ImageDecoder as _;
             let reader =
@@ -108,14 +119,14 @@ pub(super) fn decode(data: &ImageData) -> Option<Decoded> {
             let orientation = decoder.orientation().ok()?;
             let mut picture = image::DynamicImage::from_decoder(decoder).ok()?;
             picture.apply_orientation(orientation);
-            picture.into_rgba8()
+            let mut rgba = picture.into_rgba8();
+            for pixel in rgba.pixels_mut() {
+                pixel.0.swap(0, 2);
+            }
+            rgba
         }
     };
-    let natural = Size::new(Px(dimension(rgba.width())), Px(dimension(rgba.height())));
-    let mut bgra = rgba;
-    for pixel in bgra.pixels_mut() {
-        pixel.0.swap(0, 2);
-    }
+    let natural = Size::new(Px(dimension(bgra.width())), Px(dimension(bgra.height())));
     let frame = image::Frame::new(bgra);
     Some(Decoded {
         image: Arc::new(RenderImage::new(vec![frame])),

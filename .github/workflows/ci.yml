@@ -84,6 +84,68 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-test-
       - run: cargo test --workspace --all-features --locked
 
+  # The benchmarks must build. Their numbers move on every machine and every
+  # run, so CI checks that they compile, not what they say.
+  bench:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain
+        run: |
+          rustup toolchain install
+          cargo --version
+      - name: Ensure Metal Toolchain
+        run: xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-bench-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-bench-
+      - run: cargo bench --workspace --all-features --no-run --locked
+
+  # The allocation gates: a frame that allocates more than its budget fails the
+  # build. They are macOS-only, because dhat is.
+  alloc:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain
+        run: |
+          rustup toolchain install
+          cargo --version
+      - name: Ensure Metal Toolchain
+        run: xcrun -sdk macosx metal --version || xcodebuild -downloadComponent MetalToolchain
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-alloc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-alloc-
+      - name: Run the allocation gates
+        run: |
+          cargo test -p ohmy --all-features --locked \
+            --test document_idle --test document_alloc \
+            --test paint_alloc --test raster_budget
+      # The raster workloads are measured in release, because a debug build runs the
+      # convolution about a hundred times slower and its numbers say nothing about a frame.
+      - name: Measure the raster workloads
+        run: |
+          cargo test -p ohmy --all-features --release --locked \
+            --test raster_budget -- --nocapture
+
   deny:
     runs-on: macos-latest
     timeout-minutes: 15

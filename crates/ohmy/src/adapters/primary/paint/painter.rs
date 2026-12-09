@@ -46,6 +46,8 @@ pub struct PaintStats {
     /// `Window::drop_image` calls that failed. The tile stays in GPUI's atlas until the window
     /// closes.
     pub release_failures: u64,
+    /// What the paint layers cost, over the painter's lifetime.
+    pub cost: crate::domain::frame_cost::LayerCost,
 }
 
 /// Paints display lists into a window and keeps what must survive between frames: registered
@@ -68,6 +70,14 @@ pub struct Painter {
     raster_images: u64,
     release_failures: u64,
     frames: u64,
+    /// What the paint layers cost, over the painter's lifetime.
+    cost: crate::domain::frame_cost::LayerCost,
+    /// The cost of the frame being painted, reset when the frame starts.
+    frame_cost: crate::domain::frame_cost::LayerCost,
+    /// The cost of the last frame that was painted whole.
+    last_frame_cost: crate::domain::frame_cost::LayerCost,
+    /// The raster time of the walk in progress, so it is charged once, to its own layer.
+    raster_in_walk: std::time::Duration,
 }
 
 impl fmt::Debug for Painter {
@@ -170,6 +180,8 @@ impl Painter {
         let list: &DisplayList = &resolved;
         if part != FramePart::End {
             self.frames = self.frames.saturating_add(1);
+            // A frame that begins here starts its cost here.
+            self.frame_cost = crate::domain::frame_cost::LayerCost::default();
             for image in self.rasters.begin_frame() {
                 self.release(window, image);
             }
@@ -190,7 +202,17 @@ impl Painter {
             for image in self.images.retire_unused() {
                 self.release(window, image);
             }
+            // The frame is whole now, so its cost is what it cost.
+            self.last_frame_cost = self.frame_cost;
         }
+    }
+
+    /// What the last frame that was painted whole cost, in the paint layers.
+    ///
+    /// The engine's resolve and build are counted by the engine, not here.
+    #[must_use]
+    pub const fn last_frame_cost(&self) -> crate::domain::frame_cost::LayerCost {
+        self.last_frame_cost
     }
 
     /// The losses noticed since the last call, each kind once for the painter's lifetime.
@@ -211,7 +233,16 @@ impl Painter {
             cached_raster_bytes: self.rasters.bytes(),
             cached_images: self.images.len(),
             release_failures: self.release_failures,
+            cost: self.cost,
         }
+    }
+
+    /// What the paint layers cost since the last call, and leaves the counters at zero.
+    ///
+    /// The engine's resolve and build are counted by the engine, not here.
+    #[must_use]
+    pub fn take_layer_cost(&mut self) -> crate::domain::frame_cost::LayerCost {
+        std::mem::take(&mut self.cost)
     }
 
     fn release(&mut self, window: &mut Window, image: Arc<RenderImage>) {
@@ -223,6 +254,29 @@ impl Painter {
     /// Paints `items[start..end]`, which holds whole scopes only. `slots` paints the view of
     /// each slot at its place in paint order.
     fn walk(
+        &mut self,
+        window: &mut Window,
+        walk: &Walk<'_>,
+        start: usize,
+        end: usize,
+        alpha: f32,
+        slots: &mut SlotPaint<'_>,
+    ) {
+        let started = std::time::Instant::now();
+        self.raster_in_walk = std::time::Duration::ZERO;
+        self.walk_items(window, walk, start, end, alpha, slots);
+        let elapsed = started.elapsed();
+        // The raster time is charged to its own layer, so it is not native paint as well.
+        let raster = self.raster_in_walk;
+        let native = elapsed.saturating_sub(raster);
+        self.cost.native_paint += native;
+        self.cost.raster += raster;
+        self.frame_cost.native_paint += native;
+        self.frame_cost.raster += raster;
+    }
+
+    /// The walk of [`walk`](Self::walk), without the timing.
+    fn walk_items(
         &mut self,
         window: &mut Window,
         walk: &Walk<'_>,
@@ -363,9 +417,11 @@ impl Painter {
                 scale: walk.scale,
                 key,
             };
+            let started = std::time::Instant::now();
             let Some(RasterOutput { image, rect }) = rasterizer.rasterize(&request) else {
                 return false;
             };
+            self.raster_in_walk += started.elapsed();
             let Some(decoded) = images::decode(&image) else {
                 return false;
             };

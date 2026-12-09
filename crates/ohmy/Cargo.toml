@@ -14,7 +14,7 @@ authors.workspace = true
 [features]
 default = []
 document = ["dep:regex", "dep:blitz-dom", "dep:blitz-html", "dep:blitz-traits", "dep:stylo_dom", "dep:stylo_static_prefs", "dep:libc", "dep:parley", "dep:cssparser", "dep:style", "dep:usvg", "dep:resvg"]
-raster-effects = ["dep:tiny-skia", "dep:ttf-parser"]
+raster-effects = ["dep:tiny-skia", "dep:rayon"]
 hot-reload = []
 serde = ["dep:serde"]
 
@@ -50,6 +50,16 @@ proptest = "1.12.0"
 # spike_paint only. Already in Cargo.lock through gpui-pre and blitz-dom, so it adds no crate
 # to the graph.
 harfrust = "0.12.0"
+# The performance benchmarks (benches/). Already in Cargo.lock through gpui-pre's
+# gpui-pre-bench-metrics, so it adds no crate to the graph.
+criterion = "0.8.2"
+
+# The performance benchmarks. They measure the engine, not a window, so they need no GPUI
+# runtime and no display; the harness runs them against a headless document.
+[[bench]]
+name = "document"
+harness = false
+required-features = ["document"]
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 # Heap profiling for the paint allocation test (PERF-12), tests/paint_alloc.rs.
@@ -109,16 +119,22 @@ image = { version = "=0.25.10", default-features = false, features = ["png", "jp
 # Cargo.lock through resvg, so it adds no crate to the graph; the png-format feature it
 # enables by default is not wanted here, so it is off.
 tiny-skia = { version = "=0.12.0", optional = true, default-features = false, features = ["std", "simd"] }
-# Reads the outlines of the glyphs a rasterised text run needs. The version already in
-# Cargo.lock through gpui-pre, so it adds no crate to the graph. `variable-fonts` sets the axis
-# values a run was shaped with; it is code inside ttf-parser and pulls in no dependency.
-ttf-parser = { version = "0.25.1", optional = true, default-features = false, features = ["std", "variable-fonts"] }
+# Spreads a blur over cores on rayon's global pool, whose threads outlive the call: a blur that
+# started its own threads spent about as long starting them as blurring. The version gpui-pre links
+# through its sum tree, so it adds no crate.
+rayon = { version = "=1.12.0", optional = true }
+# Reads glyph outlines and advances at a run's variable-font axis values: the rasteriser draws text
+# from the outlines, and the paint backend checks that the face GPUI picked has the run's advances.
+# The version gpui-pre already links through usvg, on the same read-fonts as above, so it adds no
+# crate, not even to the native-only build. Not ttf-parser: 0.25 finds no outlines in macOS's San
+# Francisco.
+skrifa = { version = "=0.44.0", default-features = false, features = ["std"] }
 # SVG, parsed and drawn by ohmy with options that read no files (see `engine/svg.rs`): the versions
 # gpui-pre already links, so they add no crate. Blitz's own SVG support stays off (above).
 usvg = { version = "=0.49.0", optional = true, default-features = false, features = ["text", "svgz"] }
 resvg = { version = "=0.49.0", optional = true, default-features = false, features = ["text", "raster-images"] }
 thiserror = "2.0.21"
-serde = { version = "1.0.229", optional = true, features = ["derive", "rc"] }
+serde = { version = "1.0.228", optional = true, features = ["derive", "rc"] }
 
 # FileLoader opens with O_NONBLOCK | O_NOFOLLOW. Already in Cargo.lock through gpui-pre.
 [target.'cfg(unix)'.dependencies]

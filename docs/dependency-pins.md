@@ -108,6 +108,55 @@ Windows these pins sit in `Cargo.lock` but are not compiled.
 `zerocopy` (`zerocopy-derive =0.8.66`). Dev-dependencies of dependencies are
 not resolved into a downstream build.
 
+## `serde` 1.0.228 (held back from a yanked release)
+
+On 2026-12-08 `serde`, `serde_core` and `serde_derive` 1.0.229, the versions the lockfile held,
+were yanked with no yank message, and 1.0.230 was published the same day. Rather than take a
+release hours old out of cooldown, the lockfile went back to 1.0.228, the newest release that is
+neither yanked nor inside the cooldown. The workspace manifests asked for `1.0.229` only because
+it was current when they were written; both now ask for `1.0.228`. `serde_json` 1.0.157 needs
+`serde_core` 1.0.220 or later, so it is unaffected. Move to 1.0.230 or later once it is past the
+cooldown, or sooner if an advisory explains the yank.
+
+## `serde_json` 1.0.157 (security fix, taken out of cooldown)
+
+`serde_json` is a transitive dependency of `gpui-pre` (`gpui-pre`, `gpui-pre-http-client`,
+`gpui-pre-macos`, `schemars`) and a direct dependency of `ohmy_conformance`. The lockfile held
+1.0.154.
+
+RUSTSEC-2026-0649 ("Deserializing RawValue from Map skips JSON validation") was published
+against every version before 1.0.157: code that deserializes a `serde_json::value::RawValue`
+from a `Map<String, Value>` holding untrusted data could get a `RawValue` that is not one JSON
+value, which lets a caller splice extra keys into JSON it builds around it. The bug needs the
+`raw_value` feature, and `gpui-pre`, its HTTP client and its macOS backend all turn it on, so
+whether GPUI ever deserializes a `RawValue` from a `Map` could not be ruled out from ohmy's side.
+ohmy's own code never uses `RawValue`.
+
+On 2026-12-08 the lockfile moved to 1.0.157, published 47 hours earlier, so the resolve needed
+`CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`. The cooldown keeps fresh releases out of a
+fresh resolve in case one is malicious or broken; leaving a published advisory in a shipped
+dependency for five more days was judged the larger risk, on the user's decision.
+
+### Audit of the release
+
+- **The bytes are what was published.** Cargo checked the downloaded `.crate` against the
+  checksum in the registry index (`debc07d7…67eb9cc`), which is now the checksum in
+  `Cargo.lock`.
+- **The source change is the fix.** Seven files under `src/` changed (270 changed lines).
+  `RawValue::from_borrowed` and `from_owned` now parse the text and reject anything but one
+  JSON value with no surrounding whitespace, returning an error where they used to transmute
+  unchecked; the unchecked conversions are renamed `from_already_validated_*` and kept for the
+  constants and `to_owned`. The only `unsafe` lines in the diff are an existing
+  `from_utf8_unchecked` moved one indent level, and the existing transmutes under their new
+  names. Nothing added touches the file system, network, processes or environment.
+- **The build script changed and is benign.** `build.rs` now writes two generated modules,
+  `private.rs` and `private_test.rs`, into Cargo's `OUT_DIR` (a versioned `__private` module
+  re-export), and otherwise only prints `cfg` lines as before. It reads only Cargo's own
+  environment variables.
+
+The bump moves a transitive dependency only and is not a `gpui-pre` bump under the policy
+below.
+
 ## `pin-project-lite` 0.2.19 (yanked upstream, taken out of cooldown)
 
 `pin-project-lite` is a transitive dependency of `gpui-pre` (through
@@ -200,6 +249,57 @@ and the last fifteen commits are equally unsigned. So provenance cannot be check
 and the audit above is what stands in for it. Every other crate in the tree is covered by
 `cargo deny`, which rejects yanked versions — CI would have failed on the stale lockfile
 rather than let it ship.
+
+## The local mirror
+
+`gpui-pre` is published by a single maintainer, and crates.io lets an owner
+*delete* a published crate outright rather than only yank it. A crate is
+deletable when it was published less than 72 hours ago, or when it has a
+single owner, fewer than 1000 downloads a month, and no reverse dependencies.
+`gpui-pre` has roughly 1.03M downloads a month and reverse dependencies, so
+deletion is blocked today; a publisher disappearing is not.
+
+The defense is a local mirror: the `.crate` archives cargo already downloaded,
+kept outside git and verified against the SHA-256 in `Cargo.lock`.
+
+```sh
+# While crates.io still serves the family:
+cargo run -p ohmy_conformance --bin mirror_gpui -- sync
+
+# Check the mirror against the lockfile, with no network:
+cargo run -p ohmy_conformance --bin mirror_gpui -- verify
+```
+
+`mirror/gpui-pre/` holds one archive per family member (21 archives, 6.5 MB).
+Each is checked against the checksum `Cargo.lock` records, so the mirror is
+verifiable without trusting the mirror itself: a tampered archive fails the
+check.
+
+### Restoring from the mirror
+
+Cargo's offline resolution needs the index cache blob *and* the `.crate`
+archive, and the index blob cannot be reconstructed from the archive. So
+restoring archives into the registry cache is not enough on its own.
+
+What works with no registry artifacts at all is a path patch: cargo resolves
+the family from disk, and the `Cargo.lock` entries for the patched packages
+lose their registry source and checksum.
+
+```sh
+scripts/restore-gpui.sh
+
+cargo --config mirror/gpui-pre-patch.toml build --offline --workspace
+```
+
+The script is a shell script rather than a Rust tool on purpose. The Rust
+mirror tool lives in `ohmy_conformance`, which depends on `gpui-pre`, so it
+cannot be built in the situation the restore path exists for. The script needs
+only `tar` and a SHA-256 tool, both of which are present before any Rust build
+works.
+
+The patch changes how the family resolves, so cargo rewrites `Cargo.lock`.
+Restore the committed lockfile with `git checkout Cargo.lock` once crates.io
+serves `gpui-pre` again.
 
 ## Provenance
 

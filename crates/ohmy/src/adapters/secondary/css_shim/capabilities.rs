@@ -40,6 +40,8 @@ pub enum Capability {
     FieldSizing,
     /// `scroll-padding` and its longhands.
     ScrollPadding,
+    /// `scroll-snap-type`, `scroll-snap-align` and `scroll-snap-stop`.
+    ScrollSnap,
     /// `text-wrap`.
     TextWrap,
     /// `:valid`, `:invalid`, `:required` and `:optional`, from constraint validation.
@@ -50,7 +52,7 @@ pub enum Capability {
 
 impl Capability {
     /// Every capability, in declaration order.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::FocusWithin,
         Self::FocusVisible,
         Self::PlaceholderShown,
@@ -66,6 +68,7 @@ impl Capability {
         Self::AccentColor,
         Self::FieldSizing,
         Self::ScrollPadding,
+        Self::ScrollSnap,
         Self::TextWrap,
         Self::ConstraintValidation,
         Self::AppRegion,
@@ -86,6 +89,7 @@ impl Capability {
             }
             Self::ScrollDrivenAnimations | Self::StartingStyle => "T14 (css-animations)",
             Self::PositionSticky | Self::ScrollPadding => "T12 (document-input)",
+            Self::ScrollSnap => "T12 (document-input), known gap",
             Self::Counters | Self::TextWrap => "T08 (display-list builder), known gap",
             Self::ContainerQueries => "an optional container-query polyfill, known gap",
         }

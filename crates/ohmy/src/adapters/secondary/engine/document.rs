@@ -146,6 +146,9 @@ pub struct EngineDocument {
     /// A resolve has completed at least once. Geometry queries on a fresh document answer with
     /// empty boxes, but a display list built from it would be an empty list that looks valid.
     resolved: Cell<bool>,
+    /// What the last resolve and the last display list build cost, for a profile that says
+    /// which layer of a frame was slow. See [`EngineDocument::take_layer_cost`].
+    pub(super) layer_cost: Cell<crate::domain::frame_cost::LayerCost>,
     /// Copies of the fonts and images the display list builder has read (see `display_list`).
     pub(super) blobs: RefCell<super::display_list::BlobCache>,
     /// The CSS shim's state, or `None` for a document that reads CSS raw (see `shim`).
@@ -351,6 +354,7 @@ impl EngineDocument {
             poisoned: Cell::new(None),
             layout_stale: Cell::new(false),
             resolved: Cell::new(false),
+            layer_cost: Cell::default(),
             blobs: RefCell::default(),
             shim,
             secrets: super::password::Secrets::default(),
@@ -563,6 +567,16 @@ impl EngineDocument {
     /// password field the layout gave an editor is masked (see
     /// [`TextFieldState::masked`](super::TextFieldState::masked)).
     pub fn resolve(&mut self, now_seconds: f64) -> Result<(), EngineError> {
+        let started = std::time::Instant::now();
+        let result = self.resolve_inner(now_seconds);
+        let mut cost = self.layer_cost.get();
+        cost.resolve = started.elapsed();
+        self.layer_cost.set(cost);
+        result
+    }
+
+    /// The work [`resolve`](Self::resolve) does, without the timing.
+    fn resolve_inner(&mut self, now_seconds: f64) -> Result<(), EngineError> {
         self.work.check(&self.limits)?;
         let fetched = self.fetches.load(Ordering::Relaxed);
         let forms = self.forms_stale();
@@ -626,6 +640,10 @@ impl EngineDocument {
         if self.sync_svgs()? {
             self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
         }
+        // `font-optical-sizing` as cascaded, for the rule that sets the optical size.
+        if self.mirror_optical_sizing()? {
+            self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        }
         self.forms_synced();
         self.drained.set(fetched);
         self.layout_stale.set(false);
@@ -674,6 +692,17 @@ impl EngineDocument {
             || self
                 .guard("is_animating", |doc| doc.is_animating())
                 .unwrap_or(false)
+    }
+
+    /// What the last resolve and the last display list build cost, and leaves the counters at
+    /// zero so the next reading covers only the work done since.
+    ///
+    /// The paint layers are not counted here: they belong to the paint backend, which has its
+    /// own counters.
+    #[must_use]
+    pub fn take_layer_cost(&self) -> crate::domain::frame_cost::LayerCost {
+        self.layer_cost
+            .replace(crate::domain::frame_cost::LayerCost::default())
     }
 
     /// The limits this document was parsed under.

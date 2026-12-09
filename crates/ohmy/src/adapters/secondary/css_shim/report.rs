@@ -147,16 +147,64 @@ pub struct KeyframesRule {
     pub location: SourceLocation,
 }
 
-/// What a stylesheet asks of ohmy beyond what the engine runs, so the engine can skip the work
-/// for documents that ask for none of it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ShimFeatures {
+/// One thing a stylesheet can ask of ohmy beyond what the engine runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShimFeature {
     /// A declaration asks for a scroll-driven animation (`animation-timeline: scroll()`) or
     /// sets up a timeline (`scroll-timeline-name`).
-    pub scroll_driven: bool,
+    ScrollDriven,
     /// A transition has `allow-discrete`, so `display` may change part way through one.
-    pub allow_discrete: bool,
+    AllowDiscrete,
     /// A transition names `opacity` or a transform property, which ohmy can run without the
     /// engine.
-    pub bindable: bool,
+    Bindable,
+    /// A declaration sets `font-optical-sizing`, which the engine mirrors after each cascade
+    /// because Blitz does not apply it.
+    OpticalSizing,
+}
+
+impl ShimFeature {
+    const fn bit(self) -> u8 {
+        match self {
+            Self::ScrollDriven => 1,
+            Self::AllowDiscrete => 1 << 1,
+            Self::Bindable => 1 << 2,
+            Self::OpticalSizing => 1 << 3,
+        }
+    }
+}
+
+/// What a stylesheet asks of ohmy beyond what the engine runs, so the engine can skip the work
+/// for documents that ask for none of it.
+///
+/// ```
+/// # #[cfg(feature = "document")]
+/// # {
+/// use ohmy::adapters::secondary::css_shim::{ShimFeature, ShimFeatures};
+///
+/// let mut features = ShimFeatures::default();
+/// features.insert(ShimFeature::Bindable);
+/// assert!(features.contains(ShimFeature::Bindable));
+/// assert!(!features.contains(ShimFeature::ScrollDriven));
+/// # }
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ShimFeatures(u8);
+
+impl ShimFeatures {
+    /// True when the stylesheet asks for `feature`.
+    #[must_use]
+    pub const fn contains(self, feature: ShimFeature) -> bool {
+        self.0 & feature.bit() != 0
+    }
+
+    /// Records that the stylesheet asks for `feature`.
+    pub const fn insert(&mut self, feature: ShimFeature) {
+        self.0 |= feature.bit();
+    }
+
+    /// Adds everything `other` asks for.
+    pub const fn extend(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
 }

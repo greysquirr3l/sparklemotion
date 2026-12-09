@@ -23,6 +23,7 @@ pub mod compare;
 pub mod fixture;
 pub mod fonts;
 pub mod import;
+pub mod mirror;
 pub mod paint;
 pub mod render;
 pub mod report;

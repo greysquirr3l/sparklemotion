@@ -282,6 +282,16 @@ impl EngineDocument {
     /// [`LimitKind::DisplayPayload`] when the items, glyphs, shadow layers and gradient stops
     /// together would pass the payload limit.
     pub fn build_display_list(&self) -> Result<DisplayListBuild, EngineError> {
+        let started = std::time::Instant::now();
+        let result = self.build_display_list_inner();
+        let mut cost = self.layer_cost.get();
+        cost.build = started.elapsed();
+        self.layer_cost.set(cost);
+        result
+    }
+
+    /// The work [`build_display_list`](Self::build_display_list) does, without the timing.
+    fn build_display_list_inner(&self) -> Result<DisplayListBuild, EngineError> {
         self.check_resolved("build_display_list")?;
         let limits = self.limits;
         let image_budget = limits.max_total_image_pixels.saturating_mul(4);
