@@ -19,6 +19,18 @@
 //!
 //! Ties inside one collection file (`.ttc`) are already deterministic: the file's faces are
 //! always read in index order.
+//!
+//! On macOS the context also does two things Chrome does there, so `line-height: normal` and
+//! generic families lay out as in Chrome:
+//!
+//! - Chrome (as Safari does) makes Times, Helvetica and Courier taller than their fonts say: it
+//!   adds 15% of the rounded ascent and descent, rounded again, to the ascent, to match the
+//!   Windows fonts' metrics. Parley reads the font's own metrics, so those families are
+//!   registered again from copies of their files with a taller `hhea` ascender. A font file
+//!   cannot round per size as Chrome does, so each family's extra height is the value that
+//!   matches Chrome exactly at 16px and at most sizes from 9px to 48px, and is 1px short at the
+//!   others (see [`TALLER`]).
+//! - Chrome's `monospace` is Menlo; fontique's is Courier.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,18 +38,35 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
 use parley::FontContext;
-use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache, SourceKind};
-use read_fonts::{FontRef, TableProvider as _};
+use parley::fontique::{
+    Blob, Collection, CollectionOptions, GenericFamily, SourceCache, SourceKind,
+};
+use read_fonts::types::Tag;
+use read_fonts::{FileRef, FontRef, TableProvider as _};
 
-/// The font files of the families that need a fixed order, each family's files best first, with
-/// their bytes. Read once per process.
-static REORDERED: LazyLock<Vec<Blob<u8>>> = LazyLock::new(|| {
+/// The families Chrome on macOS sets taller than their fonts say, and how much higher their
+/// ascender is raised, in ems. Chrome adds `round(0.15 * (ascent + descent))` pixels to the
+/// rounded ascent; these are the constants, found by comparing both for every size from 9px to
+/// 48px, that match it exactly at 16px and at the most sizes otherwise.
+const TALLER: [(&str, f32); 3] = [("Helvetica", 0.1355), ("Times", 0.148), ("Courier", 0.144)];
+
+/// The system font files registered again with every document: the families that need a fixed
+/// order, each family's files best first, and on macOS the [`TALLER`] families' files, raised.
+/// Read once per process.
+static SYSTEM: LazyLock<Vec<Blob<u8>>> = LazyLock::new(|| {
     let mut collection = Collection::new(CollectionOptions {
         shared: false,
         system_fonts: true,
     });
-    let faces = system_faces(&mut collection);
+    let mut faces = system_faces(&mut collection);
     let mut blobs = Vec::new();
+    if cfg!(target_os = "macos") {
+        for bytes in taller(&faces, &|path| std::fs::read(path).ok()) {
+            blobs.push(Blob::new(Arc::new(bytes)));
+        }
+        // Their raised copies are already in a fixed order.
+        faces.retain(|face| TALLER.iter().all(|(family, _)| face.family != *family));
+    }
     for files in reorder(&faces, &|path| std::fs::read(path).ok()) {
         for (_, bytes) in files {
             blobs.push(Blob::new(Arc::new(bytes)));
@@ -76,7 +105,7 @@ pub(super) fn font_context() -> FontContext {
         system_fonts: true,
     });
     collection.register_fonts(Blob::new(Arc::new(blitz_dom::BULLET_FONT)), None);
-    for blob in REORDERED.iter() {
+    for blob in SYSTEM.iter() {
         collection.register_fonts(blob.clone(), None);
     }
     for blob in BUNDLED
@@ -85,6 +114,9 @@ pub(super) fn font_context() -> FontContext {
         .iter()
     {
         collection.register_fonts(blob.clone(), None);
+    }
+    if cfg!(target_os = "macos") {
+        chrome_generics(&mut collection);
     }
     FontContext {
         source_cache: SourceCache::new_shared(),
@@ -195,9 +227,179 @@ fn reorder(
     out
 }
 
+/// Points the generic families at the families Chrome on macOS uses: `monospace` at Menlo
+/// first, and each generic at the registered family of a name (a raised [`TALLER`] copy) rather
+/// than the system one, since the generic lists hold the system families' ids.
+fn chrome_generics(collection: &mut Collection) {
+    let generics = [
+        GenericFamily::Serif,
+        GenericFamily::SansSerif,
+        GenericFamily::Monospace,
+        GenericFamily::Cursive,
+        GenericFamily::Fantasy,
+        GenericFamily::SystemUi,
+        GenericFamily::UiSerif,
+        GenericFamily::UiSansSerif,
+        GenericFamily::UiMonospace,
+    ];
+    for generic in generics {
+        // The ids are copied out first: naming them borrows the collection again.
+        let mut ids = Vec::new();
+        ids.extend(collection.generic_families(generic));
+        let mut names: Vec<String> = ids
+            .into_iter()
+            .filter_map(|id| collection.family_name(id).map(str::to_owned))
+            .collect();
+        if generic == GenericFamily::Monospace {
+            names.retain(|name| name != "Menlo");
+            names.insert(0, "Menlo".to_owned());
+        }
+        let resolved: Vec<_> = names
+            .iter()
+            .filter_map(|name| collection.family_id(name))
+            .collect();
+        if !resolved.is_empty() {
+            collection.set_generic_families(generic, resolved.into_iter());
+        }
+    }
+}
+
+/// The files of the [`TALLER`] families, read with `read` and raised. A file that also holds
+/// another family's faces is left alone: registering it would make a partial copy of that
+/// family that hides the rest of it.
+fn taller(faces: &[Face], read: &dyn Fn(&Path) -> Option<Vec<u8>>) -> Vec<Vec<u8>> {
+    let mut owners: BTreeMap<&Path, BTreeSet<&str>> = BTreeMap::new();
+    for face in faces {
+        owners.entry(&face.path).or_default().insert(&face.family);
+    }
+    let mut out = Vec::new();
+    for (family, extra) in TALLER {
+        let files: BTreeSet<&Path> = faces
+            .iter()
+            .filter(|face| face.family == family)
+            .map(|face| face.path.as_path())
+            .collect();
+        for path in files {
+            if owners.get(path).is_some_and(|o| o.len() > 1) {
+                continue;
+            }
+            let Some(mut bytes) = read(path) else {
+                continue;
+            };
+            if raise_ascender(&mut bytes, extra) {
+                out.push(bytes);
+            }
+        }
+    }
+    out
+}
+
+/// Raises the `hhea` ascender of every face in `bytes` (a font file or collection) by `extra`
+/// ems. False when the file cannot be read as a font or a face has no `head` or `hhea`.
+fn raise_ascender(bytes: &mut [u8], extra: f32) -> bool {
+    let hhea = Tag::new(b"hhea");
+    let mut edits: Vec<(usize, i16)> = Vec::new();
+    {
+        let Ok(file) = FileRef::new(bytes) else {
+            return false;
+        };
+        for font in file.fonts() {
+            let Ok(font) = font else {
+                return false;
+            };
+            let (Ok(head), Ok(table)) = (font.head(), font.hhea()) else {
+                return false;
+            };
+            let Some(record) = font
+                .table_directory
+                .table_records()
+                .iter()
+                .find(|r| r.tag() == hhea)
+            else {
+                return false;
+            };
+            // The ascender follows the table's 4-byte version.
+            let Ok(at) = usize::try_from(record.offset()).map(|o| o.saturating_add(4)) else {
+                return false;
+            };
+            let units = (extra * f32::from(head.units_per_em())).round();
+            let raised = f32::from(table.ascender().to_i16()) + units;
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "clamped to the i16 range first"
+            )]
+            let raised = raised.clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16;
+            if !edits.iter().any(|(offset, _)| *offset == at) {
+                edits.push((at, raised));
+            }
+        }
+    }
+    for (at, value) in edits {
+        let Some(slot) = bytes.get_mut(at..at.saturating_add(2)) else {
+            return false;
+        };
+        slot.copy_from_slice(&value.to_be_bytes());
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ascender_rises_by_the_given_share_of_the_em() {
+        let mut bytes = blitz_dom::BULLET_FONT.to_vec();
+        let before = FontRef::new(&bytes)
+            .and_then(|f| Ok((f.head()?.units_per_em(), f.hhea()?.ascender().to_i16())))
+            .expect("the bullet font has head and hhea");
+        assert!(raise_ascender(&mut bytes, 0.15));
+        let after = FontRef::new(&bytes)
+            .and_then(|f| f.hhea())
+            .map(|h| h.ascender().to_i16())
+            .expect("still a font");
+        let expected = (0.15 * f32::from(before.0)).round();
+        assert!((f32::from(after - before.1) - expected).abs() < f32::EPSILON);
+        assert!(!raise_ascender(&mut [0_u8; 8], 0.15));
+    }
+
+    #[test]
+    fn a_file_shared_with_another_family_is_not_raised() {
+        let faces = [
+            face("Helvetica", "/h.ttc", "a"),
+            face("Times", "/shared.ttc", "a"),
+            face("Other", "/shared.ttc", "b"),
+        ];
+        let read = |path: &Path| {
+            (path == Path::new("/h.ttc") || path == Path::new("/shared.ttc"))
+                .then(|| blitz_dom::BULLET_FONT.to_vec())
+        };
+        assert_eq!(taller(&faces, &read).len(), 1);
+    }
+
+    /// Helvetica at 16px: Chrome's line is 18px with the baseline 14px down (12 + 2 of the
+    /// extra 15%), where the font alone gives 16 and 12.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn helvetica_is_as_tall_as_in_chrome_at_16px() {
+        let Ok(mut bytes) = std::fs::read("/System/Library/Fonts/Helvetica.ttc") else {
+            return;
+        };
+        assert!(raise_ascender(&mut bytes, 0.1355));
+        let font = FileRef::new(&bytes)
+            .ok()
+            .and_then(|f| f.fonts().next())
+            .and_then(Result::ok)
+            .expect("Helvetica parses");
+        let em = f32::from(font.head().expect("head").units_per_em());
+        let hhea = font.hhea().expect("hhea");
+        let px = |units: i16| (f32::from(units) / em * 16.0).round();
+        assert_eq!(px(hhea.ascender().to_i16()), 14.0);
+        assert_eq!(
+            px(hhea.ascender().to_i16()) + px(-hhea.descender().to_i16()),
+            18.0
+        );
+    }
 
     fn face(family: &str, path: &str, attributes: &str) -> Face {
         Face {

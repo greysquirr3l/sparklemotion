@@ -150,7 +150,13 @@ together they cause most of the visible differences.
 - **Scrollbar thumbs at rest:** overlay scrollbar thumbs paint at rest, including spurious
   horizontal ones (carousel, collapsing header, card shine, orb). macOS overlay scrollbars hide
   until scrolled. This overlaps the uncommitted `horizontal_scroll.rs` work.
-- **`line-height: normal`:** a little tighter than Chrome everywhere (systemic, low priority).
+- **`line-height: normal`:** **Fixed 2026-12-09** for the families that differed. Chrome on
+  macOS makes Times, Helvetica and Courier 15% taller than their fonts say (a WebKit quirk), and
+  its `monospace` is Menlo where fontique's is Courier. ohmy registers copies of those three
+  families with a raised ascender and maps `monospace` to Menlo: every line box of a test page
+  (sans, serif, mono, 16 and 24px) now matches Chrome to the pixel (23.0% to 4.4% different;
+  the rest is form-control sizing). A font file cannot round per size as Chrome does, so a
+  few sizes (not 16px) are 1px short.
 - **Data URLs:** ohmy decodes `data:` SVG URLs with an unescaped `#` that Chrome rejects
   (lazy-loading page). It is more lenient than the spec; decide whether that is wanted.
 

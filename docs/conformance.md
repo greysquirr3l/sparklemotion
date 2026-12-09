@@ -158,27 +158,27 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `wpt/css/css-grid/abspos/grid-abspos-staticpos-justify-self-vertWM-002.html` | fail: 2440 pixels differ, by up to 255 |
 | `wpt/css/css-grid/abspos/positioned-grid-items-019.html` | pass |
 | `wpt/css/css-grid/alignment/grid-content-distribution-with-collapsed-tracks-014.html` | pass |
-| `wpt/css/css-grid/alignment/self-baseline/grid-self-baseline-005.html` | fail: 187351 pixels differ, by up to 255 |
+| `wpt/css/css-grid/alignment/self-baseline/grid-self-baseline-005.html` | fail: 187063 pixels differ, by up to 255 |
 | `wpt/css/css-grid/grid-definition/grid-auto-fit-empty-repeat-range-001.html` | pass |
 | `wpt/css/css-grid/grid-items/grid-inline-z-axis-ordering-overlapped-items-003.html` | fail: 754 pixels differ, by up to 183 |
 | `wpt/css/css-grid/grid-items/grid-layout-z-order-b.html` | pass |
 | `wpt/css/css-grid/grid-lanes/abspos/column-grid-lanes-oof-fill-reverse-003.tentative.html` | fail: 2400 pixels differ, by up to 255 |
-| `wpt/css/css-grid/grid-lanes/alignment/column-fill-reverse-dense-packing-align-items-multi-span-003.tentative.html` | fail: 352563 pixels differ, by up to 255 |
-| `wpt/css/css-grid/grid-lanes/alignment/row-fill-reverse-justify-content-indefinite-size-001.tentative.html` | fail: 29011 pixels differ, by up to 211 |
-| `wpt/css/css-grid/grid-lanes/baseline/grid-lanes-grid-item-self-baseline-002a.html` | fail: 91802 pixels differ, by up to 255 |
-| `wpt/css/css-grid/grid-lanes/intrinsic-sizing/grid-lanes-intrinsic-sizing-rows-001-mix1.html` | fail: 23587 pixels differ, by up to 255 |
+| `wpt/css/css-grid/grid-lanes/alignment/column-fill-reverse-dense-packing-align-items-multi-span-003.tentative.html` | fail: 352742 pixels differ, by up to 255 |
+| `wpt/css/css-grid/grid-lanes/alignment/row-fill-reverse-justify-content-indefinite-size-001.tentative.html` | fail: 28902 pixels differ, by up to 211 |
+| `wpt/css/css-grid/grid-lanes/baseline/grid-lanes-grid-item-self-baseline-002a.html` | fail: 91815 pixels differ, by up to 255 |
+| `wpt/css/css-grid/grid-lanes/intrinsic-sizing/grid-lanes-intrinsic-sizing-rows-001-mix1.html` | fail: 24339 pixels differ, by up to 255 |
 | `wpt/css/css-grid/grid-lanes/item-placement/dense-packing/row-fill-reverse-dense-packing-definite-size-001.tentative.html` | fail: 95454 pixels differ, by up to 255 |
 | `wpt/css/css-grid/grid-lanes/overflow/grid-lanes-overflow-reverse-003.tentative.html` | fail: 25250 pixels differ, by up to 255 |
-| `wpt/css/css-grid/grid-lanes/subgrid/grid-lanes-subgridded-to-grid-lanes/row/grid-lanes-subgrid-002a.html` | fail: 50745 pixels differ, by up to 255 |
-| `wpt/css/css-grid/grid-lanes/subgrid/grid-subgridded-to-grid-lanes/column/grid-lanes-subgrid-002f.html` | fail: 62948 pixels differ, by up to 255 |
+| `wpt/css/css-grid/grid-lanes/subgrid/grid-lanes-subgridded-to-grid-lanes/row/grid-lanes-subgrid-002a.html` | fail: 50747 pixels differ, by up to 255 |
+| `wpt/css/css-grid/grid-lanes/subgrid/grid-subgridded-to-grid-lanes/column/grid-lanes-subgrid-002f.html` | fail: 62960 pixels differ, by up to 255 |
 | `wpt/css/css-grid/grid-lanes/subgrid/grid-subgridded-to-grid-lanes/line-names/column-line-names-013.html` | pass |
 | `wpt/css/css-grid/grid-lanes/subgrid/grid-subgridded-to-grid-lanes/track-sizing/column-subgrid-extra-margin-007.html` | fail: 20880 pixels differ, by up to 255 |
-| `wpt/css/css-grid/grid-lanes/tentative/item-placement/column-reverse-dense-packing-multi-span-001.html` | fail: 106302 pixels differ, by up to 255 |
+| `wpt/css/css-grid/grid-lanes/tentative/item-placement/column-reverse-dense-packing-multi-span-001.html` | fail: 106306 pixels differ, by up to 255 |
 | `wpt/css/css-grid/grid-lanes/track-sizing/auto-repeat/intrinsic-auto-repeat/column-auto-repeat-auto-033.html` | pass |
 | `wpt/css/css-grid/grid-lanes/track-sizing/auto-repeat/intrinsic-auto-repeat/row-auto-repeat-minmax-003.html` | fail: 3000 pixels differ, by up to 86 |
 | `wpt/css/css-grid/grid-model/grid-first-letter-001.html` | pass |
-| `wpt/css/css-grid/layout-algorithm/grid-item-margin-auto-columns-rows-vertical-rtl-001.html` | fail: 42800 pixels differ, by up to 255 |
-| `wpt/css/css-grid/subgrid/grid-gap-smaller-001.html` | fail: 131879 pixels differ, by up to 255 |
+| `wpt/css/css-grid/layout-algorithm/grid-item-margin-auto-columns-rows-vertical-rtl-001.html` | fail: 46348 pixels differ, by up to 255 |
+| `wpt/css/css-grid/subgrid/grid-gap-smaller-001.html` | fail: 131873 pixels differ, by up to 255 |
 
 ### css-text
 
@@ -206,7 +206,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `wpt/css/css-text/white-space/text-wrap-balance-bidi-002.html` | fail: 1643 pixels differ, by up to 255 |
 | `wpt/css/css-text/white-space/trailing-ideographic-space-028.html` | pass |
 | `wpt/css/css-text/white-space/white-space-intrinsic-size-015.html` | pass |
-| `wpt/css/css-text/white-space/white-space-trim-wrap.html` | fail: 882 pixels differ, by up to 255 |
+| `wpt/css/css-text/white-space/white-space-trim-wrap.html` | fail: 859 pixels differ, by up to 255 |
 | `wpt/css/css-text/word-break/word-break-break-all-024.html` | fail: 142 pixels differ, by up to 110 |
 | `wpt/css/css-text/word-space-transform/word-space-transform-010.html` | fail: 38876 pixels differ, by up to 255 |
 
@@ -253,7 +253,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `chrome/effects/backdrop-filter-root.html` | pass |
 | `chrome/effects/backdrop-filter.html` | fail: 76996 pixels differ, by up to 151 |
 | `chrome/effects/blend-modes.html` | fail: 435 pixels differ, by up to 9 |
-| `chrome/effects/borders.html` | fail: 2109 pixels differ, by up to 255 |
+| `chrome/effects/borders.html` | fail: 1569 pixels differ, by up to 73 |
 | `chrome/effects/box-shadows.html` | fail: 5664 pixels differ, by up to 18 |
 | `chrome/effects/clips.html` | fail: 5399 pixels differ, by up to 221 |
 | `chrome/effects/fills.html` | fail: 477 pixels differ, by up to 75 |
@@ -299,7 +299,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 
 | Fixture | Raster route | Native route |
 |---|---|---|
-| `paint/borders.json` | pass | fail: 3760 pixels differ, by up to 255 |
+| `paint/borders.json` | pass | fail: 3892 pixels differ, by up to 255 |
 | `paint/clips-opacity.json` | pass | fail: 13305 pixels differ, by up to 255 |
 | `paint/effects.json` | pass | fail: 9996 pixels differ, by up to 235 |
 | `paint/fills.json` | pass | fail: 8904 pixels differ, by up to 147 |
