@@ -128,10 +128,10 @@ What T07 did not finish, and the gaps it leaves open. T27 closes this section.
 - `cargo deny` checks advisories, licenses, and sources on every change. Advisory
   ignores in `deny.toml` carry a reason and a date.
 - Cargo's `registry.global-min-publish-age` holds fresh resolves to releases at
-  least seven days old. The one exception is `pin-project-lite` 0.2.19, taken
-  out of cooldown on 2026-12-02 because upstream yanked every earlier version
-  in the same hour; `docs/dependency-pins.md` records why that is the lesser
-  risk.
+  least seven days old. Two releases were taken early, each recorded with an
+  audit in `docs/dependency-pins.md`: `pin-project-lite` 0.2.19 on 2026-12-02,
+  because upstream yanked every earlier version in the same hour, and
+  `serde_json` 1.0.157 on 2026-12-08, the fix for RUSTSEC-2026-0649.
 - GitHub Actions run with `contents: read` unless a job needs more, third-party
   actions are pinned by commit SHA, and no workflow uses `pull_request_target`
   or `workflow_run` chains.
