@@ -276,5 +276,14 @@ fn a_scale_change_alone_keeps_transforms_in_css_pixels() {
             "at scale {scale}: {}",
             shift(&doc)
         );
+        // Asked again before the next layout, as transitions ask what an element showed: the
+        // answer may not lean on a copy made at the old scale. It once came out doubled.
+        let next = if scale > 1.5 { 1.0 } else { 2.0 };
+        doc.set_media(at(next)).expect("media");
+        assert!(
+            (shift(&doc) - 30.0).abs() < 0.01,
+            "from scale {scale} to {next} before a resolve: {}",
+            shift(&doc)
+        );
     }
 }

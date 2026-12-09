@@ -198,6 +198,7 @@ pub fn clip_bounds(shape: &ClipShape) -> Option<Rect> {
         ClipShape::Rect(rect) => Some(*rect),
         ClipShape::Rounded(rounded) => Some(rounded.rect),
         ClipShape::Path(path) => path.bounds(),
+        ClipShape::Text(text) => Some(text.bounds),
     }
 }
 
@@ -406,6 +407,18 @@ pub fn translated(item: &DisplayItem, dx: f32, dy: f32) -> DisplayItem {
                 ClipShape::Rect(r) => ClipShape::Rect(rect(*r)),
                 ClipShape::Rounded(r) => ClipShape::Rounded(rounded(*r)),
                 ClipShape::Path(p) => ClipShape::Path(path(p)),
+                ClipShape::Text(t) => ClipShape::Text(crate::domain::clip::TextClip {
+                    runs: t
+                        .runs
+                        .iter()
+                        .map(|run| {
+                            let mut run = run.clone();
+                            run.origin = point(run.origin);
+                            run
+                        })
+                        .collect(),
+                    bounds: rect(t.bounds),
+                }),
             };
             DisplayItem::PushClip(i)
         }

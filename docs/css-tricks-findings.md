@@ -21,7 +21,7 @@ again; "likely location" means the code was read but not changed.
   the other gaps were not hidden behind missing text.
 - Evidence (left ohmy, right Chrome): `/tmp/ak-out/*.sbs.png` (as written) and
   `/tmp/ak-out-h/*.sbs.png` (Helvetica). The extracted pages are in `/tmp/ak-pages*`, the survey
-  program is `/tmp/ak_survey.rs` (an example for `ohmy_conformance`), and the minimal pages are in
+  was run with `cargo run -p ohmy_conformance --bin survey`, and the minimal pages are in
   `/tmp/ak-min*`, `/tmp/ak-z`, `/tmp/ak-tr*`, `/tmp/ak-sc`, `/tmp/ak-cp`, `/tmp/ak-b`.
 
 ## Part 1: bugs in what ohmy already claims to do (fix these first)
@@ -145,13 +145,18 @@ together they cause most of the visible differences.
   `box-sizing: border-box` in Blitz's UA sheet, so `width: 100%` plus padding overflows (seen in
   color-mix). Chrome's UA also gives buttons a 13.33px font. Add both to the shim's UA `FORMS`
   sheet (`engine/shim.rs:43`).
-- **`background-clip: text` fallback misses cases:** the T08 detector misses inline elements
-  (`.para span`: grey slabs, no diagnostic) and pseudo-elements (`.aurora::before`: a blurred
-  block).
+- **`background-clip: text` fallback misses cases:** fixed 2026-12-09; elements are now
+  found from their computed style, inline elements and pseudo-elements included (see Part 2).
 - **Scrollbar thumbs at rest:** overlay scrollbar thumbs paint at rest, including spurious
   horizontal ones (carousel, collapsing header, card shine, orb). macOS overlay scrollbars hide
   until scrolled. This overlaps the uncommitted `horizontal_scroll.rs` work.
-- **`line-height: normal`:** a little tighter than Chrome everywhere (systemic, low priority).
+- **`line-height: normal`:** **Fixed 2026-12-09** for the families that differed. Chrome on
+  macOS makes Times, Helvetica and Courier 15% taller than their fonts say (a WebKit quirk), and
+  its `monospace` is Menlo where fontique's is Courier. ohmy registers copies of those three
+  families with a raised ascender and maps `monospace` to Menlo: every line box of a test page
+  (sans, serif, mono, 16 and 24px) now matches Chrome to the pixel (23.0% to 4.4% different;
+  the rest is form-control sizing). A font file cannot round per size as Chrome does, so a
+  few sizes (not 16px) are 1px short.
 - **Data URLs:** ohmy decodes `data:` SVG URLs with an unescaped `#` that Chrome rejects
   (lazy-loading page). It is more lenient than the spec; decide whether that is wanted.
 
@@ -161,11 +166,11 @@ The "Pages" column counts pages whose effect depends on the feature.
 
 | Feature | Pages | What happens now | What it would take |
 |---|---|---|---|
-| Placeholder text | 3+ | Never painted; only `:placeholder-shown` matching uses it | Paint the `placeholder` attribute in the builder when the value is empty, in `::placeholder` style (colour, font) |
-| SVG styled by document CSS (`fill`, `stroke`, `stroke-dasharray/-dashoffset`, `stroke-width`) | 4 (SVG logos, animated checkbox, squircle dot, button arrows) | Ignored; Stylo's servo build has no such properties, so icons paint black and filled | Shim moves these declarations to inherited `--ohmy-fill`, `--ohmy-stroke` and so on (the `accent-color` pattern). `engine/svg.rs`, which already serialises after the cascade, writes them as presentation attributes per element. Keyframes on them then animate through the same channel |
-| `background-clip: text` | 3 | Unsupported (Stylo drops it); text invisible or a block | Shim keeps it as `--ohmy-background-clip: text`. Builder emits the background layers clipped by the element's glyph runs (raster path clip from the outlines; needs bug 1 fixed). Fixes the detector gaps above |
+| Placeholder text | 3+ | **Fixed 2026-12-09.** An empty field's placeholder is laid out with a copy of its editor and painted in Chrome's `#757575`, or the colour of an author `::placeholder` rule (moved onto the field by the shim). `opacity`, `font-style` and `font-weight` are read too, and placeholders find `@font-face` fonts under the rule's family name (WOFF included), through a font collection shared with Blitz | Done |
+| SVG styled by document CSS (`fill`, `stroke`, `stroke-dasharray/-dashoffset`, `stroke-width`) | 4 (SVG logos, animated checkbox, squircle dot, button arrows) | **Fixed 2026-12-09.** Stylo does compute these (the earlier note was wrong; only `paint-order` fails to parse). `engine/svg.rs` writes the computed values into each element's `style` where CSS sets them, and copies `url(#id)` and `href="#id"` targets from other `<svg>`s of the page into the drawing | Done |
+| `background-clip: text` | 3 | **Fixed 2026-12-09.** The shim keeps it as `--ohmy-background-clip: text`; the builder paints the background cut to the element's glyph runs (`ClipShape::Text`), for blocks, inline elements (sliced across lines) and blocks with nested text. The scroll-highlight page now matches Chrome. The `background` shorthand's `text` keyword and per-layer lists (`padding-box, text`) are read | Done |
 | `background-clip: border-area` | 1 | Parsed, but painted as `border-box` (`background.rs:41`, `_ => Border`), no diagnostic | Clip the layer to the border ring (rounded border box minus padding box, even-odd), respecting dashes later |
-| Dashed and dotted borders | 3 | Drawn solid (T10 raster note), including rounded dashed circles | Dash the ring path in the rasteriser; GPUI's quad cannot |
+| Dashed and dotted borders | 3 | **Fixed 2026-12-09.** Uniform dashed borders stay on GPUI's native dashed quad. The rasteriser now draws dotted (round dots from 3px, square below), dashed (in mixed borders), double, groove, ridge, inset and outset, each side in its mitred part of the ring, with Chrome's shading (`#888` gives `#343434` and `#dddddd`). A test page of all of them went from 3.1% to 1.0% different from Chrome. GPUI's quad dashes 2 on, 1 off at any width, where Chrome dashes 3 on, 2 off below 3px, so thinner dashed borders are rasterised; dashed sides with square corners are laid out per side as Chrome does, a dash at each end and the gaps fitted. GPUI rounds its dash count down where Chrome takes the nearest, so a dashed border stays native only when the counts agree. Square dots (to 3px) follow Chrome's pixel layout: a dot at each end and gaps one width wide. Rounded corners keep their arcs and dash the whole centre line from the end of the top-left corner, as Blink does. Pages: dashed 1.1% to 0.2%, dotted 4.3% to 1.3%, rounded dashed and dotted 3.7% to 2.5% (sub-pixel offsets along the arcs). Cost, measured with `cargo bench -p ohmy --features raster-effects --bench raster` on a 320 by 200 box: a thin dashed or dotted border rasterises in 0.22 to 0.27 ms at 1x and 0.63 to 0.65 ms at 2x (6px round dots 0.38 and 0.87 ms), about 1.4 times the rasteriser's solid ring. The output is cached, so this is paid when the border first paints or changes, not every frame; twenty such boxes appearing at once take about 13 ms at 2x | Done |
 | Counters (`counter-reset/increment`, `counter()`) | 1 | Ignored (matrix row, T08), so the animated `@property` counter shows `%` only | Compute counters in tree order during the resolve and substitute `counter()` in generated content |
 | `list-style-type` beyond disc/circle/square/decimal/alpha | 2 | Blitz `layout/list.rs::marker_for_style` falls back to `□` (CJK formal and informal) | Generate marker text in ohmy for the CSS Counter Styles predefined set, or patch Blitz upstream |
 | Symbol font fallback (✦ ✕ ✓ ⏮ ▶ ⏭ →) | 4 | Wrong or `.notdef`-like glyphs | Check `engine/fonts.rs`'s deterministic `FontContext` fallback chain; it likely lacks system symbol fonts (Apple Symbols, Menlo, Apple Color Emoji). Needs a minimal repro first |

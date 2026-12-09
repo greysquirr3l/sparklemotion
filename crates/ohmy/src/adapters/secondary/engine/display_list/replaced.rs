@@ -234,7 +234,10 @@ pub(super) fn special_text(ctx: &mut Ctx<'_>, node: &Node, content: Point) {
         if let Some(style) = &style {
             super::caret::under(ctx, node, style, &input.editor, origin);
         }
-        text::emit_layout(ctx, layout, node.id, origin);
+        // An empty field shows its placeholder where the value would be.
+        if !super::placeholder::paint(ctx, node, input, origin) {
+            text::emit_layout(ctx, layout, node.id, origin);
+        }
         if let Some(style) = &style {
             super::caret::over(ctx, node, style, &input.editor, origin);
         }

@@ -70,6 +70,8 @@ struct Walker<'a> {
     selectors: Vec<(usize, usize)>,
     /// The headers of the group rules around the current block, outermost first.
     conditions: Vec<(usize, usize)>,
+    /// Inside a `::placeholder` rule, whose declarations style the placeholder, not the field.
+    in_placeholder: bool,
 }
 
 /// Walks `css` as a block of `body` statements.
@@ -82,6 +84,7 @@ pub(super) fn run(css: &str, env: ShimEnvironment, limits: &ShimLimits, body: Bo
         max_rewrites: limits.max_rewrites,
         rules: 0,
         frozen: false,
+        in_placeholder: false,
         walked: Walked::default(),
         selectors: Vec::new(),
         conditions: Vec::new(),
@@ -91,6 +94,61 @@ pub(super) fn run(css: &str, env: ShimEnvironment, limits: &ShimLimits, body: Bo
     let mut found = walker.walked;
     found.edits.sort_by_key(|e| (e.start, e.end));
     found
+}
+
+/// Where a declaration value names the `text` keyword (outside functions and blocks), and in
+/// which of its comma-separated layers.
+struct TextScan {
+    /// The byte range of each `text`, in the value.
+    keywords: Vec<(usize, usize)>,
+    /// The layers, from 0, that name it.
+    text_layers: Vec<usize>,
+    /// How many layers the value has.
+    layers: usize,
+    /// The last box keyword of each layer: its clip, in `background` and `background-clip`.
+    boxes: Vec<Option<&'static str>>,
+}
+
+fn text_keywords(value: &str) -> TextScan {
+    let mut parser = Parser::new(value);
+    let mut scan = TextScan {
+        keywords: Vec::new(),
+        text_layers: Vec::new(),
+        layers: 1,
+        boxes: vec![None],
+    };
+    loop {
+        let start = parser.position().byte_index();
+        let Ok(token) = parser.next_including_whitespace_and_comments().cloned() else {
+            break;
+        };
+        match &token {
+            Token::Ident(name) if name.eq_ignore_ascii_case("text") => {
+                scan.keywords.push((start, parser.position().byte_index()));
+                let layer = scan.layers.saturating_sub(1);
+                if !scan.text_layers.contains(&layer) {
+                    scan.text_layers.push(layer);
+                }
+            }
+            Token::Ident(name) => {
+                let named = ["border-box", "padding-box", "content-box"]
+                    .into_iter()
+                    .find(|b| name.eq_ignore_ascii_case(b));
+                if let Some(found) = named
+                    && let Some(slot) = scan.boxes.last_mut()
+                {
+                    *slot = Some(found);
+                }
+            }
+            Token::Comma => {
+                scan.layers = scan.layers.saturating_add(1);
+                scan.boxes.push(None);
+            }
+            open if opens_block(open) && !skip_block(&mut parser) => break,
+            _ => {}
+        }
+    }
+    scan
 }
 
 /// True for a token that opens a block: `(`, `[`, `{` or a function.
@@ -261,6 +319,15 @@ impl Walker<'_> {
             return;
         }
         let lower = name.to_ascii_lowercase();
+        if self.in_placeholder {
+            // The rule now selects the field; its declarations style the placeholder.
+            self.edit(Edit::owned(
+                name_span.0,
+                name_span.1,
+                format!("{}{lower}", super::properties::PLACEHOLDER_PREFIX),
+            ));
+            return;
+        }
         let value = self.css.get(colon_end..end).unwrap_or_default();
         if super::properties::declaration_capability(&lower, value)
             == Some(super::Capability::ScrollDrivenAnimations)
@@ -287,7 +354,9 @@ impl Walker<'_> {
                 self.walked.features.insert(ShimFeature::Bindable);
             }
         }
-        if self.font_variation(&lower, name_span, colon_end, end) {
+        if self.font_variation(&lower, name_span, colon_end, end)
+            || self.background_clip(&lower, name_span, colon_end, end)
+        {
             return;
         }
         let moves = dropped_property(&lower).is_some()
@@ -300,6 +369,93 @@ impl Walker<'_> {
                 format!("{MOVED_PREFIX}{lower}"),
             ));
         }
+    }
+
+    /// `background-clip`, `-webkit-background-clip` and the `background` shorthand. True when
+    /// the declaration was one of them.
+    ///
+    /// Stylo's servo build has no `text` value, so it drops a declaration that names it and
+    /// the background paints as a block. A declaration whose value has the `text` keyword gains
+    /// `--ohmy-background-clip` with one entry per layer, `text` or not, for the display list
+    /// builder, so `padding-box, text` clips only the second layer to text. `background` keeps
+    /// the rest of its value for the engine, without `text`.
+    ///
+    /// It also sets the real `background-clip` to the layers' boxes (`text` standing for
+    /// `border-box`, the box the text clip is drawn over), repeated to
+    /// [`CLIP_TEXT_LAYERS`](super::properties::CLIP_TEXT_LAYERS) entries: a list no real
+    /// background has. Any later `background` or `background-clip` that wins the cascade, from
+    /// any stylesheet or `style` attribute, replaces that list, and the builder clips to text
+    /// only while it is still there. So other declarations need no rewrite.
+    fn background_clip(
+        &mut self,
+        lower: &str,
+        name_span: (usize, usize),
+        colon_end: usize,
+        end: usize,
+    ) -> bool {
+        use super::properties::{BACKGROUND_CLIP_PROPERTY, CLIP_TEXT_LAYERS};
+        let shorthand = match lower {
+            "background-clip" | "-webkit-background-clip" => false,
+            "background" => true,
+            _ => return false,
+        };
+        let raw = self.css.get(colon_end..end).unwrap_or_default();
+        let scan = text_keywords(raw);
+        if scan.keywords.is_empty() {
+            return true;
+        }
+        self.walked.features.insert(ShimFeature::BackgroundClipText);
+        let (_, important) = extract::split_important(raw.trim());
+        let important = if important { "!important" } else { "" };
+        let boxes: Vec<&str> = (0..CLIP_TEXT_LAYERS)
+            .map(|i| {
+                let layer = i.checked_rem(scan.layers).unwrap_or(0);
+                if scan.text_layers.contains(&layer) {
+                    "border-box"
+                } else {
+                    scan.boxes
+                        .get(layer)
+                        .copied()
+                        .flatten()
+                        .unwrap_or("border-box")
+                }
+            })
+            .collect();
+        let clip = boxes.join(",");
+        if shorthand {
+            for &(start, stop) in &scan.keywords {
+                self.edit(Edit::fixed(colon_end + start, colon_end + stop, ""));
+            }
+            self.edit(Edit::owned(
+                end,
+                end,
+                format!(";background-clip:{clip}{important}"),
+            ));
+        } else {
+            // The prefixed name may be one Stylo does not know.
+            if lower == "-webkit-background-clip" {
+                self.edit(Edit::fixed(name_span.0, name_span.1, "background-clip"));
+            }
+            self.edit(Edit::owned(colon_end, end, format!("{clip}{important}")));
+        }
+        let layers: Vec<&str> = (0..scan.layers)
+            .map(|layer| {
+                if scan.text_layers.contains(&layer) {
+                    "text"
+                } else {
+                    "border-box"
+                }
+            })
+            .collect();
+        self.edit(Edit::owned(
+            end,
+            end,
+            format!(
+                ";{BACKGROUND_CLIP_PROPERTY}:{}{important}",
+                layers.join(",")
+            ),
+        ));
+        true
     }
 
     /// The declarations behind `font-optical-sizing: auto` (see
@@ -388,9 +544,49 @@ impl Walker<'_> {
                 self.edit(Edit::fixed(f.start, f.end, f.mirrored.selector));
             }
         }
+        let placeholder = !bad && self.placeholder_selectors(prelude);
+        let outer = self.in_placeholder;
+        self.in_placeholder = outer || placeholder;
         self.selectors.push(prelude);
         self.descend(parser, depth, Body::Mixed, prelude.0);
         self.selectors.pop();
+        self.in_placeholder = outer;
+    }
+
+    /// Takes `::placeholder` (and its `-webkit-` and `-moz-` forms) out of a rule's selectors,
+    /// so the rule applies to the field, whose declarations are then moved to
+    /// `--ohmy-placeholder-*`. Blitz never computes `::placeholder` styles, so the rule would
+    /// otherwise do nothing. True when the prelude had one.
+    fn placeholder_selectors(&mut self, prelude: (usize, usize)) -> bool {
+        const PSEUDO: [&str; 3] = [
+            "::-webkit-input-placeholder",
+            "::-moz-placeholder",
+            "::placeholder",
+        ];
+        let Some(text) = self.css.get(prelude.0..prelude.1) else {
+            return false;
+        };
+        let lower = text.to_ascii_lowercase();
+        let mut found = false;
+        let mut from = 0;
+        while let Some((at, name)) = PSEUDO
+            .iter()
+            .filter_map(|p| lower.get(from..)?.find(p).map(|i| (from + i, *p)))
+            .min_by_key(|(at, _)| *at)
+        {
+            from = at + name.len();
+            // A longer name that starts the same (`::placeholder-shown`) is another pseudo.
+            let ends = lower
+                .get(from..)
+                .and_then(|rest| rest.chars().next())
+                .is_none_or(|c| !(c.is_alphanumeric() || c == '-' || c == '_' || !c.is_ascii()));
+            if ends {
+                let start = prelude.0 + at;
+                self.edit(Edit::fixed(start, start + name.len(), ""));
+                found = true;
+            }
+        }
+        found
     }
 
     /// Walks the `{}` block the parser is at. Past the depth cap it is passed through.

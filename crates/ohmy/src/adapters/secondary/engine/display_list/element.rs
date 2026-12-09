@@ -16,16 +16,18 @@ use crate::domain::stacking::PopStackingContextItem;
 
 use super::geometry::BoxGeom;
 use super::place::NodeCtx;
-use super::{Ctx, background, border, clip_path, effects, replaced, text};
+use super::{Ctx, background, border, clip_path, clip_text, effects, replaced, text};
 
-/// The box's own content: an image, its text, a marker, a text input's text.
+/// The box's own content: an image, its text, a marker, a text input's text. Returns the glyph
+/// runs of elements that clip their background to text, when there are any.
 fn content(
     ctx: &mut Ctx<'_>,
     node: &Node,
     style: &ComputedValues,
     geom: &BoxGeom,
     id: crate::domain::ids::NodeId,
-) {
+) -> Vec<clip_text::ClipRun> {
+    let mut runs = Vec::new();
     replaced::image(ctx, node, style, geom, id);
     replaced::slot(ctx, node, geom, id);
     super::controls::paint(ctx, node, geom, id);
@@ -40,9 +42,10 @@ fn content(
             Px(at.y.0 + super::geometry::finite(inline.block_offset)),
         );
         super::selection::emit(ctx, &inline.layout, node.id, top);
-        text::emit_layout(ctx, &inline.layout, node.id, top);
+        runs = text::emit_layout(ctx, &inline.layout, node.id, top);
     }
     replaced::special_text(ctx, node, at);
+    runs
 }
 
 /// Emits the opening items of `node` at the place `here`, and returns the items that close it,
@@ -98,7 +101,14 @@ pub(super) fn open(
     }
     ctx.place = here.children;
     if visible {
-        content(ctx, node, style, &geom, id);
+        let at = ctx.items.len();
+        let runs = content(ctx, node, style, &geom, id);
+        if !runs.is_empty() {
+            // Backgrounds cut to the glyphs go under the text, where the element's own items sit.
+            ctx.place = here.own;
+            clip_text::paint(ctx, at, node.id, &geom, runs);
+            ctx.place = here.children;
+        }
     }
     Some(closing)
 }

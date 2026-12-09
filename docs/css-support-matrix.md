@@ -107,9 +107,13 @@ Outside the generated table, these are known and not being chased:
 
 - The system colour `ButtonFace` resolves to 220 per channel (`#dcdcdc`) in the engine, where
   Chrome gives 239 (`#efefef`). Other system colours were not compared.
-- `background-clip: text` is dropped by Stylo's servo build at parse time, so no probe can see it
-  in a computed style. The display list builder finds it in `<style>` text and `style`
-  attributes and paints no background for those elements (`BackgroundClipTextUnsupported`).
+- `background-clip: text` is dropped by Stylo's servo build at parse time. The CSS shim moves it
+  to `--ohmy-background-clip: text`, and the display list builder paints those backgrounds cut to
+  the element's glyphs (`ClipShape::Text`, drawn by the rasteriser; without one the painter
+  paints the glyphs in the background's colour). Blocks, inline elements (sliced across lines as
+  Chrome does) and blocks whose text sits in nested blocks all work. The `background`
+  shorthand with `text` and per-layer lists (`padding-box, text`) are read, and a later
+  `background` or `background-clip` turns the clip off from any stylesheet or `style` attribute.
 - Only the first `mask-image` layer reaches the display list (`MaskLayersDropped`).
 - `writing-mode: vertical-*` and `unicode-bidi: bidi-override` are parsed and ignored: text is
   laid out horizontally and left to right.
@@ -117,9 +121,9 @@ Outside the generated table, these are known and not being chased:
 ## Matrix
 
 <!-- matrix:start -->
-Totals with the shim: 44 supported, 4 parsed-but-ignored, 6 unsupported, 2 unknown.
+Totals with the shim: 46 supported, 4 parsed-but-ignored, 6 unsupported, 2 unknown.
 
-Totals for the engine alone: 27 supported, 12 parsed-but-ignored, 15 unsupported, 2 unknown.
+Totals for the engine alone: 28 supported, 13 parsed-but-ignored, 15 unsupported, 2 unknown.
 
 | Feature | Engine | With the shim | `@supports` probe | Engine answer | Answer with the shim | Gap owner | Evidence |
 |---|---|---|---|---|---|---|---|
@@ -167,6 +171,8 @@ Totals for the engine alone: 27 supported, 12 parsed-but-ignored, 15 unsupported
 | `filter` | supported | supported | `(filter: blur(2px))` | true; honest | true; honest | - | computed value reaches the style |
 | CSS counters | parsed-but-ignored | parsed-but-ignored | `(counter-increment: c)` | true; DEFECT: claims support | false; honest | T08 | `counter(c)` in `::before` gives the span a width |
 | `aspect-ratio` | supported | supported | `(aspect-ratio: 2 / 1)` | true; honest | true; honest | - | 100px wide at 2/1 is 50px high |
+| `font-variation-settings` | supported | supported | `(font-variation-settings: "wght" 700)` | true; honest | true; honest | - | the computed `font-variation-settings` carries the axis (with the shim, after the automatic `opsz`) |
+| `font-optical-sizing` | parsed-but-ignored | supported | `(font-optical-sizing: none)` | true; DEFECT: claims support | true; honest | - | `none` takes the automatic `opsz` out of the computed `font-variation-settings`; the engine alone parses it and never applies it |
 | `text-wrap` | unsupported | unsupported | `(text-wrap: balance)` | false; honest | false; honest | T08 | computed value reaches the style; balancing is not measured |
 | `::before` and `::after` generated content | supported | supported | `selector(::before)` | true; honest | true; honest | - | `content: "abc"` gives an empty span a width |
 | `attr()` | supported | supported | `(content: attr(data-x))` | true; honest | true; honest | - | `content: attr(data-x)` gives the span a width |
@@ -197,6 +203,7 @@ None.
 - view() timeline is parsed-but-ignored but `@supports (animation-timeline: view())` is true. Fix: T14 (animations).
 - `display` transition is parsed-but-ignored but `@supports (transition: display 1s allow-discrete)` is true. Fix: T14 (animations).
 - CSS counters is parsed-but-ignored but `@supports (counter-increment: c)` is true. Fix: T08.
+- `font-optical-sizing` is parsed-but-ignored but `@supports (font-optical-sizing: none)` is true. Fix: css-parity (variable fonts).
 <!-- matrix:end -->
 
 ## SVG: drawn by ohmy
@@ -211,8 +218,15 @@ probed through SVG.
 - Inline `<svg>`: laid out like an image of its intrinsic size (`width`/`height`, else the
   `viewBox`, else 300 by 150), sized by CSS like any replaced element, and drawn at its laid-out
   size and the device scale. `currentColor` takes each element's computed `color`. `<style>`
-  inside the SVG applies; document CSS does not reach inside it (Stylo's servo build has no
-  `fill`/`stroke`).
+  inside the SVG applies, and so does document CSS for the paint properties (`fill`, `stroke`,
+  `stroke-width`, `fill-opacity`, `stroke-opacity`, `stroke-linecap`, `stroke-linejoin`,
+  `stroke-dasharray`, `stroke-dashoffset`, `fill-rule`, `stroke-miterlimit`): Stylo computes
+  them, and the drawing gets them in each element's `style`, on the `<svg>` where they differ
+  from the initial value and below it where they differ from the parent's. So a rule that
+  selects an element beats its presentation attribute, and an inherited value does not. A
+  `url(#id)` paint or `href="#id"` that points at another `<svg>` of the page (a shared
+  `<defs>`, a sprite sheet) has the element copied into the drawing. `paint-order` does not
+  parse in this Stylo.
 - Fetched SVG: drawn once at its intrinsic size and handed to Blitz as a PNG, so it is not
   redrawn at the device scale.
 - `<image href>` takes PNG, JPEG, GIF and WebP `data:` URLs only; nested SVG, paths and other

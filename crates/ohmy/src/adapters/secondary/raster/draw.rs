@@ -18,11 +18,13 @@ use super::filter::{self, Similarity};
 use super::project::Projection;
 use super::{shader, shapes, text};
 use crate::adapters::primary::paint::RasterOutput;
-use crate::domain::border::{BorderItem, BorderStyle, mitre_trapezoids};
+use crate::domain::border::{BorderItem, BorderStyle};
+use crate::domain::classifier::NATIVE_DASH_MIN_WIDTH;
 use crate::domain::clip::ClipShape;
 use crate::domain::color::Rgba;
+use crate::domain::dashes::{dash_gap, outline_length};
 use crate::domain::fill::{Fill, FillItem};
-use crate::domain::geometry::{CornerRadii, Px, Radius, Rect, RoundedRect};
+use crate::domain::geometry::{CornerRadii, Point, Px, Radius, Rect, RoundedRect};
 use crate::domain::item::DisplayItem;
 use crate::domain::path::{FillRule, LineCap, LineJoin, PathItem, PathPaint};
 use crate::domain::region::drawn_area;
@@ -445,49 +447,32 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Every visible side is drawn solid; dashed, dotted, double and the 3D styles come with
-    /// the border slice.
+    /// A border: one ring when every visible side is solid and one colour, otherwise each
+    /// visible side in its mitred part of the ring, drawn in its own style.
     fn border(&mut self, border: &BorderItem) {
         let rect = border.shape.rect;
         let (w, h) = (rect.size.width.get(), rect.size.height.get());
         let outer = RoundedRect::new(rect, shapes::fitted(border.shape.radii, w, h));
-        let width = |side: &crate::domain::border::BorderSide| {
+        let sides = border.sides();
+        let widths = sides.map(|side| {
             if side.is_visible() {
                 side.width.get()
             } else {
                 0.0
             }
-        };
-        let (top, right, bottom, left) = (
-            width(&border.top),
-            width(&border.right),
-            width(&border.bottom),
-            width(&border.left),
-        );
-        let ring = ring(&outer, top, right, bottom, left);
-        let Some(ring) = ring else {
+        });
+        let [top, right, bottom, left] = widths;
+        let Some(ring) = ring(&outer, top, right, bottom, left) else {
             return;
         };
-        let mut sides = border.visible_sides();
-        let uniform = border.has_uniform_color();
-        if uniform {
-            if let Some(first) = sides.next() {
+        let all_solid = border
+            .visible_sides()
+            .all(|side| side.style == BorderStyle::Solid);
+        if all_solid && border.has_uniform_color() {
+            if let Some(first) = border.visible_sides().next() {
                 self.paint_path(&ring, &Fill::Solid(first.color), rect, SkFillRule::EvenOdd);
             }
             return;
-        }
-        // One colour per side: each side is its mitred trapezoid cut to the ring.
-        let mut solid = border.clone();
-        solid.shape = RoundedRect::square(rect);
-        for side in [
-            &mut solid.top,
-            &mut solid.right,
-            &mut solid.bottom,
-            &mut solid.left,
-        ] {
-            if side.is_visible() {
-                side.style = BorderStyle::Solid;
-            }
         }
         let Some(target) = self.layers.last() else {
             return;
@@ -500,14 +485,240 @@ impl<'a> Canvas<'a> {
             return;
         };
         cut.intersect_path(&ring, SkFillRule::EvenOdd, true, self.transform);
-        let outer_mask = self.mask.replace(cut);
-        for trapezoid in mitre_trapezoids(&solid) {
-            if let Some(path) = shapes::polygon(&trapezoid.corners) {
-                let fill = Fill::Solid(trapezoid.side.color);
-                self.paint_path(&path, &fill, rect, SkFillRule::Winding);
+        let outer_mask = self.mask.replace(cut.clone());
+        if let [first, ..] = sides
+            && is_one_opaque_pattern(&sides)
+        {
+            // Every side draws the same dots or dashes, so the ring alone cuts them: splitting
+            // the ring into antialiased side regions would leave faint seams on the mitres.
+            if outer.radii.is_zero() {
+                for (index, side) in sides.into_iter().enumerate() {
+                    self.patterned_line(side, index, rect);
+                }
+            } else {
+                self.patterned_ring(first, &outer, widths);
             }
+            self.mask = outer_mask;
+            return;
+        }
+        for (index, (side, region)) in sides
+            .into_iter()
+            .zip(side_regions(&outer, widths))
+            .enumerate()
+        {
+            if !side.is_visible() {
+                continue;
+            }
+            let Some(region) = shapes::polygon(&region) else {
+                continue;
+            };
+            let mut here = cut.clone();
+            here.intersect_path(&region, SkFillRule::Winding, true, self.transform);
+            self.mask = Some(here);
+            // Top and left are the sides a light from the top left falls on.
+            let lit = index == 0 || index == 3;
+            self.border_side(side, index, lit, (&outer, widths), &ring);
         }
         self.mask = outer_mask;
+    }
+
+    /// One side of a border, drawn into the current mask (the side's part of the ring).
+    /// `index` is the side's place in top, right, bottom, left order.
+    fn border_side(
+        &mut self,
+        side: &crate::domain::border::BorderSide,
+        index: usize,
+        lit: bool,
+        (outer, widths): (&RoundedRect, [f32; 4]),
+        ring: &SkPath,
+    ) {
+        let rect = outer.rect;
+        let fill_ring = |canvas: &mut Self, path: &SkPath, color: Rgba| {
+            canvas.paint_path(path, &Fill::Solid(color), rect, SkFillRule::EvenOdd);
+        };
+        let part = |from: f32, to: f32| {
+            ring_between(
+                &inset(outer, widths.map(|w| w * from)),
+                &inset(outer, widths.map(|w| w * to)),
+            )
+        };
+        let (dark, light) = (
+            shaded(side.color, Shade::Dark),
+            shaded(side.color, Shade::Light),
+        );
+        match side.style {
+            BorderStyle::Double => {
+                // Two lines of a third of the width each, with a third between them.
+                for band in [part(0.0, 1.0 / 3.0), part(2.0 / 3.0, 1.0)]
+                    .into_iter()
+                    .flatten()
+                {
+                    fill_ring(self, &band, side.color);
+                }
+            }
+            BorderStyle::Groove | BorderStyle::Ridge => {
+                // The outer half shaded one way and the inner half the other: a groove is dark
+                // outside on the lit sides, a ridge light.
+                let outer_dark = (side.style == BorderStyle::Groove) == lit;
+                let (outside, inside) = if outer_dark {
+                    (dark, light)
+                } else {
+                    (light, dark)
+                };
+                if let Some(band) = part(0.0, 0.5) {
+                    fill_ring(self, &band, outside);
+                }
+                if let Some(band) = part(0.5, 1.0) {
+                    fill_ring(self, &band, inside);
+                }
+            }
+            BorderStyle::Inset | BorderStyle::Outset => {
+                let is_dark = (side.style == BorderStyle::Inset) == lit;
+                fill_ring(self, ring, if is_dark { dark } else { light });
+            }
+            BorderStyle::Dotted | BorderStyle::Dashed if outer.radii.is_zero() => {
+                self.patterned_line(side, index, outer.rect);
+            }
+            BorderStyle::Dotted | BorderStyle::Dashed => {
+                self.patterned_ring(side, outer, widths);
+            }
+            BorderStyle::Solid | BorderStyle::None | BorderStyle::Hidden => {
+                fill_ring(self, ring, side.color);
+            }
+        }
+    }
+
+    /// A dotted or dashed side of a border with square corners, as Chrome lays it out: the
+    /// side's centre line from corner to corner, dashes of a fixed length with the gaps
+    /// stretched or squeezed so the line starts and ends with a dash or dot (see [`dash_gap`]),
+    /// or square dots as [`Self::square_dots`] lays them out.
+    /// The current mask cuts the end dashes at the corners, where the neighbouring side's end
+    /// dash fills the rest.
+    fn patterned_line(
+        &mut self,
+        side: &crate::domain::border::BorderSide,
+        index: usize,
+        rect: Rect,
+    ) {
+        let width = side.width.get();
+        let half = width / 2.0;
+        let (left, top) = (rect.origin.x.get(), rect.origin.y.get());
+        let (right, bottom) = (rect.right().get(), rect.bottom().get());
+        let ((x0, y0), (x1, y1)) = match index {
+            0 => ((left, top + half), (right, top + half)),
+            1 => ((right - half, top), (right - half, bottom)),
+            2 => ((left, bottom - half), (right, bottom - half)),
+            _ => ((left + half, top), (left + half, bottom)),
+        };
+        let length = (x1 - x0) + (y1 - y0);
+        let pattern = Pattern::of(side.style, width);
+        if side.style == BorderStyle::Dotted && !pattern.round && length >= 3.0 * width {
+            self.square_dots(side, ((x0, y0), (x1, y1)), length, rect);
+            return;
+        }
+        // A round dot's cap reaches half a width past its centre, so Blink moves the ends in
+        // to keep the end dots inside the corners.
+        let inset = if pattern.round { half } else { 0.0 };
+        let (dx, dy) = if index.is_multiple_of(2) {
+            (inset, 0.0)
+        } else {
+            (0.0, inset)
+        };
+        let mut builder = tiny_skia::PathBuilder::new();
+        builder.move_to(x0 + dx, y0 + dy);
+        builder.line_to(x1 - dx, y1 - dy);
+        let Some(line) = builder.finish() else {
+            return;
+        };
+        self.stroke_pattern(&line, side, pattern.stroke(length, false), rect);
+    }
+
+    /// Square dots along a side from `from` to `to`, as Chrome draws dots up to 3px: a dot at
+    /// each end, the dots between one width apart counted back from the far end, and whatever
+    /// length is left over as a longer gap after the first dot. Unlike dashes, the gaps are not
+    /// stretched, so every dot stays on whole pixels. Measured from Chrome's output, since Blink's
+    /// source is not available here.
+    fn square_dots(
+        &mut self,
+        side: &crate::domain::border::BorderSide,
+        (from, to): ((f32, f32), (f32, f32)),
+        length: f32,
+        rect: Rect,
+    ) {
+        let width = side.width.get();
+        let leftover = 2.0f32.mul_add(-width, length) % (2.0 * width);
+        let (ux, uy) = ((to.0 - from.0) / length, (to.1 - from.1) / length);
+        let at = |t: f32| (ux.mul_add(t, from.0), uy.mul_add(t, from.1));
+        let mut builder = tiny_skia::PathBuilder::new();
+        // Each piece starts the dash pattern afresh, so the first is one whole dot and the
+        // second runs dot, gap, dot... to the far end.
+        let (first_end, second_start) = (at(width), at(width + leftover));
+        builder.move_to(from.0, from.1);
+        builder.line_to(first_end.0, first_end.1);
+        builder.move_to(second_start.0, second_start.1);
+        builder.line_to(to.0, to.1);
+        let Some(line) = builder.finish() else {
+            return;
+        };
+        let stroke = SkStroke {
+            dash: StrokeDash::new(vec![width, width], 0.0),
+            ..SkStroke::default()
+        };
+        self.stroke_pattern(&line, side, stroke, rect);
+    }
+
+    /// A dotted or dashed side of a border with rounded corners, as Chrome draws it: the whole
+    /// border's rounded centre line, from the end of the top-left corner clockwise, with the
+    /// gaps fitted to the closed line, cut to this side by the current mask.
+    fn patterned_ring(
+        &mut self,
+        side: &crate::domain::border::BorderSide,
+        outer: &RoundedRect,
+        widths: [f32; 4],
+    ) {
+        let centre = inset(outer, widths.map(|w| w / 2.0));
+        let Some(line) = shapes::rounded_rect(&centre) else {
+            return;
+        };
+        let pattern = Pattern::of(side.style, side.width.get());
+        let fitted = RoundedRect::new(
+            centre.rect,
+            shapes::fitted(
+                centre.radii,
+                centre.rect.size.width.get(),
+                centre.rect.size.height.get(),
+            ),
+        );
+        let stroke = pattern.stroke(outline_length(&fitted), true);
+        self.stroke_pattern(&line, side, stroke, outer.rect);
+    }
+
+    /// Strokes `line` in the side's colour and width with `stroke`'s caps and dashes, inside
+    /// the current mask.
+    fn stroke_pattern(
+        &mut self,
+        line: &SkPath,
+        side: &crate::domain::border::BorderSide,
+        stroke: SkStroke,
+        area: Rect,
+    ) {
+        let Some(shader) = shader::shader(&Fill::Solid(side.color), area) else {
+            return;
+        };
+        let paint = Paint {
+            shader,
+            anti_alias: true,
+            ..Paint::default()
+        };
+        let stroke = SkStroke {
+            width: side.width.get(),
+            ..stroke
+        };
+        let (transform, mask) = (self.transform, self.mask.take());
+        if let Some(target) = self.target() {
+            target.stroke_path(line, &paint, &stroke, transform, mask.as_ref());
+        }
+        self.mask = mask;
     }
 
     fn path(&mut self, item: &PathItem) {
@@ -563,6 +774,7 @@ impl<'a> Canvas<'a> {
             ClipShape::Rect(rect) => shapes::rect(*rect),
             ClipShape::Rounded(rounded) => shapes::rounded_rect(rounded),
             ClipShape::Path(path) => shapes::path(path),
+            ClipShape::Text(clip) => self.glyph_outlines(clip),
         };
         let (width, height) = self
             .layers
@@ -582,6 +794,23 @@ impl<'a> Canvas<'a> {
         };
         self.mask = next;
         self.scopes.push(Scope::Clip { mask: saved });
+    }
+
+    /// The glyph outlines of a text clip, as one path, cut to its bounds by the background it
+    /// clips. A run whose outlines cannot be read (a colour font, a missing face) refuses the
+    /// part, as drawing the run would. `None`, a clip with no area, when every run is blank.
+    fn glyph_outlines(&mut self, clip: &crate::domain::clip::TextClip) -> Option<tiny_skia::Path> {
+        let mut builder = tiny_skia::PathBuilder::new();
+        for run in clip.runs.iter() {
+            let Some(paths) = text::paths(run, self.resources) else {
+                self.refused = true;
+                return None;
+            };
+            if let Some(glyphs) = paths.glyphs {
+                builder.push_path(&glyphs);
+            }
+        }
+        builder.finish()
     }
 
     fn push_context(&mut self, context: &PushStackingContextItem, isolated: bool) {
@@ -911,6 +1140,12 @@ fn full_mask(width: u32, height: u32) -> Option<Mask> {
 /// The border area: the border box less the padding box, whose corner radii shrink by the
 /// adjoining widths (CSS Backgrounds 3, 5.2).
 fn ring(outer: &RoundedRect, top: f32, right: f32, bottom: f32, left: f32) -> Option<SkPath> {
+    ring_between(outer, &inset(outer, [top, right, bottom, left]))
+}
+
+/// `outer` moved in by `[top, right, bottom, left]`, its radii shrunk by the same amounts, as
+/// CSS shrinks a border box's radii to the padding box's.
+fn inset(outer: &RoundedRect, [top, right, bottom, left]: [f32; 4]) -> RoundedRect {
     let rect = outer.rect;
     let inner_rect = Rect::from_xywh(
         rect.origin.x.get() + left,
@@ -923,7 +1158,7 @@ fn ring(outer: &RoundedRect, top: f32, right: f32, bottom: f32, left: f32) -> Op
         y: Px((r.y.get() - dy).max(0.0)),
     };
     let r = outer.radii;
-    let inner = RoundedRect::new(
+    RoundedRect::new(
         inner_rect,
         CornerRadii {
             top_left: shrink(r.top_left, left, top),
@@ -931,12 +1166,217 @@ fn ring(outer: &RoundedRect, top: f32, right: f32, bottom: f32, left: f32) -> Op
             bottom_right: shrink(r.bottom_right, right, bottom),
             bottom_left: shrink(r.bottom_left, left, bottom),
         },
-    );
+    )
+}
+
+/// How Chrome strokes a dotted or dashed border side (Blink's `StrokeData`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pattern {
+    /// The length of a dash, or a dot's diameter.
+    dash: f32,
+    /// The gap the layout aims for before it is fitted to the line.
+    gap: f32,
+    /// Round dots: dashes of (almost) no length with round caps.
+    round: bool,
+}
+
+impl Pattern {
+    /// The pattern of a side of `style` (dotted or dashed) `width` wide.
+    fn of(style: BorderStyle, width: f32) -> Self {
+        match style {
+            // Blink draws dots up to 3px wide as squares (`StrokeIsDashed`), round above.
+            BorderStyle::Dotted => Self {
+                dash: width,
+                gap: width,
+                round: width > 3.0,
+            },
+            // Three widths on and two off below 3px, two on and one off from 3px
+            // (`DashLengthRatio`, `DashGapRatio`).
+            _ if width < NATIVE_DASH_MIN_WIDTH => Self {
+                dash: 3.0 * width,
+                gap: 2.0 * width,
+                round: false,
+            },
+            _ => Self {
+                dash: 2.0 * width,
+                gap: width,
+                round: false,
+            },
+        }
+    }
+
+    /// The caps and dashes for a line of `length`, closed (the whole ring) or open (one side
+    /// from corner to corner). A dashed line too short for two dashes is solid.
+    fn stroke(self, length: f32, closed: bool) -> SkStroke {
+        // tiny-skia drops a dash of no length, so a round dot is a dash of a hair with caps.
+        const HAIR: f32 = 1.0e-4;
+        let Self { dash, gap, round } = self;
+        let intervals = if round {
+            // Blink trims a hundredth off the spacing so rounding along the line keeps the
+            // end dot; a line too short for two dots gets one, the next being past its end.
+            let spacing = if length < 2.0 * dash {
+                2.0 * dash
+            } else {
+                dash_gap(length, dash, gap, closed).map_or(2.0 * dash, |gap| gap + dash - 0.01)
+            };
+            Some(vec![HAIR, spacing - HAIR])
+        } else if length <= 2.0 * dash {
+            None
+        } else {
+            dash_gap(length, dash, gap, closed).map(|gap| vec![dash, gap])
+        };
+        SkStroke {
+            line_cap: if round { SkCap::Round } else { SkCap::Butt },
+            dash: intervals.and_then(|intervals| StrokeDash::new(intervals, 0.0)),
+            ..SkStroke::default()
+        }
+    }
+}
+
+/// True when every side is visible and draws the same opaque dots or dashes, so the border
+/// needs no division into sides.
+fn is_one_opaque_pattern(sides: &[&crate::domain::border::BorderSide; 4]) -> bool {
+    let [first, ..] = sides;
+    matches!(first.style, BorderStyle::Dotted | BorderStyle::Dashed)
+        && first.color.a >= 1.0
+        && sides.iter().all(|side| {
+            side.is_visible()
+                && side.style == first.style
+                && side.color == first.color
+                && (side.width.get() - first.width.get()).abs() < f32::EPSILON
+        })
+}
+
+/// The area between two nested rounded rectangles, for the even-odd rule.
+fn ring_between(outer: &RoundedRect, inner: &RoundedRect) -> Option<SkPath> {
     let mut builder = tiny_skia::PathBuilder::new();
     builder.push_path(&shapes::rounded_rect(outer)?);
     // Borders wider than the box leave no hole.
-    if let Some(hole) = shapes::rounded_rect(&inner) {
+    if let Some(hole) = shapes::rounded_rect(inner) {
         builder.push_path(&hole);
     }
     builder.finish()
+}
+
+/// Which way a side of a 3D border style is shaded.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shade {
+    Dark,
+    Light,
+}
+
+/// The colour a side of a 3D border style is drawn in, as Chrome computes it: the brightest
+/// channel moved a third down (dark) or up (light), the others scaled with it. `#888` gives
+/// `#343434` and `#dddddd`.
+fn shaded(color: Rgba, shade: Shade) -> Rgba {
+    let c = color.gamut_mapped_srgb();
+    let v = c.r.max(c.g).max(c.b);
+    if v <= 0.0 {
+        // Black has nothing to scale: it lightens to a fixed grey and does not darken.
+        return match shade {
+            Shade::Dark => Rgba::srgb(0.0, 0.0, 0.0, c.a),
+            Shade::Light => Rgba::srgb(84.0 / 255.0, 84.0 / 255.0, 84.0 / 255.0, c.a),
+        };
+    }
+    let multiplier = match shade {
+        Shade::Dark => ((v - 0.33) / v).max(0.0),
+        Shade::Light => (v + 0.33).min(1.0) / v,
+    };
+    // Chrome truncates channels scaled to just under 256.
+    let channel = |x: f32| (x * multiplier * 255.99).floor() / 255.0;
+    Rgba::srgb(channel(c.r), channel(c.g), channel(c.b), c.a)
+}
+
+/// The four mitred regions of a border box with widths `[top, right, bottom, left]`: each side
+/// runs from the outer corners of the box towards the inner corners of the padding box, as CSS
+/// divides the corners between neighbouring sides. Where a corner's curve reaches further in
+/// than the inner corner, its mitre runs on along the same line until it passes the curve, but
+/// never past the middle of the box, so each side keeps its half of the curve.
+fn side_regions(outer: &RoundedRect, [top, right, bottom, left]: [f32; 4]) -> [[Point; 4]; 4] {
+    let rect = outer.rect;
+    let (x0, y0) = (rect.origin.x.get(), rect.origin.y.get());
+    let (x1, y1) = (rect.right().get(), rect.bottom().get());
+    let (half_w, half_h) = (rect.size.width.get() / 2.0, rect.size.height.get() / 2.0);
+    let p = |x: f32, y: f32| Point::new(Px(x), Px(y));
+    // How far in from a corner its mitre ends, across and down, for the widths of the sides
+    // that meet there.
+    let reach = |across: f32, down: f32, radius: Radius| {
+        let (mut scale, mut limit) = (1.0f32, f32::INFINITY);
+        if across > 0.0 {
+            scale = scale.max(radius.x.get() / across);
+            limit = limit.min(half_w / across);
+        }
+        if down > 0.0 {
+            scale = scale.max(radius.y.get() / down);
+            limit = limit.min(half_h / down);
+        }
+        let scale = scale.min(limit).max(1.0);
+        (across * scale, down * scale)
+    };
+    let r = outer.radii;
+    let (tl, tr) = (reach(left, top, r.top_left), reach(right, top, r.top_right));
+    let (br, bl) = (
+        reach(right, bottom, r.bottom_right),
+        reach(left, bottom, r.bottom_left),
+    );
+    let (tl, tr) = (p(x0 + tl.0, y0 + tl.1), p(x1 - tr.0, y0 + tr.1));
+    let (br, bl) = (p(x1 - br.0, y1 - br.1), p(x0 + bl.0, y1 - bl.1));
+    [
+        [p(x0, y0), p(x1, y0), tr, tl],
+        [p(x1, y0), p(x1, y1), br, tr],
+        [p(x1, y1), p(x0, y1), bl, br],
+        [p(x0, y1), p(x0, y0), tl, bl],
+    ]
+}
+
+#[cfg(test)]
+mod dash_tests {
+    use super::{BorderStyle, Pattern, side_regions};
+    use crate::domain::geometry::{CornerRadii, Point, Px, Radius, Rect, RoundedRect};
+
+    #[test]
+    fn a_dashed_line_with_room_for_two_dashes_is_dashed_and_a_shorter_one_solid() {
+        let pattern = Pattern::of(BorderStyle::Dashed, 2.0);
+        assert!(pattern.stroke(16.0, false).dash.is_some());
+        assert!(pattern.stroke(12.0, false).dash.is_none());
+        // Round dots always stay dots, one when the line has no room for two.
+        assert!(
+            Pattern::of(BorderStyle::Dotted, 6.0)
+                .stroke(8.0, false)
+                .dash
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn dots_are_square_up_to_three_pixels_and_round_above() {
+        assert!(!Pattern::of(BorderStyle::Dotted, 3.0).round);
+        assert!(Pattern::of(BorderStyle::Dotted, 4.0).round);
+        let thin = Pattern::of(BorderStyle::Dashed, 2.0);
+        assert_eq!((thin.dash, thin.gap), (6.0, 4.0));
+        let wide = Pattern::of(BorderStyle::Dashed, 3.0);
+        assert_eq!((wide.dash, wide.gap), (6.0, 3.0));
+    }
+
+    #[test]
+    fn a_mitre_runs_past_a_curve_deeper_than_the_border() {
+        let outer = RoundedRect::new(
+            Rect::from_xywh(0.0, 0.0, 120.0, 80.0),
+            CornerRadii::uniform(Radius::circular(Px(30.0))),
+        );
+        let [top, ..] = side_regions(&outer, [6.0; 4]);
+        // The top-left mitre ends where the curve's 30px reach ends, not at the 6px inner corner.
+        assert_eq!(top[3], Point::new(Px(30.0), Px(30.0)));
+        // It stops at the middle of the box when the curve reaches past it.
+        let tall = RoundedRect::new(
+            Rect::from_xywh(0.0, 0.0, 40.0, 40.0),
+            CornerRadii::uniform(Radius::circular(Px(20.0))),
+        );
+        let [top, ..] = side_regions(&tall, [2.0; 4]);
+        assert_eq!(top[3], Point::new(Px(20.0), Px(20.0)));
+        // Square corners keep the inner corner.
+        let square = RoundedRect::new(outer.rect, CornerRadii::default());
+        let [top, ..] = side_regions(&square, [6.0, 4.0, 6.0, 2.0]);
+        assert_eq!(top[3], Point::new(Px(2.0), Px(6.0)));
+    }
 }

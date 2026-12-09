@@ -257,6 +257,33 @@ fn every_golden_run_is_set_in_the_bundled_font() {
     assert!(runs >= 5, "the fixtures hold text");
 }
 
+#[test]
+fn a_placeholder_is_set_in_the_page_font_the_document_loaded() {
+    use crate::domain::item::DisplayItem;
+    // The rule renames the font, as the fixtures' `G` does: the placeholder's layout shares
+    // Blitz's collection, where the font is registered under the rule's name.
+    let html = "<style>@font-face{font-family:Renamed;src:url(g.ttf)}\
+         input{font-family:Renamed;font-size:16px}</style><input placeholder=Hello>";
+    let options = EngineOptions::default()
+        .with_base_url("embedded://app/index.html")
+        .with_loader(EmbeddedLoader::new([("/g.ttf", FONT.as_slice())]));
+    let mut doc = EngineDocument::from_html(html, options).expect("parses");
+    doc.resolve(0.0).expect("resolves");
+    doc.resolve(0.1).expect("resolves with the font in");
+    let build = doc.build_display_list().expect("builds");
+    let families: Vec<Option<String>> = build
+        .list
+        .items()
+        .iter()
+        .filter_map(|item| match item {
+            DisplayItem::GlyphRun(run) => build.resources.font(run.font),
+            _ => None,
+        })
+        .map(|font| font.family_name.clone())
+        .collect();
+    assert_eq!(families, [Some(FONT_FAMILY.to_owned())]);
+}
+
 /// The times `animation_frames` is frozen at, in seconds after its animations start.
 const FROZEN_AT: [f64; 4] = [0.25, 0.5, 0.75, 1.0];
 

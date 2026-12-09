@@ -172,9 +172,11 @@ fn a_click_focuses_without_focus_visible_and_enter_activates() {
         })
     })
     .expect("a valid selector");
-    // #last is the fourth 20px block, below the 20px native bar.
+    // Below the 20px native bar: #link and #first, the 18px line of #plain, then #skip and
+    // #last. Buttons are 24px tall here (`button` box-sizing is a known gap; Chrome makes them
+    // 20px), so #last spans 86 to 110, and 78 to 98 once they are fixed. 92 is in both.
     vcx.simulate_click(
-        point(px(10.0), px(20.0 + 60.0 + 25.0)),
+        point(px(10.0), px(20.0 + 92.0)),
         Modifiers::default(),
     );
     let last = node(&shell, vcx, "last");

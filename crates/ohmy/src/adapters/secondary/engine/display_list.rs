@@ -56,7 +56,13 @@ mod element;
 mod font_meta;
 mod geometry;
 mod gradient;
+mod paint_order;
 mod place;
+mod placeholder;
+
+/// A document's placeholder layout contexts (see `placeholder`).
+pub(super) type Placeholders = placeholder::Shared;
+pub(super) use placeholder::Contexts as PlaceholderContexts;
 mod replaced;
 mod resources;
 mod selection;
@@ -105,6 +111,8 @@ pub(super) struct Ctx<'a> {
     doc: &'a BaseDocument,
     /// The inline `<svg>` elements ohmy parsed, drawn at the size they are laid out at.
     svgs: &'a super::svg::SvgStore,
+    /// The contexts empty fields' placeholders are laid out with.
+    placeholders: &'a placeholder::Shared,
     /// The top layer in paint order: skipped where they sit in the tree and walked last.
     top_layer: Vec<blitz_dom::NodeId>,
     /// The top-layer element being walked now, which is not skipped.
@@ -122,7 +130,7 @@ pub(super) struct Ctx<'a> {
     /// The element whose background colour went to the canvas instead of its own box.
     canvas_source: Option<blitz_dom::NodeId>,
     /// Elements whose CSS says `background-clip: text`, which the style engine drops.
-    clip_text: HashSet<blitz_dom::NodeId>,
+    clip_text: HashMap<blitz_dom::NodeId, clip_text::TextLayers>,
     /// The spatial tree so far, root first.
     spatial: Vec<SpatialNode>,
     /// The clip table so far.
@@ -144,6 +152,11 @@ pub(super) struct Ctx<'a> {
     /// Elements whose opacity or transform a running transition binds: each gets a stacking
     /// context and a reference frame whatever its value now, for a frame to bind.
     bound: HashSet<blitz_dom::NodeId>,
+    /// Step-8 boxes an ancestor has taken to paint in tree order (see `paint_order`), which the
+    /// ordinary boxes that list them skip.
+    pulled: HashSet<blitz_dom::NodeId>,
+    /// The layout tree's pre-order, worked out when a step-8 list first needs sorting.
+    tree_order: Option<HashMap<blitz_dom::NodeId, usize>>,
 }
 
 impl Ctx<'_> {
@@ -158,6 +171,24 @@ impl Ctx<'_> {
         } else if self.charge(1) {
             self.items.push(item);
             self.places.push(self.place);
+        }
+    }
+
+    /// Runs `paint`, then moves the items it emitted (with their places) to `at`, before the
+    /// items already emitted from there on. For a background that can only be built from the
+    /// text painted over it.
+    fn emit_before(&mut self, at: usize, paint: impl FnOnce(&mut Self)) {
+        let end = self.items.len();
+        paint(self);
+        let added = self.items.len().saturating_sub(end);
+        if added == 0 || at >= end {
+            return;
+        }
+        if let Some(tail) = self.items.get_mut(at..) {
+            tail.rotate_right(added);
+        }
+        if let Some(tail) = self.places.get_mut(at..) {
+            tail.rotate_right(added);
         }
     }
 
@@ -300,10 +331,20 @@ impl EngineDocument {
             .iter()
             .map(|b| super::query::blitz_id(b.node))
             .collect();
+        // Elements clipping their background to text: from the shim's custom property when
+        // the shim reads the CSS (and only when a sheet used it), else from the CSS source.
+        let clip_source = if self.shim.is_none() {
+            clip_text::Source::Css
+        } else if self.wants_background_clip_text() {
+            clip_text::Source::Shim
+        } else {
+            clip_text::Source::None
+        };
         let (parts, refusal, resources, diag) = self.guard("build_display_list", |doc| {
             let mut ctx = Ctx {
                 doc,
                 svgs: &self.svgs,
+                placeholders: &self.placeholders,
                 top_layer: self
                     .top_layer()
                     .into_iter()
@@ -319,7 +360,7 @@ impl EngineDocument {
                 diag: Diagnostics::default(),
                 scale: doc.viewport().scale(),
                 canvas_source: None,
-                clip_text: clip_text::elements(doc),
+                clip_text: clip_text::elements(doc, clip_source),
                 spatial: vec![SpatialNode::root(
                     DomainNodeId(0),
                     crate::domain::geometry::Rect::default(),
@@ -332,6 +373,8 @@ impl EngineDocument {
                 contexts: HashMap::new(),
                 relocated: HashMap::new(),
                 bound: bound.clone(),
+                pulled: HashSet::new(),
+                tree_order: None,
                 selection: selection::ranges(doc),
             };
             walk::run(&mut ctx);

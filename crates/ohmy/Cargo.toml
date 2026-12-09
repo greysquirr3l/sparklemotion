@@ -13,7 +13,7 @@ authors.workspace = true
 
 [features]
 default = []
-document = ["dep:regex", "dep:blitz-dom", "dep:blitz-html", "dep:blitz-traits", "dep:stylo_dom", "dep:stylo_static_prefs", "dep:libc", "dep:parley", "dep:cssparser", "dep:style", "dep:usvg", "dep:resvg"]
+document = ["dep:regex", "dep:euclid", "dep:blitz-dom", "dep:blitz-html", "dep:blitz-traits", "dep:stylo_dom", "dep:stylo_static_prefs", "dep:libc", "dep:parley", "dep:cssparser", "dep:style", "dep:usvg", "dep:resvg"]
 raster-effects = ["dep:tiny-skia", "dep:rayon"]
 hot-reload = []
 serde = ["dep:serde"]
@@ -61,6 +61,12 @@ name = "document"
 harness = false
 required-features = ["document"]
 
+# The CPU rasteriser on the borders it draws for GPUI (benches/raster.rs).
+[[bench]]
+name = "raster"
+harness = false
+required-features = ["raster-effects"]
+
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 # Heap profiling for the paint allocation test (PERF-12), tests/paint_alloc.rs.
 dhat = "0.3.3"
@@ -102,6 +108,9 @@ stylo_static_prefs = { version = "=0.22.0", optional = true }
 # file. Not a blitz crate, so the native-only build may link it. Bounds-checked, which matters
 # because font bytes come from the document.
 read-fonts = "0.41.0"
+# The geometry types `blitz_dom::resolve_2d_transform` takes, to resolve an element's transform
+# from its computed style. The version Stylo and Blitz already use, so it adds no crate.
+euclid = { version = "=0.22.14", optional = true }
 # The tokenizer Stylo uses, at the version already in Cargo.lock. The CSS rewriting passes tokenize
 # with it so they edit only real number tokens and `@import` keywords.
 cssparser = { version = "=0.38.0", optional = true }

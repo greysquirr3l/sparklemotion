@@ -594,6 +594,12 @@ impl EngineDocument {
         self.wants(ShimFeature::OpticalSizing)
     }
 
+    /// True when some CSS the document was given clips a background to text, so the display
+    /// list builder looks for the elements that do.
+    pub(super) fn wants_background_clip_text(&self) -> bool {
+        self.wants(ShimFeature::BackgroundClipText)
+    }
+
     /// True when some CSS the document was given asks for a scroll-driven animation, so the
     /// engine looks for animated elements when it resolves.
     pub(super) fn wants_scroll_driven(&self) -> bool {

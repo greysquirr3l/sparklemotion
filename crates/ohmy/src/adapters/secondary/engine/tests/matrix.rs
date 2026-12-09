@@ -424,6 +424,8 @@ fn every_feature_of_the_task_list_has_a_row() {
         "counters",
         "@container",
         "aspect-ratio",
+        "font-variation-settings",
+        "font-optical-sizing",
         "text-wrap",
         "::before",
         "attr()",

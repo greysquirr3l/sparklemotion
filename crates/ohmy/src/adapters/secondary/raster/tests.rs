@@ -224,6 +224,64 @@ fn per_side_border_colours_meet_at_the_mitre() {
     assert_eq!(pixel(&output, 0, 0)[3], 0, "the rounded corner is cut");
 }
 
+/// A 40x40 square border, 6px wide on every side, in one style and `#888888`.
+fn styled_border(style: BorderStyle) -> RasterOutput {
+    let grey = Rgba::srgb(136.0 / 255.0, 136.0 / 255.0, 136.0 / 255.0, 1.0);
+    let side = BorderSide {
+        width: Px(6.0),
+        style,
+        color: grey,
+    };
+    let border = DisplayItem::Border(BorderItem {
+        node: NodeId(1),
+        shape: RoundedRect::square(Rect::from_xywh(0.0, 0.0, 40.0, 40.0)),
+        top: side,
+        right: side,
+        bottom: side,
+        left: side,
+    });
+    draw(&[border], 1.0)
+}
+
+#[test]
+fn double_borders_are_two_lines_with_a_gap() {
+    let output = styled_border(BorderStyle::Double);
+    assert_eq!(pixel(&output, 20, 0), [136, 136, 136, 255], "outer line");
+    assert_eq!(pixel(&output, 20, 2)[3], 0, "the gap between the lines");
+    assert_eq!(pixel(&output, 20, 5), [136, 136, 136, 255], "inner line");
+}
+
+#[test]
+fn three_d_border_styles_are_shaded_as_chrome_shades_them() {
+    // `#888` darkens to `#343434` and lightens to `#dddddd`, the values Chrome draws.
+    let (dark, light) = ([52, 52, 52, 255], [221, 221, 221, 255]);
+    let inset = styled_border(BorderStyle::Inset);
+    assert_eq!(pixel(&inset, 20, 1), dark, "inset top");
+    assert_eq!(pixel(&inset, 20, 38), light, "inset bottom");
+    let outset = styled_border(BorderStyle::Outset);
+    assert_eq!(pixel(&outset, 1, 20), light, "outset left");
+    assert_eq!(pixel(&outset, 38, 20), dark, "outset right");
+    let groove = styled_border(BorderStyle::Groove);
+    assert_eq!(pixel(&groove, 20, 1), dark, "groove top, outer half");
+    assert_eq!(pixel(&groove, 20, 4), light, "groove top, inner half");
+    let ridge = styled_border(BorderStyle::Ridge);
+    assert_eq!(pixel(&ridge, 20, 1), light, "ridge top, outer half");
+    assert_eq!(pixel(&ridge, 20, 38), dark, "ridge bottom, outer half");
+}
+
+#[test]
+fn dotted_borders_leave_gaps_between_round_dots() {
+    let output = styled_border(BorderStyle::Dotted);
+    let along_top: Vec<u8> = (0..40).map(|x| pixel(&output, x, 3)[3]).collect();
+    let covered = along_top.iter().filter(|a| **a > 200).count();
+    let empty = along_top.iter().filter(|a| **a < 20).count();
+    assert!(
+        covered > 5 && empty > 5,
+        "dots and gaps along the top: {along_top:?}"
+    );
+    assert_eq!(pixel(&output, 20, 20)[3], 0, "the padding box is empty");
+}
+
 fn filtered(filters: Vec<Filter>, rect: Rect, color: Rgba) -> Vec<DisplayItem> {
     let mut group = PushStackingContextItem::plain(NodeId(1), rect);
     group.filters = filters;
@@ -672,6 +730,41 @@ mod text {
         assert_eq!(at(&output, 12.5, 20.5)[3], 0, "left of the box");
         assert_eq!(at(&output, 25.5, 2.5)[3], 0, "above the box");
         assert_eq!(at(&output, 25.5, 42.5)[3], 0, "below the baseline");
+    }
+
+    #[test]
+    fn a_background_clipped_to_text_shows_only_inside_the_glyphs() {
+        use crate::domain::clip::{ClipShape, PopClipItem, PushClipItem, TextClip};
+        use crate::domain::fill::{Fill, FillItem};
+        use crate::domain::geometry::{Rect, RoundedRect};
+        let (table, font) = fonts(false);
+        // The box glyph covers x 15..35 and y 5..40; the background covers 0..60 by 0..50.
+        let area = Rect::from_xywh(0.0, 0.0, 60.0, 50.0);
+        let items = [
+            DisplayItem::PushClip(PushClipItem {
+                node: NodeId(1),
+                shape: ClipShape::Text(TextClip {
+                    runs: std::sync::Arc::from([run(font)]),
+                    bounds: area,
+                }),
+            }),
+            DisplayItem::Fill(FillItem {
+                node: NodeId(1),
+                shape: RoundedRect::square(area),
+                fill: Fill::Solid(BLUE),
+            }),
+            DisplayItem::PopClip(PopClipItem { node: NodeId(1) }),
+        ];
+        let Some(output) = super::super::draw::part(&items, &table, 1.0, LIMIT) else {
+            panic!("the clipped background rasterises");
+        };
+        assert_eq!(
+            at(&output, 25.5, 20.5),
+            [0, 0, 255, 255],
+            "inside the glyph"
+        );
+        assert_eq!(at(&output, 5.5, 20.5)[3], 0, "left of the glyph");
+        assert_eq!(at(&output, 25.5, 45.5)[3], 0, "below the baseline");
     }
 
     #[test]

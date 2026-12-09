@@ -167,6 +167,17 @@ pub(super) fn piece_background(
 }
 
 /// The mean of the stop colours in sRGB.
+/// One colour that stands for a fill: itself when solid, else the average of the gradient's
+/// stops. Text clipped to a background is painted in it when there is no rasteriser.
+pub(super) fn fill_colour(fill: &Fill) -> Rgba {
+    match fill {
+        Fill::Solid(color) => *color,
+        Fill::Linear(gradient) => average(gradient.stops.as_slice()),
+        Fill::Radial(gradient) => average(gradient.stops.as_slice()),
+        Fill::Conic(gradient) => average(gradient.stops.as_slice()),
+    }
+}
+
 fn average(stops: &[ColorStop]) -> Rgba {
     let count = f32::from(u16::try_from(stops.len()).unwrap_or(u16::MAX)).max(1.0);
     let sum = stops.iter().fold([0.0_f32; 4], |acc, stop| {

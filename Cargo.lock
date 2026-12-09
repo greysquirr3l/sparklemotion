@@ -3951,6 +3951,7 @@ dependencies = [
  "criterion",
  "cssparser",
  "dhat",
+ "euclid",
  "gpui-pre",
  "gpui-pre-apple",
  "gpui-pre-platform",

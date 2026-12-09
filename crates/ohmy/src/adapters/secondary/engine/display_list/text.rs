@@ -33,6 +33,7 @@ use crate::domain::text::{
 };
 
 use super::MAX_LIST;
+use super::clip_text::ClipRun;
 use super::diagnostics::{DiagnosticKind, Diagnostics};
 use super::geometry::finite;
 use super::{Ctx, color};
@@ -100,11 +101,13 @@ fn run_style(
     diag: &mut Diagnostics,
     id: NodeId,
     root: NodeId,
+    clips_to_text: bool,
 ) -> Option<RunStyle> {
     let node = doc.get_node(id)?;
     let style = node.primary_styles()?;
     let current = style.clone_color();
-    let background = if id == root {
+    // An element that clips its background to its text paints it cut to the glyphs instead.
+    let background = if id == root || clips_to_text {
         None
     } else {
         let c = color::resolve(&style.get_background().background_color, &current);
@@ -189,17 +192,20 @@ const fn domain_decoration_style(s: DecorationStyle) -> Option<DomainDecoration>
 }
 
 /// Emits the runs of `layout` for the inline root `root`. `origin` is where the layout's own
-/// origin sits in document pixels.
+/// origin sits in document pixels. Returns the runs, with their boxes, when some element clips
+/// its background to text, for `clip_text` to cut the backgrounds to.
 pub(super) fn emit_layout(
     ctx: &mut Ctx<'_>,
     layout: &Layout<TextBrush>,
     root: NodeId,
     origin: Point,
-) {
+) -> Vec<ClipRun> {
+    let mut clip_runs = Vec::new();
     let scale = layout.scale();
     if !(scale.is_finite() && scale > 0.0) {
-        return;
+        return clip_runs;
     }
+    let collect = !ctx.clip_text.is_empty();
     let doc = ctx.doc;
     let mut styles: HashMap<NodeId, Option<RunStyle>> = HashMap::new();
     let mut shapes = VariationCache::default();
@@ -212,7 +218,8 @@ pub(super) fn emit_layout(
             let style = match styles.entry(owner) {
                 Entry::Occupied(e) => e.into_mut(),
                 Entry::Vacant(v) => {
-                    let made = run_style(doc, &mut ctx.diag, owner, root);
+                    let clips = ctx.clip_text.contains_key(&owner);
+                    let made = run_style(doc, &mut ctx.diag, owner, root, clips);
                     if let Some(s) = &made {
                         ctx.charge(s.shadows.len());
                     }
@@ -220,7 +227,7 @@ pub(super) fn emit_layout(
                 }
             };
             if ctx.refused() {
-                return;
+                return clip_runs;
             }
             let Some(style) = style.as_ref() else {
                 continue;
@@ -229,25 +236,13 @@ pub(super) fn emit_layout(
             let metrics = run.font_metrics();
             let (offset, baseline, advance) =
                 (run_box.offset(), run_box.baseline(), run_box.advance());
-            let to_px = |v: f32| Px(finite(v / scale));
             let origin_here = Point::new(
                 Px(origin.x.0 + finite(offset / scale)),
                 Px(origin.y.0 + finite(baseline / scale)),
             );
             let node = domain_id(owner);
-
-            if let Some(bg) = style.background {
-                let top = origin.y.0 + finite((baseline - metrics.ascent) / scale);
-                let rect = Rect::new(
-                    Point::new(Px(origin.x.0 + finite(offset / scale)), Px(top)),
-                    Size::new(to_px(advance), to_px(metrics.ascent + metrics.descent)),
-                );
-                ctx.emit(DisplayItem::Fill(FillItem {
-                    node,
-                    shape: RoundedRect::square(rect),
-                    fill: Fill::Solid(bg),
-                }));
-            }
+            let line_box = line_box(origin, (offset, baseline, advance), metrics, scale);
+            inline_background(ctx, node, style.background, line_box);
 
             let font = run.font();
             let Ok(resource) = ctx
@@ -266,7 +261,7 @@ pub(super) fn emit_layout(
             let variations = shapes.list(ctx, resource, node, coords);
             let size = finite(run.font_size() / scale);
             let Some(glyphs) = collect_glyphs(ctx, &run_box, scale) else {
-                return;
+                return clip_runs;
             };
             let length = finite(advance / scale);
             let decorations = decorations_for(
@@ -281,7 +276,7 @@ pub(super) fn emit_layout(
                     strikethrough_size: metrics.strikethrough_size,
                 },
             );
-            ctx.emit(DisplayItem::GlyphRun(GlyphRunItem {
+            let item = GlyphRunItem {
                 node,
                 font: resource,
                 synthesis: FontSynthesis {
@@ -295,8 +290,42 @@ pub(super) fn emit_layout(
                 color: style.color,
                 decorations,
                 shadows: Arc::clone(&style.shadows),
-            }));
+            };
+            if collect {
+                clip_runs.push(ClipRun::new(owner, item.clone(), line_box));
+            }
+            ctx.emit(DisplayItem::GlyphRun(item));
         }
+    }
+    clip_runs
+}
+
+/// A run's line box in document pixels: its advance wide, from the ascent to the descent.
+/// The tuple is the run's offset, baseline and advance in layout units.
+fn line_box(
+    origin: Point,
+    (offset, baseline, advance): (f32, f32, f32),
+    metrics: &parley::layout::FontMetrics,
+    scale: f32,
+) -> Rect {
+    let to_px = |v: f32| Px(finite(v / scale));
+    Rect::new(
+        Point::new(
+            Px(origin.x.0 + finite(offset / scale)),
+            Px(origin.y.0 + finite((baseline - metrics.ascent) / scale)),
+        ),
+        Size::new(to_px(advance), to_px(metrics.ascent + metrics.descent)),
+    )
+}
+
+/// An inline element's background colour behind one of its runs, as Blitz paints it.
+fn inline_background(ctx: &mut Ctx<'_>, node: DomainNode, colour: Option<Rgba>, line_box: Rect) {
+    if let Some(colour) = colour {
+        ctx.emit(DisplayItem::Fill(FillItem {
+            node,
+            shape: RoundedRect::square(line_box),
+            fill: Fill::Solid(colour),
+        }));
     }
 }
 

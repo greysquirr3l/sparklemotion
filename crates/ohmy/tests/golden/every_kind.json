@@ -1003,223 +1003,8 @@
         }
       },
       {
-        "PushStackingContext": {
-          "node": 12,
-          "bounds": {
-            "origin": {
-              "x": 1.0,
-              "y": 397.0
-            },
-            "size": {
-              "width": 36.0,
-              "height": 36.0
-            }
-          },
-          "border_box": {
-            "rect": {
-              "origin": {
-                "x": 4.0,
-                "y": 400.0
-              },
-              "size": {
-                "width": 30.0,
-                "height": 30.0
-              }
-            },
-            "radii": {
-              "top_left": {
-                "x": 0.0,
-                "y": 0.0
-              },
-              "top_right": {
-                "x": 0.0,
-                "y": 0.0
-              },
-              "bottom_right": {
-                "x": 0.0,
-                "y": 0.0
-              },
-              "bottom_left": {
-                "x": 0.0,
-                "y": 0.0
-              }
-            }
-          },
-          "opacity": 0.5,
-          "transform": {
-            "Affine": {
-              "a": 0.9848077297210693,
-              "b": 0.1736481785774231,
-              "c": -0.1736481785774231,
-              "d": 0.9848077297210693,
-              "e": 72.35264587402344,
-              "f": 3.0054931640625
-            }
-          },
-          "filters": [
-            {
-              "Blur": 1.0
-            }
-          ],
-          "backdrop_filters": [],
-          "blend_mode": "Multiply",
-          "mask": null,
-          "isolation": "Auto"
-        }
-      },
-      {
-        "Fill": {
-          "node": 12,
-          "shape": {
-            "rect": {
-              "origin": {
-                "x": 4.0,
-                "y": 400.0
-              },
-              "size": {
-                "width": 30.0,
-                "height": 30.0
-              }
-            },
-            "radii": {
-              "top_left": {
-                "x": 0.0,
-                "y": 0.0
-              },
-              "top_right": {
-                "x": 0.0,
-                "y": 0.0
-              },
-              "bottom_right": {
-                "x": 0.0,
-                "y": 0.0
-              },
-              "bottom_left": {
-                "x": 0.0,
-                "y": 0.0
-              }
-            }
-          },
-          "fill": {
-            "Solid": {
-              "r": 0.800000011920929,
-              "g": 0.20000000298023224,
-              "b": 0.20000000298023224,
-              "a": 1.0,
-              "space": "Srgb"
-            }
-          }
-        }
-      },
-      {
-        "PopStackingContext": {
-          "node": 12
-        }
-      },
-      {
-        "PushStackingContext": {
-          "node": 13,
-          "bounds": {
-            "origin": {
-              "x": 4.0,
-              "y": 434.0
-            },
-            "size": {
-              "width": 40.0,
-              "height": 40.0
-            }
-          },
-          "border_box": {
-            "rect": {
-              "origin": {
-                "x": 4.0,
-                "y": 434.0
-              },
-              "size": {
-                "width": 40.0,
-                "height": 40.0
-              }
-            },
-            "radii": {
-              "top_left": {
-                "x": 0.0,
-                "y": 0.0
-              },
-              "top_right": {
-                "x": 0.0,
-                "y": 0.0
-              },
-              "bottom_right": {
-                "x": 0.0,
-                "y": 0.0
-              },
-              "bottom_left": {
-                "x": 0.0,
-                "y": 0.0
-              }
-            }
-          },
-          "opacity": 1.0,
-          "transform": "Identity",
-          "filters": [],
-          "backdrop_filters": [],
-          "blend_mode": "Normal",
-          "mask": null,
-          "isolation": "Auto"
-        }
-      },
-      {
-        "Fill": {
-          "node": 13,
-          "shape": {
-            "rect": {
-              "origin": {
-                "x": 4.0,
-                "y": 434.0
-              },
-              "size": {
-                "width": 40.0,
-                "height": 40.0
-              }
-            },
-            "radii": {
-              "top_left": {
-                "x": 0.0,
-                "y": 0.0
-              },
-              "top_right": {
-                "x": 0.0,
-                "y": 0.0
-              },
-              "bottom_right": {
-                "x": 0.0,
-                "y": 0.0
-              },
-              "bottom_left": {
-                "x": 0.0,
-                "y": 0.0
-              }
-            }
-          },
-          "fill": {
-            "Solid": {
-              "r": 0.20000000298023224,
-              "g": 0.800000011920929,
-              "b": 0.20000000298023224,
-              "a": 1.0,
-              "space": "Srgb"
-            }
-          }
-        }
-      },
-      {
-        "PopStackingContext": {
-          "node": 13
-        }
-      },
-      {
         "GlyphRun": {
-          "node": 14,
+          "node": 12,
           "font": 1,
           "synthesis": {
             "embolden": false,
@@ -1350,7 +1135,7 @@
       },
       {
         "Image": {
-          "node": 15,
+          "node": 13,
           "resource": 2,
           "rect": {
             "origin": {
@@ -1381,6 +1166,221 @@
               "y": 4.0
             }
           }
+        }
+      },
+      {
+        "PushStackingContext": {
+          "node": 14,
+          "bounds": {
+            "origin": {
+              "x": 1.0,
+              "y": 397.0
+            },
+            "size": {
+              "width": 36.0,
+              "height": 36.0
+            }
+          },
+          "border_box": {
+            "rect": {
+              "origin": {
+                "x": 4.0,
+                "y": 400.0
+              },
+              "size": {
+                "width": 30.0,
+                "height": 30.0
+              }
+            },
+            "radii": {
+              "top_left": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "top_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_left": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 0.5,
+          "transform": {
+            "Affine": {
+              "a": 0.9848077297210693,
+              "b": 0.1736481785774231,
+              "c": -0.1736481785774231,
+              "d": 0.9848077297210693,
+              "e": 72.35264587402344,
+              "f": 3.0054931640625
+            }
+          },
+          "filters": [
+            {
+              "Blur": 1.0
+            }
+          ],
+          "backdrop_filters": [],
+          "blend_mode": "Multiply",
+          "mask": null,
+          "isolation": "Auto"
+        }
+      },
+      {
+        "Fill": {
+          "node": 14,
+          "shape": {
+            "rect": {
+              "origin": {
+                "x": 4.0,
+                "y": 400.0
+              },
+              "size": {
+                "width": 30.0,
+                "height": 30.0
+              }
+            },
+            "radii": {
+              "top_left": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "top_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_left": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "fill": {
+            "Solid": {
+              "r": 0.800000011920929,
+              "g": 0.20000000298023224,
+              "b": 0.20000000298023224,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          }
+        }
+      },
+      {
+        "PopStackingContext": {
+          "node": 14
+        }
+      },
+      {
+        "PushStackingContext": {
+          "node": 15,
+          "bounds": {
+            "origin": {
+              "x": 4.0,
+              "y": 434.0
+            },
+            "size": {
+              "width": 40.0,
+              "height": 40.0
+            }
+          },
+          "border_box": {
+            "rect": {
+              "origin": {
+                "x": 4.0,
+                "y": 434.0
+              },
+              "size": {
+                "width": 40.0,
+                "height": 40.0
+              }
+            },
+            "radii": {
+              "top_left": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "top_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_left": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "opacity": 1.0,
+          "transform": "Identity",
+          "filters": [],
+          "backdrop_filters": [],
+          "blend_mode": "Normal",
+          "mask": null,
+          "isolation": "Auto"
+        }
+      },
+      {
+        "Fill": {
+          "node": 15,
+          "shape": {
+            "rect": {
+              "origin": {
+                "x": 4.0,
+                "y": 434.0
+              },
+              "size": {
+                "width": 40.0,
+                "height": 40.0
+              }
+            },
+            "radii": {
+              "top_left": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "top_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_left": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "fill": {
+            "Solid": {
+              "r": 0.20000000298023224,
+              "g": 0.800000011920929,
+              "b": 0.20000000298023224,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          }
+        }
+      },
+      {
+        "PopStackingContext": {
+          "node": 15
         }
       },
       {
@@ -1668,6 +1668,14 @@
         "clip": null
       },
       {
+        "spatial": 1,
+        "clip": null
+      },
+      {
+        "spatial": 1,
+        "clip": null
+      },
+      {
         "spatial": 3,
         "clip": null
       },
@@ -1678,14 +1686,6 @@
       {
         "spatial": 1,
         "clip": 2
-      },
-      {
-        "spatial": 1,
-        "clip": null
-      },
-      {
-        "spatial": 1,
-        "clip": null
       },
       {
         "spatial": 1,
@@ -1793,7 +1793,7 @@
       },
       {
         "parent": 1,
-        "node": 12,
+        "node": 14,
         "kind": {
           "ReferenceFrame": {
             "transform": {
@@ -1868,7 +1868,7 @@
       {
         "parent": null,
         "spatial": 1,
-        "node": 13,
+        "node": 15,
         "shape": {
           "Path": {
             "commands": [

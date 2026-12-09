@@ -232,7 +232,8 @@ fn paint_dashed_border_with_round_corners_has_gaps_and_rounded_corners() {
         rect(4.0, 4.0, 80.0, 40.0),
         CornerRadii::uniform(Radius::circular(Px(10.0))),
     );
-    let sides = [side(2.0, BLUE, BorderStyle::Dashed); 4];
+    // 3px: a thinner dashed border is rasterised, for Chrome's dash pattern.
+    let sides = [side(3.0, BLUE, BorderStyle::Dashed); 4];
     let shot = Scene::new(vec![border(shape, sides)], ResourceTable::new(), 88.0, 48.0).shot();
     let blue = |p: image::Rgba<u8>| p.0[2] > 150 && p.0[0] < 120;
     let painted = shot.count(16.0, 4.0, 56.0, 2.0, blue);
@@ -248,7 +249,7 @@ fn paint_dashed_border_with_round_corners_has_gaps_and_rounded_corners() {
     );
     assert!(
         shot.report.is_empty(),
-        "dashed with circular radii is native"
+        "dashed 3px or wider with circular radii is native"
     );
 }
 

@@ -430,15 +430,156 @@ fn svg_name<'a>(name: &'a str, table: &[&'static str]) -> &'a str {
         .map_or(name, |known| known)
 }
 
+/// The SVG paint properties the document's CSS can set, with the value each computes to when
+/// nothing sets it, as the engine writes it.
+const PAINT: [(&str, &str); 11] = [
+    ("fill", "rgb(0, 0, 0)"),
+    ("stroke", "none"),
+    ("stroke-width", "1px"),
+    ("fill-opacity", "1"),
+    ("stroke-opacity", "1"),
+    ("stroke-linecap", "butt"),
+    ("stroke-linejoin", "miter"),
+    ("stroke-dasharray", "none"),
+    ("stroke-dashoffset", "0px"),
+    ("fill-rule", "nonzero"),
+    ("stroke-miterlimit", "4"),
+];
+
+/// An element's computed paint properties, in [`PAINT`] order. `None` for an element the
+/// engine has not styled.
+type Paint = [String; PAINT.len()];
+
+fn computed_paint(doc: &BaseDocument, node: &blitz_dom::Node) -> Option<Paint> {
+    node.primary_styles()?;
+    Some(PAINT.map(|(property, _)| local_url(&doc.resolved_style_value(node.id, property))))
+}
+
+/// A paint server reference as the SVG names it: the engine resolves `url(#g)` against the
+/// document's URL, and the drawing only knows the fragment.
+fn local_url(value: &str) -> String {
+    match (value.strip_prefix("url(").map(str::trim), value.find('#')) {
+        (Some(_), Some(hash)) => {
+            let fragment = value
+                .get(hash..)
+                .unwrap_or_default()
+                .trim_end_matches(')')
+                .trim_end_matches(['"', '\'']);
+            format!("url({fragment})")
+        }
+        _ => value.to_owned(),
+    }
+}
+
+/// The paint declarations of an element that the document's CSS sets: on the `<svg>` root,
+/// the properties that differ from their initial value; below it, those that differ from the
+/// parent's. So a value only inherited never overrides an element's own presentation attribute
+/// (`<path fill="red">` inside `svg { fill: blue }` stays red), while a rule that selects the
+/// element does, as author CSS outranks presentation attributes.
+fn paint_declarations(own: &Paint, parent: Option<&Paint>) -> String {
+    let mut out = String::new();
+    for (index, ((property, initial), value)) in PAINT.iter().zip(own).enumerate() {
+        let inherited = parent.map_or(*initial, |p| p.get(index).map_or("", String::as_str));
+        if value != inherited {
+            out.push_str(property);
+            out.push(':');
+            out.push_str(value);
+            out.push(';');
+        }
+    }
+    out
+}
+
 /// Writes the subtree of `id` as SVG source. ohmy's own `data-ohmy-*` attributes are left
-/// out, so marking an element does not change its source.
+/// out, so marking an element does not change its source. The paint properties the document's
+/// CSS sets (`fill`, `stroke` and the rest) are written into each element's `style`, because
+/// the SVG renderer only reads the markup.
 fn write(doc: &BaseDocument, id: blitz_dom::NodeId, root: bool, out: &mut String) {
+    write_with(doc, id, root, None, out, &mut Refs::default());
+}
+
+/// The fragment references (`url(#g)`, `href="#icon"`) a drawing makes and the ids it defines.
+/// A browser resolves a reference against the whole document; the SVG renderer sees one
+/// drawing, so what it refers to elsewhere is copied in.
+#[derive(Default)]
+struct Refs {
+    used: Vec<String>,
+    defined: std::collections::HashSet<String>,
+}
+
+/// The most elements copied into one drawing from elsewhere in the document.
+const MAX_COPIED: usize = 64;
+
+impl Refs {
+    /// Notes the references in an attribute or style value.
+    fn scan(&mut self, name: &str, value: &str) {
+        if matches!(name, "href" | "xlink:href")
+            && let Some(id) = value.trim().strip_prefix('#')
+        {
+            self.used.push(id.to_owned());
+        }
+        let mut rest = value;
+        while let Some(at) = rest.find("url(") {
+            let after = rest.get(at + 4..).unwrap_or_default();
+            let inner = after.split(')').next().unwrap_or_default();
+            if let Some(id) = inner.trim().trim_matches(['"', '\'']).strip_prefix('#') {
+                self.used.push(id.to_owned());
+            }
+            rest = after;
+        }
+    }
+
+    /// The next id used but not defined, if any.
+    fn missing(&mut self) -> Option<String> {
+        while let Some(id) = self.used.pop() {
+            if !id.is_empty() && !self.defined.contains(&id) {
+                return Some(id);
+            }
+        }
+        None
+    }
+}
+
+/// Copies into a `<defs>` the elements the drawing refers to but does not hold, and those
+/// they refer to in turn, up to [`MAX_COPIED`].
+fn copy_referenced(doc: &BaseDocument, out: &mut String, refs: &mut Refs) {
+    let mut copied = 0;
+    let mut defs = String::new();
+    while copied < MAX_COPIED
+        && let Some(id) = refs.missing()
+    {
+        refs.defined.insert(id.clone());
+        let Some(node) = doc.get_element_by_id(&id) else {
+            continue;
+        };
+        write_with(doc, node, false, None, &mut defs, refs);
+        copied += 1;
+    }
+    if !defs.is_empty() {
+        out.push_str("<defs>");
+        out.push_str(&defs);
+        out.push_str("</defs>");
+    }
+}
+
+fn write_with(
+    doc: &BaseDocument,
+    id: blitz_dom::NodeId,
+    root: bool,
+    parent: Option<&Paint>,
+    out: &mut String,
+    refs: &mut Refs,
+) {
     let Some(node) = doc.get_node(id) else {
         return;
     };
     match &node.data {
         NodeData::Text(text) => escape(&text.content, out),
         NodeData::Element(element) => {
+            let paint = computed_paint(doc, node);
+            let declared = paint
+                .as_ref()
+                .map_or_default(|own| paint_declarations(own, parent));
             let color = computed_color(node);
             out.push('<');
             out.push_str(svg_name(&element.name.local, TAGS));
@@ -452,12 +593,33 @@ fn write(doc: &BaseDocument, id: blitz_dom::NodeId, root: bool, out: &mut String
                     out.push('"');
                 }
             }
+            let mut style = String::new();
             for attr in element.attrs() {
                 let local: &str = &attr.name.local;
                 if local.starts_with("data-ohmy-")
                     || local.starts_with("xmlns")
                     || (root && local == "color")
                 {
+                    continue;
+                }
+                let value = match &color {
+                    Some(color) if attr.value.contains("currentColor") => {
+                        attr.value.replace("currentColor", color)
+                    }
+                    _ => attr.value.clone(),
+                };
+                if local == "id" {
+                    refs.defined.insert(value.clone());
+                }
+                let qualified = attr
+                    .name
+                    .prefix
+                    .as_ref()
+                    .map_or_else(|| local.to_owned(), |p| format!("{p}:{local}"));
+                refs.scan(&qualified, &value);
+                // Merged with the CSS paint below, which comes after it and so wins.
+                if attr.name.prefix.is_none() && local == "style" {
+                    style = value;
                     continue;
                 }
                 out.push(' ');
@@ -467,17 +629,28 @@ fn write(doc: &BaseDocument, id: blitz_dom::NodeId, root: bool, out: &mut String
                 }
                 out.push_str(svg_name(local, ATTRIBUTES));
                 out.push_str("=\"");
-                match &color {
-                    Some(color) if attr.value.contains("currentColor") => {
-                        escape(&attr.value.replace("currentColor", color), out);
-                    }
-                    _ => escape(&attr.value, out),
+                escape(&value, out);
+                out.push('"');
+            }
+            if !declared.is_empty() {
+                if !style.is_empty() && !style.trim_end().ends_with(';') {
+                    style.push(';');
                 }
+                style.push_str(&declared);
+            }
+            refs.scan("style", &style);
+            if !style.is_empty() {
+                out.push_str(" style=\"");
+                escape(&style, out);
                 out.push('"');
             }
             out.push('>');
+            let inherited = paint.as_ref().or(parent);
             for child in &node.children {
-                write(doc, *child, false, out);
+                write_with(doc, *child, false, inherited, out, refs);
+            }
+            if root {
+                copy_referenced(doc, out, refs);
             }
             out.push_str("</");
             out.push_str(svg_name(&element.name.local, TAGS));

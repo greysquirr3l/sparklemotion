@@ -6,6 +6,7 @@ use std::sync::Arc;
 use gpui::{ContentMask, Pixels, Point, RenderImage, Window};
 
 use crate::domain::classifier::{self, Decision, RasterReason};
+use crate::domain::clip::{ClipShape, PushClipItem};
 use crate::domain::display_list::DisplayList;
 use crate::domain::geometry::Scale;
 use crate::domain::item::DisplayItem;
@@ -311,6 +312,33 @@ impl Painter {
                 self.report.note(item.node(), kind);
             }
             match item {
+                DisplayItem::PushClip(PushClipItem {
+                    shape: ClipShape::Text(text),
+                    ..
+                }) => {
+                    // GPUI cannot cut a background to glyphs. Cut to its bounds, it would be the
+                    // block the text was meant to show through; the text in the background's
+                    // colour keeps it readable and close.
+                    let colour = walk
+                        .items
+                        .get(index.saturating_add(1)..close)
+                        .unwrap_or_default()
+                        .iter()
+                        .find_map(|inside| match inside {
+                            DisplayItem::Fill(fill) => Some(convert::fill_colour(&fill.fill)),
+                            _ => None,
+                        });
+                    if let Some(colour) = colour {
+                        for run in text.runs.iter() {
+                            let mut run = run.clone();
+                            run.color = colour;
+                            run.shadows = Arc::from([]);
+                            run.decorations.clear();
+                            self.primitive(window, walk, &DisplayItem::GlyphRun(run), alpha);
+                        }
+                    }
+                    index = close.saturating_add(1);
+                }
                 DisplayItem::PushClip(clip) => {
                     let mask = region::clip_bounds(&clip.shape).map(|rect| ContentMask {
                         bounds: walk.place.bounds(rect),
@@ -509,7 +537,7 @@ fn scope_ends(items: &[DisplayItem]) -> Vec<Option<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::clip::{ClipShape, PopClipItem, PushClipItem};
+    use crate::domain::clip::PopClipItem;
     use crate::domain::color::Rgba;
     use crate::domain::fill::{Fill, FillItem};
     use crate::domain::geometry::{Rect, RoundedRect};

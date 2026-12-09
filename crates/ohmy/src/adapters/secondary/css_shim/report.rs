@@ -161,6 +161,9 @@ pub enum ShimFeature {
     /// A declaration sets `font-optical-sizing`, which the engine mirrors after each cascade
     /// because Blitz does not apply it.
     OpticalSizing,
+    /// A declaration clips a background to text (`background-clip: text`), which the display
+    /// list builder paints through the glyphs.
+    BackgroundClipText,
 }
 
 impl ShimFeature {
@@ -170,6 +173,7 @@ impl ShimFeature {
             Self::AllowDiscrete => 1 << 1,
             Self::Bindable => 1 << 2,
             Self::OpticalSizing => 1 << 3,
+            Self::BackgroundClipText => 1 << 4,
         }
     }
 }

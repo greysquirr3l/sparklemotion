@@ -119,10 +119,9 @@ pub(super) fn forms_context(style: &ComputedValues, flex_item: bool, has_transfo
         || style.get_box().clone_contain().contains(Contain::PAINT)
 }
 
-/// Blitz's local transform, about the box origin, moved into document space. Blitz keeps the
-/// translation in device pixels (`scale` per CSS pixel), so it is divided back.
-pub(super) fn document_transform(node: &Node, origin: Point, scale: f32) -> Option<Transform> {
-    let local = super::super::query::css_transform(node, scale)?;
+/// The element's local transform, about the box origin, moved into document space.
+pub(super) fn document_transform(node: &Node, origin: Point) -> Option<Transform> {
+    let local = super::super::query::css_transform(node)?;
     Some(Transform::Affine(
         Affine2::translate(-origin.x.0, -origin.y.0)
             .then(local)
@@ -180,7 +179,7 @@ pub(super) fn stacking_context(
     flex_item: bool,
     id: NodeId,
 ) -> Option<PushStackingContextItem> {
-    let transform = document_transform(node, geom.border.rect.origin, ctx.scale);
+    let transform = document_transform(node, geom.border.rect.origin);
     let bound = ctx.bound.contains(&node.id);
     if !bound && !forms_context(style, flex_item, transform.is_some()) {
         return None;

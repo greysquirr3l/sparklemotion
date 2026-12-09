@@ -115,6 +115,29 @@ fn side(style: BorderStyle, color: Rgba) -> BorderSide {
     }
 }
 
+/// A box whose 3px dashed sides get as many dashes from GPUI as from Chrome: 13 across, 9 down.
+fn chrome_dash_square() -> RoundedRect {
+    RoundedRect::square(Rect::from_xywh(0.0, 0.0, 116.0, 80.0))
+}
+
+/// A box with 12px corners around which a 3px dashed border gets as many dashes from GPUI as
+/// from Chrome.
+fn chrome_dash_rounded() -> RoundedRect {
+    RoundedRect::new(
+        Rect::from_xywh(0.0, 0.0, 100.0, 53.0),
+        CornerRadii::uniform(Radius::circular(Px(12.0))),
+    )
+}
+
+/// A dashed side wide enough for GPUI's dash pattern to be Chrome's.
+fn dashed(color: Rgba) -> BorderSide {
+    BorderSide {
+        width: Px(NATIVE_DASH_MIN_WIDTH),
+        style: BorderStyle::Dashed,
+        color,
+    }
+}
+
 fn border(shape: RoundedRect, top: BorderSide, right: BorderSide) -> DisplayItem {
     DisplayItem::Border(BorderItem {
         node: N,
@@ -297,13 +320,23 @@ fn rows() -> Vec<Row> {
             NATIVE,
         ),
         row(
-            "border, dashed",
+            "border, dashed, as many dashes as Chrome on every side",
+            one(border(chrome_dash_square(), dashed(red()), dashed(red()))),
+            NATIVE,
+        ),
+        row(
+            "border, dashed, fewer dashes than Chrome on a side",
+            one(border(square(), dashed(red()), dashed(red()))),
+            raster(RasterReason::UnsupportedBorderStyle),
+        ),
+        row(
+            "border, dashed under 3px",
             one(border(
                 square(),
                 side(BorderStyle::Dashed, red()),
                 side(BorderStyle::Dashed, red()),
             )),
-            NATIVE,
+            raster(RasterReason::UnsupportedBorderStyle),
         ),
         row(
             "border, per-side widths with one colour",
@@ -343,7 +376,7 @@ fn rows() -> Vec<Row> {
             one(border(
                 square(),
                 side(BorderStyle::Solid, red()),
-                side(BorderStyle::Dashed, red()),
+                dashed(red()),
             )),
             r(RasterReason::MixedBorderStyles),
         ),
@@ -760,23 +793,17 @@ fn a_native_context_leaves_its_children_to_their_own_rules() {
 #[test]
 fn unverified_by_the_spike_dashed_circular_border_and_display_p3_fill() {
     let p3 = Rgba::display_p3(1.0, 0.0, 0.0, 1.0);
-    let dashed_round = border(
-        per_corner_circular(),
-        side(BorderStyle::Dashed, red()),
-        side(BorderStyle::Dashed, red()),
-    );
+    let dashed_round = border(chrome_dash_rounded(), dashed(red()), dashed(red()));
     assert_eq!(classify_item(&dashed_round), NATIVE);
-    let dashed_round_p3 = border(
-        per_corner_circular(),
-        side(BorderStyle::Dashed, p3),
-        side(BorderStyle::Dashed, p3),
+    // GPUI measures the corners on the outer edge and gets one dash more than Chrome here.
+    let miscounted = border(per_corner_circular(), dashed(red()), dashed(red()));
+    assert_eq!(
+        classify_item(&miscounted),
+        r(RasterReason::UnsupportedBorderStyle)
     );
+    let dashed_round_p3 = border(chrome_dash_rounded(), dashed(p3), dashed(p3));
     assert_eq!(classify_item(&dashed_round_p3), NATIVE);
-    let dashed_elliptical = border(
-        elliptical(),
-        side(BorderStyle::Dashed, red()),
-        side(BorderStyle::Dashed, red()),
-    );
+    let dashed_elliptical = border(elliptical(), dashed(red()), dashed(red()));
     assert_eq!(
         classify_item(&dashed_elliptical),
         r(RasterReason::EllipticalRadii)

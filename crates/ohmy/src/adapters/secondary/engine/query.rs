@@ -5,6 +5,7 @@
 //! node's stored data do not.
 
 use blitz_dom::Node;
+use style::values::computed::CSSPixelLength;
 
 use crate::domain::geometry::{Point, Rect};
 use crate::domain::ids::NodeId;
@@ -238,7 +239,7 @@ impl EngineDocument {
     /// Returns [`EngineError::NodeNotFound`] or [`EngineError::NotAnElement`].
     pub fn transform_of(&self, node: NodeId) -> Result<Option<Affine2>, EngineError> {
         let element = self.element(node)?;
-        Ok(css_transform(element, self.doc.viewport().scale()))
+        Ok(css_transform(element))
     }
 
     /// The CSS text the engine kept for the rule at `path` in a stylesheet returned by
@@ -281,22 +282,36 @@ fn invalid(selector: &str) -> EngineError {
     }
 }
 
-/// An element's transform in CSS pixels, about its border box's top-left corner. Blitz keeps the
-/// translation in device pixels (`scale` per CSS pixel); the rest does not depend on the scale.
+/// An element's transform in CSS pixels, about its border box's top-left corner, resolved from
+/// its computed style and laid-out size now.
+///
+/// Not Blitz's `Node::transform`: that is a copy made during the last layout, in device pixels
+/// at that layout's scale. Read before a cascade, as the transitions do to learn what an element
+/// showed, it is stale, and divided by a scale that has changed since it doubled every
+/// translation in a window (`translate: 80px` with a transition landed at 160px).
 #[expect(
     clippy::cast_possible_truncation,
     clippy::many_single_char_names,
     reason = "matrix entries are small; f32 is the domain's precision; a to f are the CSS names"
 )]
-pub(super) fn css_transform(node: &blitz_dom::Node, scale: f32) -> Option<Affine2> {
-    let [a, b, c, d, e, f] = node.transform().as_ref()?.as_coeffs();
-    let scale = f64::from(scale.max(f32::MIN_POSITIVE));
+pub(super) fn css_transform(node: &blitz_dom::Node) -> Option<Affine2> {
+    let style = node.primary_styles()?;
+    let size = node.final_layout().size;
+    let reference = euclid::default::Rect::new(
+        euclid::default::Point2D::new(CSSPixelLength::new(0.0), CSSPixelLength::new(0.0)),
+        euclid::default::Size2D::new(
+            CSSPixelLength::new(size.width),
+            CSSPixelLength::new(size.height),
+        ),
+    );
+    let [a, b, c, d, e, f] =
+        blitz_dom::resolve_2d_transform(style.get_box(), reference)?.as_coeffs();
     Some(Affine2 {
         a: a as f32,
         b: b as f32,
         c: c as f32,
         d: d as f32,
-        e: (e / scale) as f32,
-        f: (f / scale) as f32,
+        e: e as f32,
+        f: f as f32,
     })
 }

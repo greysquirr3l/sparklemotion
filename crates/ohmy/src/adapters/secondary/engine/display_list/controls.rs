@@ -37,7 +37,7 @@ fn track() -> Rgba {
 }
 
 /// A computed colour as `rgb(r, g, b)` or `rgba(r, g, b, a)`.
-fn parse_rgb(text: &str) -> Option<Rgba> {
+pub(super) fn parse_rgb(text: &str) -> Option<Rgba> {
     let inner = text
         .trim()
         .strip_prefix("rgba(")

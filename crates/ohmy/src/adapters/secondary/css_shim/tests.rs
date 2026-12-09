@@ -34,7 +34,7 @@ fn shim_leaves_css_with_nothing_to_rewrite_byte_identical() {
         "",
         "a{color:red}",
         "@import url(x.css) screen;\n/* :focus-within in a comment */\np { content: \":focus-within\" }",
-        ".a:hover > .b::placeholder, :is(.c, .d):not(.e) { margin: 0 auto !important }",
+        ".a:hover > .b::before, :is(.c, .d):not(.e) { margin: 0 auto !important }",
         "@media (min-width: 600px) and (orientation: landscape) { .x { display: grid } }",
         "@supports (display: grid) and selector(:has(a)) { .y { gap: 1rem } }",
         "@font-face { font-family: X; src: url(\"x.woff2\") format(\"woff2\"); unicode-range: U+0-7F }",
@@ -215,6 +215,97 @@ fn shim_registers_every_moved_property_with_its_inheritance() {
     assert!(css.contains("@property --ohmy-text-wrap{syntax:\"*\";inherits:true}"));
     assert!(css.contains("@property --ohmy-font-variation-settings{syntax:\"*\";inherits:true}"));
     assert!(css.contains("@property --ohmy-opsz{syntax:\"*\";inherits:true}"));
+}
+
+#[test]
+fn shim_moves_placeholder_rules_onto_the_field() {
+    let out = shim(
+        ".f::placeholder{color:red;font-style:italic}\
+         input::-webkit-input-placeholder{color:blue}p{color:green}",
+    );
+    assert_eq!(
+        out.css,
+        ".f{--ohmy-placeholder-color:red;--ohmy-placeholder-font-style:italic}\
+         input{--ohmy-placeholder-color:blue}p{color:green}"
+    );
+    assert!(registration_css().contains(
+        "@property --ohmy-placeholder-color{syntax:\"auto | <color>\";inherits:false;initial-value:auto}"
+    ));
+}
+
+/// `boxes` repeated to the length the shim pads `background-clip` to beside a clip to text.
+fn padded(boxes: &[&str]) -> String {
+    boxes
+        .iter()
+        .cycle()
+        .take(super::CLIP_TEXT_LAYERS)
+        .copied()
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+#[test]
+fn shim_moves_background_clip_text_and_pads_the_real_property() {
+    let out = shim(
+        "h1{-webkit-background-clip:text;background-clip:text!important}\
+         p{background-clip:padding-box,text}a{background-clip:border-box}\
+         b{background:linear-gradient(red,blue)}",
+    );
+    let all = padded(&["border-box"]);
+    let second = padded(&["padding-box", "border-box"]);
+    assert_eq!(
+        out.css,
+        format!(
+            "h1{{background-clip:{all};--ohmy-background-clip:text;\
+             background-clip:{all}!important;--ohmy-background-clip:text!important}}\
+             p{{background-clip:{second};--ohmy-background-clip:border-box,text}}\
+             a{{background-clip:border-box}}b{{background:linear-gradient(red,blue)}}"
+        )
+    );
+    assert!(out.features.contains(ShimFeature::BackgroundClipText));
+    assert!(
+        !shim("a{background-clip:content-box}")
+            .features
+            .contains(ShimFeature::BackgroundClipText)
+    );
+    // A declaration that does not clip to text is left alone, so a sheet without one passes
+    // through unchanged.
+    assert_eq!(
+        shim("b{background:red;background-clip:padding-box}").rewrites,
+        0
+    );
+}
+
+#[test]
+fn shim_reads_text_in_the_background_shorthand_layer_by_layer() {
+    let out = shim(
+        "h1{background:url(text.png) text,linear-gradient(red,blue) padding-box}\
+         h2{background:TEXT linear-gradient(red,blue)!important}",
+    );
+    let h1 = padded(&["border-box", "padding-box"]);
+    let h2 = padded(&["border-box"]);
+    assert_eq!(
+        out.css,
+        format!(
+            "h1{{background:url(text.png) ,linear-gradient(red,blue) padding-box;\
+             background-clip:{h1};--ohmy-background-clip:text,border-box}}\
+             h2{{background: linear-gradient(red,blue)!important;\
+             background-clip:{h2}!important;--ohmy-background-clip:text!important}}"
+        )
+    );
+    assert!(out.features.contains(ShimFeature::BackgroundClipText));
+}
+
+#[test]
+fn a_sheet_that_never_clips_to_text_leaves_its_background_shorthands_alone() {
+    let css = "a{background:red}b{background:url(text.png),linear-gradient(text,red)}";
+    let out = shim(css);
+    assert_eq!(out.css, css);
+    assert!(!out.features.contains(ShimFeature::BackgroundClipText));
+    assert!(
+        registration_css()
+            .contains("@property --ohmy-background-clip{syntax:\"*\";inherits:false}")
+    );
 }
 
 #[test]

@@ -497,6 +497,14 @@ fn mix_clip_item(state: &mut u64, value: &super::clip::PushClipItem, origin: Poi
             integer(state, 2);
             mix_path_commands(state, &path.commands, origin);
         }
+        ClipShape::Text(text) => {
+            integer(state, 3);
+            mix_rect(state, text.bounds, origin);
+            integer(state, text.runs.len() as u64);
+            for run in text.runs.iter() {
+                mix_glyph_item(state, run, origin);
+            }
+        }
     }
 }
 

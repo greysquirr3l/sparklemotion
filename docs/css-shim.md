@@ -198,6 +198,48 @@ every `<style>` text node. When `set_media` changes one of those four features, 
 that use them are shimmed again from the original and their text replaced, and Blitz
 re-parses just those sheets. A resize changes none of them, so it never re-runs the shim.
 
+### `::placeholder`
+
+Blitz never computes `::placeholder` styles and draws no placeholder. The display list builder
+paints an empty field's `placeholder` itself, laid out with a copy of the field's own editor
+(see `display_list/placeholder.rs`), in Chrome's `#757575`. A rule whose selectors use
+`::placeholder`, `::-webkit-input-placeholder` or `::-moz-placeholder` loses the pseudo-element,
+so it selects the field, and its declarations move to `--ohmy-placeholder-<property>`.
+`--ohmy-placeholder-color` is registered as a colour and is the colour the placeholder is
+painted in. `opacity` scales that colour's alpha, and `font-style` and `font-weight` restyle the
+copied editor; other properties are kept but not read. The copy is laid out with a clone of the
+document's font context, whose collection is shared with Blitz's, so a placeholder in an
+`@font-face` font finds it under the family the rule names, WOFF and WOFF2 included.
+
+### `background-clip: text`
+
+Stylo's servo build has no `text` value for `background-clip` and drops the declaration, so the
+gradient-text idiom painted a block. A
+`background-clip`, `-webkit-background-clip` or `background` declaration whose value has the
+`text` keyword keeps the rest of its value for Stylo (in `background-clip` each `text` becomes
+`border-box`; in `background` it is left out) and gains `--ohmy-background-clip` (registered, not
+inherited) with one entry per layer, `text` or `border-box`:
+
+```css
+.a { background-clip: padding-box, text }
+.b { background: linear-gradient(red, blue) text }
+/* becomes */
+.a { background-clip: padding-box, border-box, padding-box, border-box, /* ...32 entries */;
+     --ohmy-background-clip: border-box, text }
+.b { background: linear-gradient(red, blue) ; background-clip: border-box, /* ...32 entries */;
+     --ohmy-background-clip: text }
+```
+
+Only the layers listed as `text` are cut to the glyphs; the others paint with their own box
+(`text` stands for `border-box`, the box the clip is drawn over). The real `background-clip`
+is set to the layers' boxes repeated to 32 entries, a list no real background has. Any later
+`background` or `background-clip` that wins the cascade replaces it, from any stylesheet, a
+loaded sheet or a `style` attribute, and the display list builder clips to text only while
+the 32-entry list is still there. So declarations that do not clip to text are never
+rewritten. A sheet that clips to text sets the `BackgroundClipText` feature; only then does the
+display list builder look for the elements, from their computed style (pseudo-elements
+included).
+
 ### Optical size (`font-optical-sizing: auto`)
 
 Blitz hands Parley only `font-variation-settings`, so a variable font with an `opsz` axis (San
