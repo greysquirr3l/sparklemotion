@@ -209,7 +209,7 @@ fn declaration(
 }
 
 /// Splits a trailing `!important` (any case, spaces allowed after `!`) off a value.
-fn split_important(value: &str) -> (&str, bool) {
+pub(super) fn split_important(value: &str) -> (&str, bool) {
     if let Some(bang) = value.rfind('!') {
         let tail = value.get(bang + 1..).unwrap_or_default().trim();
         if tail.eq_ignore_ascii_case("important") {

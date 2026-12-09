@@ -17,7 +17,7 @@ use super::edit::{Edit, apply_within};
 use super::extract::{self, Collect};
 use super::properties::{MOVED_PREFIX, dropped_property, value_uses_anchor};
 use super::report::{
-    Diagnostic, DiagnosticKind, ExtractedKind, ExtractedRule, KeyframesRule, Severity,
+    Diagnostic, DiagnosticKind, ExtractedKind, ExtractedRule, KeyframesRule, Severity, ShimFeature,
     ShimFeatures, SourceLocation,
 };
 use super::selectors;
@@ -265,7 +265,7 @@ impl Walker<'_> {
         if super::properties::declaration_capability(&lower, value)
             == Some(super::Capability::ScrollDrivenAnimations)
         {
-            self.walked.features.scroll_driven = true;
+            self.walked.features.insert(ShimFeature::ScrollDriven);
             // The engine would run an animation with a duration on the clock too, and an
             // animation outranks the overrides ohmy writes. With no duration it skips the
             // animation, which spans its whole range whatever its duration says.
@@ -276,7 +276,7 @@ impl Walker<'_> {
         if matches!(lower.as_str(), "transition" | "transition-behavior")
             && value.to_ascii_lowercase().contains("allow-discrete")
         {
-            self.walked.features.allow_discrete = true;
+            self.walked.features.insert(ShimFeature::AllowDiscrete);
         }
         if matches!(lower.as_str(), "transition" | "transition-property") {
             let value = value.to_ascii_lowercase();
@@ -284,8 +284,11 @@ impl Walker<'_> {
                 .iter()
                 .any(|p| value.contains(p))
             {
-                self.walked.features.bindable = true;
+                self.walked.features.insert(ShimFeature::Bindable);
             }
+        }
+        if self.font_variation(&lower, name_span, colon_end, end) {
+            return;
         }
         let moves = dropped_property(&lower).is_some()
             || super::properties::ignored_property(&lower)
@@ -296,6 +299,57 @@ impl Walker<'_> {
                 name_span.1,
                 format!("{MOVED_PREFIX}{lower}"),
             ));
+        }
+    }
+
+    /// The declarations behind `font-optical-sizing: auto` (see
+    /// [`optical_sizing_css`](super::properties::optical_sizing_css)). True when the declaration
+    /// was one of them.
+    ///
+    /// - `font-variation-settings` moves to its custom property; `normal` becomes `initial`,
+    ///   which leaves only the `opsz` entry, because `"opsz" 20, normal` is not a valid list.
+    /// - `font-optical-sizing` stays for Stylo, which cascades it (`var()` included); the walk
+    ///   only notes that the document uses it, so the engine mirrors its computed value after
+    ///   each cascade.
+    /// - The `font` shorthand resets the author's axes, which here means resetting their custom
+    ///   property and writing the composed value again, since the shorthand set the real one to
+    ///   `normal`. Its reset of `font-optical-sizing` reaches the mirror through Stylo.
+    fn font_variation(
+        &mut self,
+        lower: &str,
+        name_span: (usize, usize),
+        colon_end: usize,
+        end: usize,
+    ) -> bool {
+        use super::properties::{COMPOSED_VARIATIONS, VARIATIONS_PROPERTY};
+        let (value, important) =
+            extract::split_important(self.css.get(colon_end..end).unwrap_or_default().trim());
+        let important = if important { "!important" } else { "" };
+        match lower {
+            "font-variation-settings" => {
+                self.edit(Edit::fixed(name_span.0, name_span.1, VARIATIONS_PROPERTY));
+                if value.eq_ignore_ascii_case("normal") {
+                    self.edit(Edit::owned(colon_end, end, format!("initial{important}")));
+                }
+                true
+            }
+            "font-optical-sizing" => {
+                self.walked.features.insert(ShimFeature::OpticalSizing);
+                true
+            }
+            "font" => {
+                self.edit(Edit::owned(
+                    end,
+                    end,
+                    format!(
+                        ";{VARIATIONS_PROPERTY}:initial{important};\
+                         font-variation-settings:{COMPOSED_VARIATIONS}{important}"
+                    ),
+                ));
+                // The shorthand itself stays for the engine.
+                false
+            }
+            _ => false,
         }
     }
 
@@ -508,7 +562,7 @@ impl Walker<'_> {
                 .iter()
                 .any(|d| owned.contains(&d.name.as_str()))
         }) {
-            self.walked.features.bindable = true;
+            self.walked.features.insert(ShimFeature::Bindable);
         }
         self.walked.keyframes.push(KeyframesRule {
             name,

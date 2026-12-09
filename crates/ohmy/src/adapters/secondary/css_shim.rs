@@ -56,10 +56,10 @@ mod walk;
 
 pub use cache::ShimCache;
 pub use capabilities::{Capabilities, Capability};
-pub use properties::registration_css;
+pub use properties::{OPTICAL_ATTRIBUTE, optical_sizing_css, registration_css};
 pub use report::{
     Diagnostic, DiagnosticKind, ExtractedDeclaration, ExtractedKind, ExtractedRule, ExtractedStyle,
-    KeyframesRule, Severity, ShimFeatures, SourceLocation,
+    KeyframesRule, Severity, ShimFeature, ShimFeatures, SourceLocation,
 };
 pub use selectors::mirror_attribute;
 
@@ -274,10 +274,57 @@ pub fn moved_property(property: &str, value: &str) -> Option<String> {
     if lower.starts_with("--") {
         return None;
     }
+    if lower == "font-variation-settings" {
+        return Some(properties::VARIATIONS_PROPERTY.to_owned());
+    }
     (properties::dropped_property(&lower).is_some()
         || properties::ignored_property(&lower)
         || properties::value_uses_anchor(value))
     .then(|| format!("{}{lower}", properties::MOVED_PREFIX))
+}
+
+/// The inline declarations that setting `property: value` on an element's `style` becomes.
+///
+/// They land where the same declaration in a stylesheet would: a moved property under its
+/// `--ohmy-*` name, `font-variation-settings` under its custom property, and the `font`
+/// shorthand followed by its reset of the author's axes. Any other property is unchanged.
+///
+/// ```
+/// # #[cfg(feature = "document")]
+/// # {
+/// use ohmy::adapters::secondary::css_shim::inline_declarations;
+///
+/// assert_eq!(
+///     inline_declarations("accent-color", "red"),
+///     vec![("--ohmy-accent-color".to_owned(), "red".to_owned())]
+/// );
+/// assert_eq!(
+///     inline_declarations("font-variation-settings", "normal"),
+///     vec![("--ohmy-font-variation-settings".to_owned(), "initial".to_owned())]
+/// );
+/// assert_eq!(inline_declarations("color", "red"), vec![("color".to_owned(), "red".to_owned())]);
+/// # }
+/// ```
+#[must_use]
+pub fn inline_declarations(property: &str, value: &str) -> Vec<(String, String)> {
+    properties::inline_declarations(property, value)
+}
+
+/// The inline properties to remove when `property` is removed from an element's `style`: the
+/// property and every name [`inline_declarations`] may have written for it.
+///
+/// ```
+/// # #[cfg(feature = "document")]
+/// # {
+/// use ohmy::adapters::secondary::css_shim::inline_names;
+///
+/// assert!(inline_names("accent-color").contains(&"--ohmy-accent-color".to_owned()));
+/// assert!(inline_names("font").contains(&"font-variation-settings".to_owned()));
+/// # }
+/// ```
+#[must_use]
+pub fn inline_names(property: &str) -> Vec<String> {
+    properties::inline_names(property)
 }
 
 /// The CSS properties the shim keeps though the engine drops or ignores them: valid CSS that a
