@@ -96,6 +96,61 @@ pub(super) fn run(css: &str, env: ShimEnvironment, limits: &ShimLimits, body: Bo
     found
 }
 
+/// Where a declaration value names the `text` keyword (outside functions and blocks), and in
+/// which of its comma-separated layers.
+struct TextScan {
+    /// The byte range of each `text`, in the value.
+    keywords: Vec<(usize, usize)>,
+    /// The layers, from 0, that name it.
+    text_layers: Vec<usize>,
+    /// How many layers the value has.
+    layers: usize,
+    /// The last box keyword of each layer: its clip, in `background` and `background-clip`.
+    boxes: Vec<Option<&'static str>>,
+}
+
+fn text_keywords(value: &str) -> TextScan {
+    let mut parser = Parser::new(value);
+    let mut scan = TextScan {
+        keywords: Vec::new(),
+        text_layers: Vec::new(),
+        layers: 1,
+        boxes: vec![None],
+    };
+    loop {
+        let start = parser.position().byte_index();
+        let Ok(token) = parser.next_including_whitespace_and_comments().cloned() else {
+            break;
+        };
+        match &token {
+            Token::Ident(name) if name.eq_ignore_ascii_case("text") => {
+                scan.keywords.push((start, parser.position().byte_index()));
+                let layer = scan.layers.saturating_sub(1);
+                if !scan.text_layers.contains(&layer) {
+                    scan.text_layers.push(layer);
+                }
+            }
+            Token::Ident(name) => {
+                let named = ["border-box", "padding-box", "content-box"]
+                    .into_iter()
+                    .find(|b| name.eq_ignore_ascii_case(b));
+                if let Some(found) = named
+                    && let Some(slot) = scan.boxes.last_mut()
+                {
+                    *slot = Some(found);
+                }
+            }
+            Token::Comma => {
+                scan.layers = scan.layers.saturating_add(1);
+                scan.boxes.push(None);
+            }
+            open if opens_block(open) && !skip_block(&mut parser) => break,
+            _ => {}
+        }
+    }
+    scan
+}
+
 /// True for a token that opens a block: `(`, `[`, `{` or a function.
 pub(super) const fn opens_block(token: &Token<'_>) -> bool {
     matches!(
@@ -316,13 +371,21 @@ impl Walker<'_> {
         }
     }
 
-    /// `background-clip` and `-webkit-background-clip`. True when the declaration was one.
+    /// `background-clip`, `-webkit-background-clip` and the `background` shorthand. True when
+    /// the declaration was one of them.
     ///
     /// Stylo's servo build has no `text` value, so it drops a declaration that names it and
-    /// the background paints as a block. A value with the `text` keyword becomes
-    /// `--ohmy-background-clip: text` for the display list builder; any other value stays for the
-    /// engine and also resets the custom property, so a later rule can turn the clip off. The
-    /// `background` shorthand is not read: it would add a rewrite to nearly every stylesheet.
+    /// the background paints as a block. A declaration whose value has the `text` keyword gains
+    /// `--ohmy-background-clip` with one entry per layer, `text` or not, for the display list
+    /// builder, so `padding-box, text` clips only the second layer to text. `background` keeps
+    /// the rest of its value for the engine, without `text`.
+    ///
+    /// It also sets the real `background-clip` to the layers' boxes (`text` standing for
+    /// `border-box`, the box the text clip is drawn over), repeated to
+    /// [`CLIP_TEXT_LAYERS`](super::properties::CLIP_TEXT_LAYERS) entries: a list no real
+    /// background has. Any later `background` or `background-clip` that wins the cascade, from
+    /// any stylesheet or `style` attribute, replaces that list, and the builder clips to text
+    /// only while it is still there. So other declarations need no rewrite.
     fn background_clip(
         &mut self,
         lower: &str,
@@ -330,30 +393,68 @@ impl Walker<'_> {
         colon_end: usize,
         end: usize,
     ) -> bool {
-        use super::properties::BACKGROUND_CLIP_PROPERTY;
-        if !matches!(lower, "background-clip" | "-webkit-background-clip") {
-            return false;
+        use super::properties::{BACKGROUND_CLIP_PROPERTY, CLIP_TEXT_LAYERS};
+        let shorthand = match lower {
+            "background-clip" | "-webkit-background-clip" => false,
+            "background" => true,
+            _ => return false,
+        };
+        let raw = self.css.get(colon_end..end).unwrap_or_default();
+        let scan = text_keywords(raw);
+        if scan.keywords.is_empty() {
+            return true;
         }
-        let (value, important) =
-            extract::split_important(self.css.get(colon_end..end).unwrap_or_default().trim());
+        self.walked.features.insert(ShimFeature::BackgroundClipText);
+        let (_, important) = extract::split_important(raw.trim());
         let important = if important { "!important" } else { "" };
-        let text = value
-            .split([',', ' ', '\t', '\n'])
-            .any(|word| word.eq_ignore_ascii_case("text"));
-        if text {
-            self.walked.features.insert(ShimFeature::BackgroundClipText);
+        let boxes: Vec<&str> = (0..CLIP_TEXT_LAYERS)
+            .map(|i| {
+                let layer = i.checked_rem(scan.layers).unwrap_or(0);
+                if scan.text_layers.contains(&layer) {
+                    "border-box"
+                } else {
+                    scan.boxes
+                        .get(layer)
+                        .copied()
+                        .flatten()
+                        .unwrap_or("border-box")
+                }
+            })
+            .collect();
+        let clip = boxes.join(",");
+        if shorthand {
+            for &(start, stop) in &scan.keywords {
+                self.edit(Edit::fixed(colon_end + start, colon_end + stop, ""));
+            }
             self.edit(Edit::owned(
-                name_span.0,
                 end,
-                format!("{BACKGROUND_CLIP_PROPERTY}:text{important}"),
+                end,
+                format!(";background-clip:{clip}{important}"),
             ));
         } else {
-            self.edit(Edit::owned(
-                end,
-                end,
-                format!(";{BACKGROUND_CLIP_PROPERTY}:initial{important}"),
-            ));
+            // The prefixed name may be one Stylo does not know.
+            if lower == "-webkit-background-clip" {
+                self.edit(Edit::fixed(name_span.0, name_span.1, "background-clip"));
+            }
+            self.edit(Edit::owned(colon_end, end, format!("{clip}{important}")));
         }
+        let layers: Vec<&str> = (0..scan.layers)
+            .map(|layer| {
+                if scan.text_layers.contains(&layer) {
+                    "text"
+                } else {
+                    "border-box"
+                }
+            })
+            .collect();
+        self.edit(Edit::owned(
+            end,
+            end,
+            format!(
+                ";{BACKGROUND_CLIP_PROPERTY}:{}{important}",
+                layers.join(",")
+            ),
+        ));
         true
     }
 

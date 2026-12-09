@@ -113,6 +113,45 @@ fn a_later_background_clip_turns_the_clip_to_text_off() {
 }
 
 #[test]
+fn only_the_layers_listed_as_text_clip_to_text() {
+    // The top gradient clips to the text; the one under it paints the padding box as usual.
+    let b = page(
+        "<p>a</p>",
+        "p{margin:0;padding:4px;color:transparent;\
+         background-image:linear-gradient(red,red),linear-gradient(blue,blue);\
+         background-clip:text,padding-box}",
+    );
+    let clips: Vec<Option<usize>> = fills_and_clips(b)
+        .into_iter()
+        .map(|c| c.map(|(_, runs)| runs))
+        .collect();
+    assert_eq!(clips, [None, Some(1)]);
+}
+
+#[test]
+fn the_background_shorthand_can_clip_to_text_and_a_later_one_turns_it_off() {
+    let b = page(
+        "<p class=t>a</p><p class='t off'>b</p>",
+        "p{margin:0}.t{background:linear-gradient(red,blue) text}.off{background:#f00}",
+    );
+    let clipped: Vec<bool> = fills_and_clips(b).iter().map(Option::is_some).collect();
+    assert_eq!(clipped, [true, false]);
+}
+
+#[test]
+fn a_background_from_another_stylesheet_or_a_style_attribute_turns_the_clip_off() {
+    // The clip is set in the first sheet; a sheet with no `text` anywhere, and a `style`
+    // attribute, override it, as the cascade says.
+    let b = page(
+        "<p class=t>a</p><p class='t off'>b</p><p class=t style='background:#00f'>c</p>\
+         <style>p.off{background:#f00}</style>",
+        "p{margin:0}.t{background:linear-gradient(red,blue);background-clip:text}",
+    );
+    let clipped: Vec<bool> = fills_and_clips(b).iter().map(Option::is_some).collect();
+    assert_eq!(clipped, [true, false, false]);
+}
+
+#[test]
 fn other_clip_values_paint_the_box() {
     let b = page(
         "<div>x</div>",

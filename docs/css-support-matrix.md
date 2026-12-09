@@ -111,8 +111,9 @@ Outside the generated table, these are known and not being chased:
   to `--ohmy-background-clip: text`, and the display list builder paints those backgrounds cut to
   the element's glyphs (`ClipShape::Text`, drawn by the rasteriser; without one the painter
   paints the glyphs in the background's colour). Blocks, inline elements (sliced across lines as
-  Chrome does) and blocks whose text sits in nested blocks all work. Not read: the `background`
-  shorthand with a `text` keyword, and per-layer clips (`padding-box, text` clips every layer).
+  Chrome does) and blocks whose text sits in nested blocks all work. The `background`
+  shorthand with `text` and per-layer lists (`padding-box, text`) are read, and a later
+  `background` or `background-clip` turns the clip off from any stylesheet or `style` attribute.
 - Only the first `mask-image` layer reaches the display list (`MaskLayersDropped`).
 - `writing-mode: vertical-*` and `unicode-bidi: bidi-override` are parsed and ignored: text is
   laid out horizontally and left to right.

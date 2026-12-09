@@ -27,7 +27,7 @@ use style::values::specified::box_::DisplayOutside;
 use super::Ctx;
 use super::background;
 use super::geometry::BoxGeom;
-use crate::adapters::secondary::css_shim::BACKGROUND_CLIP_PROPERTY;
+use crate::adapters::secondary::css_shim::{BACKGROUND_CLIP_PROPERTY, CLIP_TEXT_LAYERS};
 use crate::adapters::secondary::engine::query::domain_id;
 use crate::domain::clip::{ClipShape, TextClip};
 use crate::domain::geometry::Rect;
@@ -57,18 +57,52 @@ impl ClipRun {
     }
 }
 
-/// The elements whose background is clipped to text.
-pub(super) fn elements(doc: &BaseDocument, source: Source) -> HashSet<NodeId> {
+/// Which background layers of an element clip to its text, by layer index (0 the topmost),
+/// repeating as CSS lists do: `padding-box, text` clips the second layer (and the fourth) to
+/// text. The other layers paint as usual, with the clip the engine computed for them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct TextLayers(Vec<bool>);
+
+impl TextLayers {
+    /// Every layer.
+    fn all() -> Self {
+        Self(vec![true])
+    }
+
+    /// The layers a `--ohmy-background-clip` list clips to text, or `None` when it clips none.
+    fn parse(value: &str) -> Option<Self> {
+        let layers: Vec<bool> = value
+            .split(',')
+            .map(|layer| layer.trim().eq_ignore_ascii_case("text"))
+            .collect();
+        layers.contains(&true).then_some(Self(layers))
+    }
+
+    /// True when layer `index` clips to text.
+    pub(super) fn is_text(&self, index: usize) -> bool {
+        index
+            .checked_rem(self.0.len())
+            .and_then(|i| self.0.get(i))
+            .copied()
+            .unwrap_or(false)
+    }
+}
+
+/// The elements with a background layer clipped to text, and which layers.
+pub(super) fn elements(doc: &BaseDocument, source: Source) -> HashMap<NodeId, TextLayers> {
     match source {
         Source::Shim => from_style(doc),
-        Source::Css => from_css(doc),
-        Source::None => HashSet::new(),
+        Source::Css => from_css(doc)
+            .into_iter()
+            .map(|id| (id, TextLayers::all()))
+            .collect(),
+        Source::None => HashMap::new(),
     }
 }
 
 /// The elements, and their `::before` and `::after`, whose computed style clips to text.
-fn from_style(doc: &BaseDocument) -> HashSet<NodeId> {
-    let mut found = HashSet::new();
+fn from_style(doc: &BaseDocument) -> HashMap<NodeId, TextLayers> {
+    let mut found = HashMap::new();
     let Ok(all) = doc.query_selector_all("*") else {
         return found;
     };
@@ -77,16 +111,18 @@ fn from_style(doc: &BaseDocument) -> HashSet<NodeId> {
         for node in std::iter::once(id).chain(pseudo.into_iter().flatten()) {
             // Only a styled box paints a background. Asking for an unstyled one (in `<head>`,
             // under `display: none`) makes Blitz style it outside layout, which Stylo asserts on.
-            let styled = doc
+            // The shim pads `background-clip` beside each clip to text, so a shorter list means a
+            // later `background` or `background-clip` won the cascade and the clip is off.
+            let padded = doc
                 .get_node(node)
-                .is_some_and(|n| n.primary_styles().is_some());
-            if styled
-                && doc
-                    .resolved_style_value(node, BACKGROUND_CLIP_PROPERTY)
-                    .trim()
-                    == "text"
-            {
-                found.insert(node);
+                .and_then(|n| n.primary_styles())
+                .is_some_and(|s| s.get_background().background_clip.0.len() >= CLIP_TEXT_LAYERS);
+            if !padded {
+                continue;
+            }
+            let value = doc.resolved_style_value(node, BACKGROUND_CLIP_PROPERTY);
+            if let Some(layers) = TextLayers::parse(&value) {
+                found.insert(node, layers);
             }
         }
     }
@@ -128,6 +164,9 @@ pub(super) fn paint(
         let Some(styles) = node.primary_styles() else {
             continue;
         };
+        let Some(layers) = ctx.clip_text.get(&owner).cloned() else {
+            continue;
+        };
         let style: &ComputedValues = &styles;
         let inline = style.clone_display().outside() == DisplayOutside::Inline;
         // A block that holds the text in nested blocks paints its own box, piece by piece, so
@@ -149,7 +188,14 @@ pub(super) fn paint(
         ctx.emit_before(at, |ctx| {
             ctx.push_clip(id, ClipShape::Text(clip));
             for geom in &boxes {
-                background::paint_layers(ctx, node, style, geom, id);
+                background::paint_layers(
+                    ctx,
+                    node,
+                    style,
+                    geom,
+                    id,
+                    background::Layers::Text(&layers),
+                );
             }
             ctx.pop_clip();
         });
@@ -199,7 +245,7 @@ fn clipping_ancestor(ctx: &Ctx<'_>, owner: NodeId) -> Option<NodeId> {
     let mut current = Some(owner);
     let mut steps = 0_usize;
     while let Some(id) = current {
-        if ctx.clip_text.contains(&id) {
+        if ctx.clip_text.contains_key(&id) {
             return Some(id);
         }
         if steps > ctx.max_items {
@@ -221,6 +267,7 @@ fn union_of(a: Rect, b: Rect) -> Rect {
 
 /// The elements the CSS text of the document declares a clip to text for.
 fn from_css(doc: &BaseDocument) -> HashSet<NodeId> {
+    // CSS read without the shim is not split into layers: every layer clips.
     let mut found = HashSet::new();
     if let Ok(styles) = doc.query_selector_all("style") {
         for id in styles {

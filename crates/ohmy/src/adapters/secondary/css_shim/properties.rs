@@ -182,6 +182,12 @@ pub const PLACEHOLDER_COLOR_PROPERTY: &str = "--ohmy-placeholder-color";
 /// cut to its glyphs. Not inherited, as `background-clip` is not.
 pub const BACKGROUND_CLIP_PROPERTY: &str = "--ohmy-background-clip";
 
+/// How many entries the shim writes to `background-clip` beside a clip to text.
+///
+/// No real background has a list this long, so while an element's computed `background-clip`
+/// is this long, the clip to text the shim recorded is still the one the cascade chose.
+pub const CLIP_TEXT_LAYERS: usize = 32;
+
 /// The custom property author `font-variation-settings` moves to. Like the real property it
 /// inherits, and a user-agent rule (see [`optical_sizing_css`]) composes the real one from it.
 pub(super) const VARIATIONS_PROPERTY: &str = "--ohmy-font-variation-settings";

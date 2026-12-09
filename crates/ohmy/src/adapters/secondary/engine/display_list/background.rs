@@ -25,6 +25,7 @@ use crate::domain::ids::NodeId;
 use crate::domain::image::{ImageFit, ImageItem};
 use crate::domain::item::DisplayItem;
 
+use super::clip_text::TextLayers;
 use super::diagnostics::DiagnosticKind;
 use super::geometry::{BoxGeom, BoxKind, finite};
 use super::{Ctx, MAX_LIST, color, gradient};
@@ -227,7 +228,29 @@ fn layer_paint<'a>(
     }
 }
 
-/// Paints the background colour and layers of `node`, unless it clips them to its text: those
+/// Which of an element's background layers to paint.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Layers<'a> {
+    /// Every layer.
+    All,
+    /// Only the layers clipped to text.
+    Text(&'a TextLayers),
+    /// Only the layers not clipped to text.
+    NotText(&'a TextLayers),
+}
+
+impl Layers<'_> {
+    /// True when layer `index` is painted. The background colour goes with the last layer.
+    fn paints(self, index: usize) -> bool {
+        match self {
+            Self::All => true,
+            Self::Text(text) => text.is_text(index),
+            Self::NotText(text) => !text.is_text(index),
+        }
+    }
+}
+
+/// Paints the background colour and layers of `node`, except those it clips to its text: they
 /// are painted once the text is laid out, cut to its glyphs (see `clip_text`).
 pub(super) fn paint(
     ctx: &mut Ctx<'_>,
@@ -236,19 +259,21 @@ pub(super) fn paint(
     geom: &BoxGeom,
     id: NodeId,
 ) {
-    if ctx.clip_text.contains(&node.id) {
-        return;
+    match ctx.clip_text.get(&node.id).cloned() {
+        Some(text) => paint_layers(ctx, node, style, geom, id, Layers::NotText(&text)),
+        None => paint_layers(ctx, node, style, geom, id, Layers::All),
     }
-    paint_layers(ctx, node, style, geom, id);
 }
 
-/// Paints the background colour and layers of `node` over `geom`, whatever its clip.
+/// Paints the background colour and the `which` layers of `node` over `geom`, each with the
+/// clip the engine computed for it.
 pub(super) fn paint_layers(
     ctx: &mut Ctx<'_>,
     node: &Node,
     style: &ComputedValues,
     geom: &BoxGeom,
     id: NodeId,
+    which: Layers<'_>,
 ) {
     let bg = style.get_background();
     let listed = bg.background_image.0.len();
@@ -258,10 +283,11 @@ pub(super) fn paint_layers(
     // The lowest layers are the ones dropped: layer 0 is the topmost in CSS.
     let layers = listed.min(MAX_LIST);
     let current = style.clone_color();
-    let last_clip = cyclic(&bg.background_clip.0, layers.saturating_sub(1))
+    let last = layers.saturating_sub(1);
+    let last_clip = cyclic(&bg.background_clip.0, last)
         .copied()
         .map_or(BoxKind::Border, kind_of_clip);
-    let skip_colour = ctx.canvas_source == Some(node.id);
+    let skip_colour = ctx.canvas_source == Some(node.id) || !which.paints(last);
     let colour = color::resolve(&bg.background_color, &current);
     if colour.a > 0.0 && !skip_colour {
         ctx.emit(DisplayItem::Fill(FillItem {
@@ -271,6 +297,9 @@ pub(super) fn paint_layers(
         }));
     }
     for index in (0..layers).rev() {
+        if !which.paints(index) {
+            continue;
+        }
         let Some(image) = bg.background_image.0.get(index) else {
             continue;
         };

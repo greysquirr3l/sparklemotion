@@ -131,7 +131,7 @@ pub(super) struct Ctx<'a> {
     /// The element whose background colour went to the canvas instead of its own box.
     canvas_source: Option<blitz_dom::NodeId>,
     /// Elements whose CSS says `background-clip: text`, which the style engine drops.
-    clip_text: HashSet<blitz_dom::NodeId>,
+    clip_text: HashMap<blitz_dom::NodeId, clip_text::TextLayers>,
     /// The spatial tree so far, root first.
     spatial: Vec<SpatialNode>,
     /// The clip table so far.

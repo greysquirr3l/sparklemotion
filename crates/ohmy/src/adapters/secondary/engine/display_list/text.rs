@@ -218,7 +218,7 @@ pub(super) fn emit_layout(
             let style = match styles.entry(owner) {
                 Entry::Occupied(e) => e.into_mut(),
                 Entry::Vacant(v) => {
-                    let clips = ctx.clip_text.contains(&owner);
+                    let clips = ctx.clip_text.contains_key(&owner);
                     let made = run_style(doc, &mut ctx.diag, owner, root, clips);
                     if let Some(s) = &made {
                         ctx.charge(s.shadows.len());

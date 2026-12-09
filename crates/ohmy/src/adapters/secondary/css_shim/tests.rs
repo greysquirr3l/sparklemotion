@@ -233,19 +233,34 @@ fn shim_moves_placeholder_rules_onto_the_field() {
     ));
 }
 
+/// `boxes` repeated to the length the shim pads `background-clip` to beside a clip to text.
+fn padded(boxes: &[&str]) -> String {
+    boxes
+        .iter()
+        .cycle()
+        .take(super::CLIP_TEXT_LAYERS)
+        .copied()
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 #[test]
-fn shim_moves_background_clip_text_and_resets_it_for_other_values() {
+fn shim_moves_background_clip_text_and_pads_the_real_property() {
     let out = shim(
         "h1{-webkit-background-clip:text;background-clip:text!important}\
          p{background-clip:padding-box,text}a{background-clip:border-box}\
          b{background:linear-gradient(red,blue)}",
     );
+    let all = padded(&["border-box"]);
+    let second = padded(&["padding-box", "border-box"]);
     assert_eq!(
         out.css,
-        "h1{--ohmy-background-clip:text;--ohmy-background-clip:text!important}\
-         p{--ohmy-background-clip:text}\
-         a{background-clip:border-box;--ohmy-background-clip:initial}\
-         b{background:linear-gradient(red,blue)}"
+        format!(
+            "h1{{background-clip:{all};--ohmy-background-clip:text;\
+             background-clip:{all}!important;--ohmy-background-clip:text!important}}\
+             p{{background-clip:{second};--ohmy-background-clip:border-box,text}}\
+             a{{background-clip:border-box}}b{{background:linear-gradient(red,blue)}}"
+        )
     );
     assert!(out.features.contains(ShimFeature::BackgroundClipText));
     assert!(
@@ -253,6 +268,40 @@ fn shim_moves_background_clip_text_and_resets_it_for_other_values() {
             .features
             .contains(ShimFeature::BackgroundClipText)
     );
+    // A declaration that does not clip to text is left alone, so a sheet without one passes
+    // through unchanged.
+    assert_eq!(
+        shim("b{background:red;background-clip:padding-box}").rewrites,
+        0
+    );
+}
+
+#[test]
+fn shim_reads_text_in_the_background_shorthand_layer_by_layer() {
+    let out = shim(
+        "h1{background:url(text.png) text,linear-gradient(red,blue) padding-box}\
+         h2{background:TEXT linear-gradient(red,blue)!important}",
+    );
+    let h1 = padded(&["border-box", "padding-box"]);
+    let h2 = padded(&["border-box"]);
+    assert_eq!(
+        out.css,
+        format!(
+            "h1{{background:url(text.png) ,linear-gradient(red,blue) padding-box;\
+             background-clip:{h1};--ohmy-background-clip:text,border-box}}\
+             h2{{background: linear-gradient(red,blue)!important;\
+             background-clip:{h2}!important;--ohmy-background-clip:text!important}}"
+        )
+    );
+    assert!(out.features.contains(ShimFeature::BackgroundClipText));
+}
+
+#[test]
+fn a_sheet_that_never_clips_to_text_leaves_its_background_shorthands_alone() {
+    let css = "a{background:red}b{background:url(text.png),linear-gradient(text,red)}";
+    let out = shim(css);
+    assert_eq!(out.css, css);
+    assert!(!out.features.contains(ShimFeature::BackgroundClipText));
     assert!(
         registration_css()
             .contains("@property --ohmy-background-clip{syntax:\"*\";inherits:false}")
