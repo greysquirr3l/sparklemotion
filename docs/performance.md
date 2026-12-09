@@ -140,16 +140,31 @@ that can miss the budget. These are the ones that do.
 so the number is the rasteriser's own cost and not the window's paint. Each workload covers
 a 600 × 400 CSS-pixel area — the size of a dialog — at a 16-pixel blur:
 
-| Workload | Cost to raster | Over the 8.33 ms budget? |
-|---|---|---|
-| A plain fill | ~160 µs | No |
-| A `clip-path: polygon()` hexagon | ~880 µs | No |
-| A `filter: blur(16px)` group | ~10.3 ms | **Yes** |
-| A `backdrop-filter: blur(16px)` panel | ~14.5 ms | **Yes** |
+| Workload | At 1x | At 2x (Retina) | Over the 8.33 ms budget? |
+|---|---|---|---|
+| A plain fill | ~160 µs | ~750 µs | No |
+| A `clip-path: polygon()` hexagon | ~0.9 ms | ~3.9 ms | No |
+| A `filter: blur(16px)` group | ~4.5-6.9 ms (was ~10.3-11.7 ms) | ~18 ms | At 2x |
+| A `backdrop-filter: blur(16px)` panel | ~6.8-9.4 ms (was ~14.5-17.4 ms) | ~38 ms | Borderline at 1x, yes at 2x |
 
-**Blur is the effect that misses the budget.** A 16-pixel blur over a dialog-sized panel
-takes longer than the whole frame it is meant to fit into. The clip path is comfortably
-inside the budget, because clipping a path is a mask rather than a convolution.
+**Blur is the effect closest to the budget.** It was over it until the blur was reworked
+(2026-12-08): the box passes divide by a multiply and a shift, the passes down the columns move
+every column's running sum one row at a time in memory order, and the rows are cut into bands
+that run on rayon's pool (a blur that started its own threads spent as long starting them as
+blurring). The output is byte-identical to the first implementation, which a test keeps. The
+backdrop input is reflected with its column map worked out once, and drawn straight into its
+layer. The blur's scratch buffer is kept between blurs on each thread, and a raster's pixels
+are swapped into GPUI's BGRA order as they are copied. These figures were taken on a heavily
+loaded machine (load average 30 to 60), so idle numbers are lower; the ranges are across runs.
+
+At 2x the blurs are still over the budget: a Retina raster has four times the pixels. Blurring
+at a smaller copy, as Skia's GPU blur does, was tried and measured (2026-12-08) on the 1x group:
+averaging the layer down by four took 0.75 ms, but drawing the blurred copy back up with
+tiny-skia's bilinear filter took 3.1 ms, so the whole path cost 4.2 ms against 1.7 ms for the
+full-size blur on the pool, and it moved `chrome/effects/backdrop-filter-root.html` past its
+tolerance. It was taken out. Getting under the budget at 2x needs either a much faster
+upscale than tiny-skia's or the blur off the CPU. The clip path is comfortably inside the
+budget, because clipping a path is a mask rather than a convolution.
 
 The pattern is that a raster effect is cached as long as the thing it applies to does not
 move and its shape does not change. That is why the periodic table's hover is the
@@ -158,10 +173,10 @@ re-rasterized. The rest of the 118 are cached.
 
 **A blur cannot be cached while its content moves.** The cache key covers the content of the
 part the effect applies to, so a blurred panel over animating content misses the cache every
-frame. The cost is the 10-14 ms above, every frame. Two things follow:
+frame. The cost is the figures above, every frame: 5-9 ms at 1x and 18-38 ms on a Retina display. Two things follow:
 
 - A blurred panel over animating content is the workload that decides whether the fork
-  phase runs. It is over the budget on its own.
+  phase runs. At 1x it now fits the budget with little to spare; at 2x it does not.
 - A blur over content that does not move is cached, and costs nothing after the first frame.
   The periodic table's 118 hexagons are clipped rather than blurred, which is why it stays
   inside the budget.

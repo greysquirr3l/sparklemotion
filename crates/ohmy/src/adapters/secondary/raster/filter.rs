@@ -303,71 +303,233 @@ fn boxes(sigma: f32) -> Option<[(usize, usize); 3]> {
 /// Blurs a premultiplied layer by a gaussian of deviation `sigma` device pixels, treating
 /// everything outside it as transparent.
 pub(super) fn blur(layer: &mut Pixmap, sigma: f32) {
+    let pixels = layer.data().len() / 4;
+    blur_in_bands(layer, sigma, threads_for(pixels));
+}
+
+/// [`blur`] cut into `bands` bands of rows, run on rayon's pool; any count gives the same bytes.
+fn blur_in_bands(layer: &mut Pixmap, sigma: f32, bands: usize) {
     let Some(boxes) = boxes(sigma) else {
         return;
     };
-    let (width, height) = (layer.width() as usize, layer.height() as usize);
-    let data = layer.data_mut();
-    let mut line = Vec::new();
-    let mut scratch = Vec::new();
-    for y in 0..height {
-        let Some(row) = data.get_mut(y * width * 4..(y + 1) * width * 4) else {
-            continue;
-        };
-        line.clear();
-        line.extend_from_slice(row);
-        for (d, left) in boxes {
-            box_line(&line, &mut scratch, d, left);
-            std::mem::swap(&mut line, &mut scratch);
-        }
-        row.copy_from_slice(&line);
+    let width = layer.width() as usize;
+    let stride = width * 4;
+    if stride == 0 {
+        return;
     }
-    for x in 0..width {
-        line.clear();
-        for y in 0..height {
-            let at = (y * width + x) * 4;
-            line.extend_from_slice(data.get(at..at + 4).unwrap_or(&[0; 4]));
+    let data = layer.data_mut();
+    let height = data.len() / stride;
+    // Every pass writes the whole of its output, so the scratch buffer's old contents never
+    // show; it is kept between blurs on this thread rather than allocated and zeroed each time.
+    let mut scratch = SCRATCH.take();
+    scratch.resize(data.len(), 0);
+    blur_passes(data, &mut scratch, stride, height, boxes, bands);
+    if scratch.len() <= MAX_KEPT_SCRATCH {
+        SCRATCH.set(scratch);
+    }
+}
+
+/// The largest scratch buffer kept for the next blur: a 2048 x 2048 layer. A bigger one is
+/// freed, so one huge blur does not hold its memory for the life of the thread.
+const MAX_KEPT_SCRATCH: usize = 2048 * 2048 * 4;
+
+thread_local! {
+    static SCRATCH: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
+/// The six box passes of [`blur_in_bands`], between `data` and `scratch` of the same size.
+fn blur_passes(
+    data: &mut [u8],
+    scratch: &mut [u8],
+    stride: usize,
+    height: usize,
+    boxes: [(usize, usize); 3],
+    bands: usize,
+) {
+    use rayon::prelude::*;
+
+    // A band is whole rows, so it is a plain chunk of the buffer and the bands share nothing
+    // they write.
+    let band_rows = height.div_ceil(bands.max(1)).max(1);
+    let band = band_rows * stride;
+    // Six passes between the layer and the scratch buffer, an even number, so the result ends
+    // in the layer. The three along the rows run back to back in each band (layer, scratch,
+    // layer, scratch); each pass down the columns needs every row of the pass before it.
+    data.par_chunks_mut(band)
+        .zip(scratch.par_chunks_mut(band))
+        .for_each(|(rows, spare)| {
+            for (pass, (d, left)) in boxes.into_iter().enumerate() {
+                let (src, dst): (&[u8], &mut [u8]) = if pass.is_multiple_of(2) {
+                    (&*rows, &mut *spare)
+                } else {
+                    (&*spare, &mut *rows)
+                };
+                for (from, to) in src.chunks_exact(stride).zip(dst.chunks_exact_mut(stride)) {
+                    box_line(from, to, d, left);
+                }
+            }
+        });
+    for (pass, (d, left)) in boxes.into_iter().enumerate() {
+        let (src, dst): (&[u8], &mut [u8]) = if pass.is_multiple_of(2) {
+            (&*scratch, &mut *data)
+        } else {
+            (&*data, &mut *scratch)
+        };
+        let rows: Vec<&[u8]> = src.chunks_exact(stride).collect();
+        dst.par_chunks_mut(band)
+            .enumerate()
+            .for_each(|(i, out)| box_columns(&rows, out, i * band_rows, d, left));
+    }
+}
+
+/// How many bands a blur of `pixels` pixels is cut into. A small layer stays whole: handing it
+/// to the pool costs more than it saves. Each band of a column pass sums the rows above it
+/// again, so there are no more bands than threads.
+fn threads_for(pixels: usize) -> usize {
+    static CORES: std::sync::LazyLock<usize> = std::sync::LazyLock::new(rayon::current_num_threads);
+    if pixels < 64 * 1024 {
+        1
+    } else {
+        (*CORES).clamp(1, 8)
+    }
+}
+
+/// A mean of bytes as a byte. A mean of bytes is at most 255; the `min` only makes that plain
+/// to the compiler, which then needs no branch.
+const fn byte_of(mean: u64) -> u8 {
+    #[expect(clippy::cast_possible_truncation, reason = "at most 255 after the min")]
+    let byte = if mean < 255 { mean } else { 255 } as u8;
+    byte
+}
+
+/// Divides a box's sum by its width, rounded, with a multiply and a shift in place of the
+/// division, which is most of a blur's arithmetic.
+///
+/// `multiplier` is `ceil(2^48 / width)`, too big by `e = multiplier * width - 2^48 < width`. For
+/// a numerator `n` the product overshoots `n / width` by `n * e / 2^48`, which stays below
+/// `1 / width` (so the floor is unchanged) while `n * e * width < 2^48`. A sum of bytes keeps
+/// `n < 256 * width`, so that holds for widths up to 10 321; wider boxes divide.
+#[derive(Debug, Clone, Copy)]
+struct Divider {
+    width: u32,
+    multiplier: Option<u64>,
+}
+
+impl Divider {
+    const SHIFT: u32 = 48;
+
+    fn new(width: u32) -> Self {
+        let width = width.max(1);
+        let multiplier =
+            (width <= 10_321).then(|| (1u64 << Self::SHIFT).div_ceil(u64::from(width)));
+        Self { width, multiplier }
+    }
+
+    /// The rounded mean of every sum in `sums`, into `out`. The divider's mode is chosen once,
+    /// outside the loop, so the loop is a multiply and a shift per byte.
+    fn means(self, sums: &[u32], out: &mut [u8]) {
+        let half = self.width / 2;
+        match self.multiplier {
+            Some(m) => {
+                for (slot, sum) in out.iter_mut().zip(sums) {
+                    *slot = byte_of((u64::from(*sum + half) * m) >> Self::SHIFT);
+                }
+            }
+            None => {
+                for (slot, sum) in out.iter_mut().zip(sums) {
+                    *slot = byte_of(u64::from((*sum + half) / self.width));
+                }
+            }
         }
-        for (d, left) in boxes {
-            box_line(&line, &mut scratch, d, left);
-            std::mem::swap(&mut line, &mut scratch);
-        }
-        for (y, px) in line.as_chunks::<4>().0.iter().enumerate() {
-            let at = (y * width + x) * 4;
-            if let Some(slot) = data.get_mut(at..at + 4) {
-                slot.copy_from_slice(px);
+    }
+
+    /// The rounded mean of each channel's sum.
+    fn mean(self, sum: [u32; 4]) -> [u8; 4] {
+        let mut out = [0; 4];
+        self.means(&sum, &mut out);
+        out
+    }
+}
+
+/// Adds (`add`) or takes away a line of pixels from running per-pixel sums.
+fn accumulate(sums: &mut [[u32; 4]], line: &[u8], add: bool) {
+    for (sum, px) in sums.iter_mut().zip(line.as_chunks::<4>().0) {
+        for (total, value) in sum.iter_mut().zip(px) {
+            if add {
+                *total += u32::from(*value);
+            } else {
+                *total -= u32::from(*value);
             }
         }
     }
 }
 
-/// One box blur along a line of RGBA pixels, from prefix sums so the box width costs nothing.
-fn box_line(src: &[u8], out: &mut Vec<u8>, width: usize, left: usize) {
+/// One box blur along a line of RGBA pixels into `out`, the same length: output pixel `x` is
+/// the mean of pixels `x - left .. x - left + width`, pixels past either end counting as
+/// transparent. A running sum makes the box width cost nothing.
+fn box_line(src: &[u8], out: &mut [u8], width: usize, left: usize) {
     let pixels = src.as_chunks::<4>().0;
-    let count = pixels.len();
-    // prefix[i] is the sum of the first i pixels, per channel.
-    let mut prefix = Vec::with_capacity(count + 1);
+    let divisor = Divider::new(u32::try_from(width).unwrap_or(u32::MAX));
     let mut sum = [0u32; 4];
-    prefix.push(sum);
-    for px in pixels {
-        for (total, value) in sum.iter_mut().zip(px) {
-            *total += u32::from(*value);
-        }
-        prefix.push(sum);
+    for px in pixels.iter().take(width.saturating_sub(left)) {
+        accumulate(std::slice::from_mut(&mut sum), px, true);
     }
-    let before = |i: isize| -> [u32; 4] {
-        let i = usize::try_from(i).unwrap_or(0).min(count);
-        prefix.get(i).copied().unwrap_or([0; 4])
+    for (x, slot) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        *slot = divisor.mean(sum);
+        if let Some(entering) = pixels.get(x + width - left) {
+            accumulate(std::slice::from_mut(&mut sum), entering, true);
+        }
+        if let Some(leaving) = x.checked_sub(left).and_then(|i| pixels.get(i)) {
+            accumulate(std::slice::from_mut(&mut sum), leaving, false);
+        }
+    }
+}
+
+/// [`box_line`] down every column at once: a running sum per column, moved one row at a time,
+/// so each step reads and writes whole rows in memory order rather than striding down a
+/// column.
+///
+/// `out` is a band of whole output rows starting at row `first`; the sums start from the input
+/// rows the first output row's box covers, so a band gives the same bytes as the whole layer.
+fn box_columns(rows: &[&[u8]], out: &mut [u8], first: usize, width: usize, left: usize) {
+    let Some(stride) = rows.first().map(|r| r.len()) else {
+        return;
     };
-    let span = isize::try_from(width).unwrap_or(isize::MAX);
-    let left = isize::try_from(left).unwrap_or(0);
-    let divisor = u32::try_from(width).unwrap_or(u32::MAX);
-    out.clear();
-    for x in 0..isize::try_from(count).unwrap_or(0) {
-        let (start, end) = (before(x - left), before(x - left + span));
-        for (hi, lo) in end.into_iter().zip(start) {
-            let mean = (hi - lo + divisor / 2) / divisor;
-            out.push(u8::try_from(mean).unwrap_or(u8::MAX));
+    let divisor = Divider::new(u32::try_from(width).unwrap_or(u32::MAX));
+    // One sum per channel of every pixel in a row, flat, so each step below is a straight loop
+    // over bytes with no branch inside, which the compiler vectorises.
+    let mut sums = vec![0u32; stride];
+    let start = first.saturating_sub(left);
+    for row in rows
+        .iter()
+        .take((first + width).saturating_sub(left))
+        .skip(start)
+    {
+        for (sum, value) in sums.iter_mut().zip(*row) {
+            *sum += u32::from(*value);
+        }
+    }
+    for (y, target) in (first..).zip(out.chunks_exact_mut(stride)) {
+        divisor.means(&sums, target);
+        let entering = rows.get(y + width - left);
+        let leaving = y.checked_sub(left).and_then(|i| rows.get(i));
+        match (entering, leaving) {
+            (Some(entering), Some(leaving)) => {
+                for ((sum, e), l) in sums.iter_mut().zip(*entering).zip(*leaving) {
+                    *sum = *sum + u32::from(*e) - u32::from(*l);
+                }
+            }
+            (Some(entering), None) => {
+                for (sum, e) in sums.iter_mut().zip(*entering) {
+                    *sum += u32::from(*e);
+                }
+            }
+            (None, Some(leaving)) => {
+                for (sum, l) in sums.iter_mut().zip(*leaving) {
+                    *sum -= u32::from(*l);
+                }
+            }
+            (None, None) => {}
         }
     }
 }
@@ -459,10 +621,87 @@ mod tests {
         if let Some(px) = src.get_mut(16..20) {
             px.copy_from_slice(&[255, 0, 0, 255]);
         }
-        let mut out = Vec::new();
+        let mut out = vec![0u8; src.len()];
         box_line(&src, &mut out, 3, 1);
         let alphas: Vec<u8> = out.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
         assert_eq!(alphas, vec![0, 0, 0, 85, 85, 85, 0, 0, 0, 0]);
+    }
+
+    /// The blur as first written: prefix sums per line, columns gathered one at a time.
+    fn reference_blur(data: &mut [u8], width: usize, height: usize, sigma: f32) {
+        fn line_blur(src: &[u8], width: usize, left: usize) -> Vec<u8> {
+            let pixels = src.as_chunks::<4>().0;
+            let count = pixels.len();
+            let mut prefix = vec![[0u32; 4]];
+            let mut sum = [0u32; 4];
+            for px in pixels {
+                for (t, v) in sum.iter_mut().zip(px) {
+                    *t += u32::from(*v);
+                }
+                prefix.push(sum);
+            }
+            let before = |i: isize| prefix[usize::try_from(i).unwrap_or(0).min(count)];
+            let (span, left) = (
+                isize::try_from(width).unwrap(),
+                isize::try_from(left).unwrap(),
+            );
+            let divisor = u32::try_from(width).unwrap();
+            let mut out = Vec::new();
+            for x in 0..isize::try_from(count).unwrap() {
+                let (lo, hi) = (before(x - left), before(x - left + span));
+                for (h, l) in hi.into_iter().zip(lo) {
+                    out.push(u8::try_from((h - l + divisor / 2) / divisor).unwrap());
+                }
+            }
+            out
+        }
+        let boxes = boxes(sigma).unwrap();
+        for y in 0..height {
+            let mut line = data[y * width * 4..(y + 1) * width * 4].to_vec();
+            for (d, left) in boxes {
+                line = line_blur(&line, d, left);
+            }
+            data[y * width * 4..(y + 1) * width * 4].copy_from_slice(&line);
+        }
+        for x in 0..width {
+            let mut line: Vec<u8> = (0..height)
+                .flat_map(|y| data[(y * width + x) * 4..(y * width + x) * 4 + 4].to_vec())
+                .collect();
+            for (d, left) in boxes {
+                line = line_blur(&line, d, left);
+            }
+            for y in 0..height {
+                data[(y * width + x) * 4..(y * width + x) * 4 + 4]
+                    .copy_from_slice(&line[y * 4..y * 4 + 4]);
+            }
+        }
+    }
+
+    #[test]
+    fn the_blur_matches_the_first_implementation_byte_for_byte() {
+        // Odd and even boxes, boxes wider than the layer, and premultiplied noise.
+        for (width, height, sigma) in [(37, 23, 2.0), (64, 48, 5.5), (20, 90, 16.0), (5, 3, 9.0)] {
+            let mut layer = Pixmap::new(width, height).unwrap();
+            let mut seed = 0x2545_f491_u32;
+            for px in layer.data_mut().as_chunks_mut::<4>().0 {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                let [r, g, b, a] = seed.to_le_bytes();
+                *px = [r.min(a), g.min(a), b.min(a), a];
+            }
+            let mut expected = layer.data().to_vec();
+            reference_blur(&mut expected, width as usize, height as usize, sigma);
+            // One band, and bands that split the rows unevenly, some shorter than a box.
+            for threads in [1, 3, 7] {
+                let mut banded = layer.clone();
+                blur_in_bands(&mut banded, sigma, threads);
+                assert!(
+                    banded.data() == expected.as_slice(),
+                    "{width}x{height} at {sigma} on {threads} threads"
+                );
+            }
+        }
     }
 
     #[test]
