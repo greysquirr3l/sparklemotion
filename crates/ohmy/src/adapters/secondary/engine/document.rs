@@ -161,10 +161,9 @@ pub struct EngineDocument {
     drained: Cell<u64>,
     /// The inline `<svg>` elements ohmy parsed, and their drawings (see `svg`).
     pub(super) svgs: super::svg::SvgStore,
-    /// The font and layout contexts placeholders are laid out with, made on first use.
+    /// The font and layout contexts placeholders are laid out with; the font context shares
+    /// its collection with Blitz's.
     pub(super) placeholders: super::display_list::Placeholders,
-    /// The font files the provider has served, for the placeholder layouts.
-    pub(super) served_fonts: super::provider::FontSink,
     /// The sizes slot views reported (see `slots`).
     pub(super) slots: super::slots::SlotSizes,
     /// Open popovers and modal dialogs (see `top_layer`).
@@ -320,7 +319,6 @@ impl EngineDocument {
         let fetches = Arc::new(AtomicU64::new(0));
         let shim = (!options.raw_css)
             .then(|| ShimState::new(options.capabilities, options.media, Arc::clone(&loaded)));
-        let served_fonts = super::provider::FontSink::default();
         let provider = LoaderNetProvider::new(
             options.loader,
             limits,
@@ -328,13 +326,13 @@ impl EngineDocument {
             Arc::clone(&work),
             shim.as_ref().map(|s| (s.env(), loaded)),
             Arc::clone(&fetches),
-            Arc::clone(&served_fonts),
         );
+        let fonts = super::fonts::font_context();
         let mut config = DocumentConfig {
             viewport: Some(blitz_viewport(&options.media)),
             base_url: Some(String::from(base.clone())),
             net_provider: Some(Arc::new(provider)),
-            font_ctx: Some(super::fonts::font_context()),
+            font_ctx: Some(fonts.clone()),
             ..DocumentConfig::default()
         };
         if shim.is_some() {
@@ -367,8 +365,9 @@ impl EngineDocument {
             fetches,
             drained: Cell::new(0),
             svgs: super::svg::SvgStore::default(),
-            placeholders: std::sync::Mutex::new(None),
-            served_fonts,
+            placeholders: std::sync::Mutex::new(super::display_list::PlaceholderContexts::new(
+                fonts,
+            )),
             slots: super::slots::SlotSizes::default(),
             top_layer: super::top_layer::TopLayer::default(),
             anchored: super::anchors::Anchored::default(),

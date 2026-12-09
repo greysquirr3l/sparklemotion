@@ -260,16 +260,14 @@ fn every_golden_run_is_set_in_the_bundled_font() {
 #[test]
 fn a_placeholder_is_set_in_the_page_font_the_document_loaded() {
     use crate::domain::item::DisplayItem;
-    // The `@font-face` family is the font's own name, so the placeholder's layout finds the
-    // served file. (A rule that renames the font, as the fixtures' `G` does, is not followed.)
-    let html = format!(
-        "<style>@font-face{{font-family:\"{FONT_FAMILY}\";src:url(g.ttf)}}\
-         input{{font-family:\"{FONT_FAMILY}\";font-size:16px}}</style><input placeholder=Hello>"
-    );
+    // The rule renames the font, as the fixtures' `G` does: the placeholder's layout shares
+    // Blitz's collection, where the font is registered under the rule's name.
+    let html = "<style>@font-face{font-family:Renamed;src:url(g.ttf)}\
+         input{font-family:Renamed;font-size:16px}</style><input placeholder=Hello>";
     let options = EngineOptions::default()
         .with_base_url("embedded://app/index.html")
         .with_loader(EmbeddedLoader::new([("/g.ttf", FONT.as_slice())]));
-    let mut doc = EngineDocument::from_html(&html, options).expect("parses");
+    let mut doc = EngineDocument::from_html(html, options).expect("parses");
     doc.resolve(0.0).expect("resolves");
     doc.resolve(0.1).expect("resolves with the font in");
     let build = doc.build_display_list().expect("builds");

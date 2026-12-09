@@ -172,7 +172,7 @@ pub(super) const MOVED_PREFIX: &str = "--ohmy-";
 
 /// What a `::placeholder` rule's declarations are moved to: `--ohmy-placeholder-color` and so
 /// on, on the field the rule now selects.
-pub(super) const PLACEHOLDER_PREFIX: &str = "--ohmy-placeholder-";
+pub const PLACEHOLDER_PREFIX: &str = "--ohmy-placeholder-";
 
 /// The colour an author gives a field's placeholder, registered as a colour so it computes
 /// to `rgb()`.

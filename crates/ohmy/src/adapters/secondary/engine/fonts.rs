@@ -66,9 +66,13 @@ pub fn register_font(bytes: Vec<u8>) {
 
 /// A font context like the one Blitz builds by default (system fonts and Blitz's list-bullet
 /// font), with the families that tie across files registered in a fixed order.
+///
+/// The collection is shared: a clone sees the fonts registered with any other clone later. The
+/// placeholder layouts keep a clone of the document's, so they find each `@font-face` font
+/// under the family the rule names, after Blitz has decoded WOFF and WOFF2.
 pub(super) fn font_context() -> FontContext {
     let mut collection = Collection::new(CollectionOptions {
-        shared: false,
+        shared: true,
         system_fonts: true,
     });
     collection.register_fonts(Blob::new(Arc::new(blitz_dom::BULLET_FONT)), None);
