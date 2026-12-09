@@ -21,7 +21,7 @@ again; "likely location" means the code was read but not changed.
   the other gaps were not hidden behind missing text.
 - Evidence (left ohmy, right Chrome): `/tmp/ak-out/*.sbs.png` (as written) and
   `/tmp/ak-out-h/*.sbs.png` (Helvetica). The extracted pages are in `/tmp/ak-pages*`, the survey
-  program is `/tmp/ak_survey.rs` (an example for `ohmy_conformance`), and the minimal pages are in
+  was run with `cargo run -p ohmy_conformance --bin survey`, and the minimal pages are in
   `/tmp/ak-min*`, `/tmp/ak-z`, `/tmp/ak-tr*`, `/tmp/ak-sc`, `/tmp/ak-cp`, `/tmp/ak-b`.
 
 ## Part 1: bugs in what ohmy already claims to do (fix these first)

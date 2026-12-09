@@ -29,6 +29,10 @@ path = "src/tools/mirror_gpui.rs"
 name = "paint_scene"
 path = "src/tools/paint_scene.rs"
 
+[[bin]]
+name = "survey"
+path = "src/tools/survey.rs"
+
 [dependencies]
 ohmy = { path = "../ohmy", features = ["document", "raster-effects", "serde"] }
 # HeadlessAppContext and the headless renderers live behind GPUI's test support.
