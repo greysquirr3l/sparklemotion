@@ -215,12 +215,11 @@ fn compute(ctx: &mut Ctx<'_>, id: NodeId) -> Option<NodeCtx> {
         spatial,
         clip: place.clip,
     };
-    let transform =
-        effects::document_transform(node, geom.border.rect.origin, ctx.scale).or_else(|| {
-            ctx.bound
-                .contains(&id)
-                .then_some(crate::domain::stacking::Transform::Identity)
-        });
+    let transform = effects::document_transform(node, geom.border.rect.origin).or_else(|| {
+        ctx.bound
+            .contains(&id)
+            .then_some(crate::domain::stacking::Transform::Identity)
+    });
     if let Some(transform) = transform {
         spatial = ctx.add_spatial(
             spatial,
@@ -295,7 +294,7 @@ pub(super) fn context_between(ctx: &Ctx<'_>, child: NodeId, owner: NodeId) -> Op
                 || effects::forms_context(
                     &styles,
                     super::walk::in_flex_container(ctx, id),
-                    effects::document_transform(node, Point::default(), ctx.scale).is_some(),
+                    effects::document_transform(node, Point::default()).is_some(),
                 ))
         {
             return Some(id);
