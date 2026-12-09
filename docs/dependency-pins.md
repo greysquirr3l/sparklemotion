@@ -108,6 +108,16 @@ Windows these pins sit in `Cargo.lock` but are not compiled.
 `zerocopy` (`zerocopy-derive =0.8.66`). Dev-dependencies of dependencies are
 not resolved into a downstream build.
 
+## `serde` 1.0.228 (held back from a yanked release)
+
+On 2026-12-08 `serde`, `serde_core` and `serde_derive` 1.0.229, the versions the lockfile held,
+were yanked with no yank message, and 1.0.230 was published the same day. Rather than take a
+release hours old out of cooldown, the lockfile went back to 1.0.228, the newest release that is
+neither yanked nor inside the cooldown. The workspace manifests asked for `1.0.229` only because
+it was current when they were written; both now ask for `1.0.228`. `serde_json` 1.0.157 needs
+`serde_core` 1.0.220 or later, so it is unaffected. Move to 1.0.230 or later once it is past the
+cooldown, or sooner if an advisory explains the yank.
+
 ## `serde_json` 1.0.157 (security fix, taken out of cooldown)
 
 `serde_json` is a transitive dependency of `gpui-pre` (`gpui-pre`, `gpui-pre-http-client`,
