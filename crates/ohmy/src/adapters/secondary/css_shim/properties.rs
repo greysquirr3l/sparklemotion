@@ -170,6 +170,14 @@ pub(super) fn ignored_property(name: &str) -> bool {
 /// The prefix of every property the shim moves.
 pub(super) const MOVED_PREFIX: &str = "--ohmy-";
 
+/// What a `::placeholder` rule's declarations are moved to: `--ohmy-placeholder-color` and so
+/// on, on the field the rule now selects.
+pub(super) const PLACEHOLDER_PREFIX: &str = "--ohmy-placeholder-";
+
+/// The colour an author gives a field's placeholder, registered as a colour so it computes
+/// to `rgb()`.
+pub const PLACEHOLDER_COLOR_PROPERTY: &str = "--ohmy-placeholder-color";
+
 /// Where `background-clip: text` goes (see the walk): `text` on an element whose background is
 /// cut to its glyphs. Not inherited, as `background-clip` is not.
 pub const BACKGROUND_CLIP_PROPERTY: &str = "--ohmy-background-clip";
@@ -305,6 +313,10 @@ pub fn registration_css() -> String {
     let _ignored = write!(
         css,
         "@property {BACKGROUND_CLIP_PROPERTY}{{syntax:\"*\";inherits:false}}"
+    );
+    let _ignored = write!(
+        css,
+        "@property {PLACEHOLDER_COLOR_PROPERTY}{{syntax:\"auto | <color>\";inherits:false;initial-value:auto}}"
     );
     css
 }

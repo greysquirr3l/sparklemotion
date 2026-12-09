@@ -41,7 +41,6 @@ fn inert_piece() -> impl Strategy<Value = &'static str> {
         ":has(",
         ":not(",
         "::before",
-        "::placeholder",
         "\"a:b\"",
         "'x",
         "\"",

@@ -34,7 +34,7 @@ fn shim_leaves_css_with_nothing_to_rewrite_byte_identical() {
         "",
         "a{color:red}",
         "@import url(x.css) screen;\n/* :focus-within in a comment */\np { content: \":focus-within\" }",
-        ".a:hover > .b::placeholder, :is(.c, .d):not(.e) { margin: 0 auto !important }",
+        ".a:hover > .b::before, :is(.c, .d):not(.e) { margin: 0 auto !important }",
         "@media (min-width: 600px) and (orientation: landscape) { .x { display: grid } }",
         "@supports (display: grid) and selector(:has(a)) { .y { gap: 1rem } }",
         "@font-face { font-family: X; src: url(\"x.woff2\") format(\"woff2\"); unicode-range: U+0-7F }",
@@ -215,6 +215,22 @@ fn shim_registers_every_moved_property_with_its_inheritance() {
     assert!(css.contains("@property --ohmy-text-wrap{syntax:\"*\";inherits:true}"));
     assert!(css.contains("@property --ohmy-font-variation-settings{syntax:\"*\";inherits:true}"));
     assert!(css.contains("@property --ohmy-opsz{syntax:\"*\";inherits:true}"));
+}
+
+#[test]
+fn shim_moves_placeholder_rules_onto_the_field() {
+    let out = shim(
+        ".f::placeholder{color:red;font-style:italic}\
+         input::-webkit-input-placeholder{color:blue}p{color:green}",
+    );
+    assert_eq!(
+        out.css,
+        ".f{--ohmy-placeholder-color:red;--ohmy-placeholder-font-style:italic}\
+         input{--ohmy-placeholder-color:blue}p{color:green}"
+    );
+    assert!(registration_css().contains(
+        "@property --ohmy-placeholder-color{syntax:\"auto | <color>\";inherits:false;initial-value:auto}"
+    ));
 }
 
 #[test]

@@ -58,6 +58,10 @@ mod geometry;
 mod gradient;
 mod paint_order;
 mod place;
+mod placeholder;
+
+/// A document's placeholder layout contexts (see `placeholder`).
+pub(super) type Placeholders = placeholder::Shared;
 mod replaced;
 mod resources;
 mod selection;
@@ -106,6 +110,10 @@ pub(super) struct Ctx<'a> {
     doc: &'a BaseDocument,
     /// The inline `<svg>` elements ohmy parsed, drawn at the size they are laid out at.
     svgs: &'a super::svg::SvgStore,
+    /// The contexts empty fields' placeholders are laid out with.
+    placeholders: &'a placeholder::Shared,
+    /// The font files served to the document, registered for placeholders too.
+    served_fonts: &'a super::provider::FontSink,
     /// The top layer in paint order: skipped where they sit in the tree and walked last.
     top_layer: Vec<blitz_dom::NodeId>,
     /// The top-layer element being walked now, which is not skipped.
@@ -337,6 +345,8 @@ impl EngineDocument {
             let mut ctx = Ctx {
                 doc,
                 svgs: &self.svgs,
+                placeholders: &self.placeholders,
+                served_fonts: &self.served_fonts,
                 top_layer: self
                     .top_layer()
                     .into_iter()

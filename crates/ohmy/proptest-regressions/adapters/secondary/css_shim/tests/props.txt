@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc ff918639fdff456ba5af05d96bec08b810f806e11c96cd0e7f7772a99c2f4870 # shrinks to before = ";::placeholder{", after = ""
+cc 23d524845a020b6051ed86885114dd0fc4122349d70d4634dd525f89cc0cd5b8 # shrinks to css = "::placeholder'x'x{"

@@ -160,7 +160,7 @@ The "Pages" column counts pages whose effect depends on the feature.
 
 | Feature | Pages | What happens now | What it would take |
 |---|---|---|---|
-| Placeholder text | 3+ | Never painted; only `:placeholder-shown` matching uses it | Paint the `placeholder` attribute in the builder when the value is empty, in `::placeholder` style (colour, font) |
+| Placeholder text | 3+ | **Fixed 2026-12-09.** An empty field's placeholder is laid out with a copy of its editor and painted in Chrome's `#757575`, or the colour of an author `::placeholder` rule (moved onto the field by the shim). Not yet read: other `::placeholder` properties (italic stays upright), and `@font-face` fonts in placeholders | Done, colour only |
 | SVG styled by document CSS (`fill`, `stroke`, `stroke-dasharray/-dashoffset`, `stroke-width`) | 4 (SVG logos, animated checkbox, squircle dot, button arrows) | **Fixed 2026-12-09.** Stylo does compute these (the earlier note was wrong; only `paint-order` fails to parse). `engine/svg.rs` writes the computed values into each element's `style` where CSS sets them, and copies `url(#id)` and `href="#id"` targets from other `<svg>`s of the page into the drawing | Done |
 | `background-clip: text` | 3 | **Fixed 2026-12-09.** The shim keeps it as `--ohmy-background-clip: text`; the builder paints the background cut to the element's glyph runs (`ClipShape::Text`), for blocks, inline elements (sliced across lines) and blocks with nested text. The scroll-highlight page now matches Chrome | Done |
 | `background-clip: border-area` | 1 | Parsed, but painted as `border-box` (`background.rs:41`, `_ => Border`), no diagnostic | Clip the layer to the border ring (rounded border box minus padding box, even-odd), respecting dashes later |

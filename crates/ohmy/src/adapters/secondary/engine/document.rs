@@ -161,6 +161,10 @@ pub struct EngineDocument {
     drained: Cell<u64>,
     /// The inline `<svg>` elements ohmy parsed, and their drawings (see `svg`).
     pub(super) svgs: super::svg::SvgStore,
+    /// The font and layout contexts placeholders are laid out with, made on first use.
+    pub(super) placeholders: super::display_list::Placeholders,
+    /// The font files the provider has served, for the placeholder layouts.
+    pub(super) served_fonts: super::provider::FontSink,
     /// The sizes slot views reported (see `slots`).
     pub(super) slots: super::slots::SlotSizes,
     /// Open popovers and modal dialogs (see `top_layer`).
@@ -316,6 +320,7 @@ impl EngineDocument {
         let fetches = Arc::new(AtomicU64::new(0));
         let shim = (!options.raw_css)
             .then(|| ShimState::new(options.capabilities, options.media, Arc::clone(&loaded)));
+        let served_fonts = super::provider::FontSink::default();
         let provider = LoaderNetProvider::new(
             options.loader,
             limits,
@@ -323,6 +328,7 @@ impl EngineDocument {
             Arc::clone(&work),
             shim.as_ref().map(|s| (s.env(), loaded)),
             Arc::clone(&fetches),
+            Arc::clone(&served_fonts),
         );
         let mut config = DocumentConfig {
             viewport: Some(blitz_viewport(&options.media)),
@@ -361,6 +367,8 @@ impl EngineDocument {
             fetches,
             drained: Cell::new(0),
             svgs: super::svg::SvgStore::default(),
+            placeholders: std::sync::Mutex::new(None),
+            served_fonts,
             slots: super::slots::SlotSizes::default(),
             top_layer: super::top_layer::TopLayer::default(),
             anchored: super::anchors::Anchored::default(),

@@ -70,6 +70,8 @@ struct Walker<'a> {
     selectors: Vec<(usize, usize)>,
     /// The headers of the group rules around the current block, outermost first.
     conditions: Vec<(usize, usize)>,
+    /// Inside a `::placeholder` rule, whose declarations style the placeholder, not the field.
+    in_placeholder: bool,
 }
 
 /// Walks `css` as a block of `body` statements.
@@ -82,6 +84,7 @@ pub(super) fn run(css: &str, env: ShimEnvironment, limits: &ShimLimits, body: Bo
         max_rewrites: limits.max_rewrites,
         rules: 0,
         frozen: false,
+        in_placeholder: false,
         walked: Walked::default(),
         selectors: Vec::new(),
         conditions: Vec::new(),
@@ -261,6 +264,15 @@ impl Walker<'_> {
             return;
         }
         let lower = name.to_ascii_lowercase();
+        if self.in_placeholder {
+            // The rule now selects the field; its declarations style the placeholder.
+            self.edit(Edit::owned(
+                name_span.0,
+                name_span.1,
+                format!("{}{lower}", super::properties::PLACEHOLDER_PREFIX),
+            ));
+            return;
+        }
         let value = self.css.get(colon_end..end).unwrap_or_default();
         if super::properties::declaration_capability(&lower, value)
             == Some(super::Capability::ScrollDrivenAnimations)
@@ -431,9 +443,49 @@ impl Walker<'_> {
                 self.edit(Edit::fixed(f.start, f.end, f.mirrored.selector));
             }
         }
+        let placeholder = !bad && self.placeholder_selectors(prelude);
+        let outer = self.in_placeholder;
+        self.in_placeholder = outer || placeholder;
         self.selectors.push(prelude);
         self.descend(parser, depth, Body::Mixed, prelude.0);
         self.selectors.pop();
+        self.in_placeholder = outer;
+    }
+
+    /// Takes `::placeholder` (and its `-webkit-` and `-moz-` forms) out of a rule's selectors,
+    /// so the rule applies to the field, whose declarations are then moved to
+    /// `--ohmy-placeholder-*`. Blitz never computes `::placeholder` styles, so the rule would
+    /// otherwise do nothing. True when the prelude had one.
+    fn placeholder_selectors(&mut self, prelude: (usize, usize)) -> bool {
+        const PSEUDO: [&str; 3] = [
+            "::-webkit-input-placeholder",
+            "::-moz-placeholder",
+            "::placeholder",
+        ];
+        let Some(text) = self.css.get(prelude.0..prelude.1) else {
+            return false;
+        };
+        let lower = text.to_ascii_lowercase();
+        let mut found = false;
+        let mut from = 0;
+        while let Some((at, name)) = PSEUDO
+            .iter()
+            .filter_map(|p| lower.get(from..)?.find(p).map(|i| (from + i, *p)))
+            .min_by_key(|(at, _)| *at)
+        {
+            from = at + name.len();
+            // A longer name that starts the same (`::placeholder-shown`) is another pseudo.
+            let ends = lower
+                .get(from..)
+                .and_then(|rest| rest.chars().next())
+                .is_none_or(|c| !(c.is_alphanumeric() || c == '-' || c == '_' || !c.is_ascii()));
+            if ends {
+                let start = prelude.0 + at;
+                self.edit(Edit::fixed(start, start + name.len(), ""));
+                found = true;
+            }
+        }
+        found
     }
 
     /// Walks the `{}` block the parser is at. Past the depth cap it is passed through.

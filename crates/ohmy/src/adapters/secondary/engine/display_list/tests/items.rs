@@ -465,3 +465,37 @@ fn current_colour_resolves_against_the_element_colour() {
     };
     assert_eq!(border.top.color.to_srgb8(), [0x80, 0x40, 0xc0, 255]);
 }
+
+/// The colours of the glyph runs of a page, in order.
+fn run_colours(b: &DisplayListBuild) -> Vec<[u8; 3]> {
+    items(b)
+        .iter()
+        .filter_map(|i| match i {
+            DisplayItem::GlyphRun(run) => {
+                let c = run.color.gamut_mapped_srgb();
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "test colours are in 0..=1"
+                )]
+                let byte = |v: f32| (v * 255.0).round() as u8;
+                Some([byte(c.r), byte(c.g), byte(c.b)])
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_empty_field_shows_its_placeholder_in_the_placeholder_colour() {
+    let b = page(
+        "<input placeholder=Email><input placeholder=Ignored value=Typed>\
+         <input class=red placeholder=Styled><textarea placeholder=Message></textarea>",
+        "input,textarea{color:#000}.red::placeholder{color:rgb(200,0,0);font-style:italic}",
+    );
+    assert_eq!(
+        run_colours(&b),
+        [[117, 117, 117], [0, 0, 0], [200, 0, 0], [117, 117, 117]],
+        "Chrome's grey, the typed value in the field's colour, the author's colour, a textarea"
+    );
+}

@@ -15,7 +15,18 @@ fn provider(
         Arc::default(),
         None,
         Arc::default(),
+        FontSink::default(),
     )
+}
+
+#[test]
+fn only_truetype_and_opentype_bytes_count_as_fonts() {
+    assert!(is_font(&[0, 1, 0, 0, 9]));
+    assert!(is_font(b"OTTO...."));
+    assert!(is_font(b"ttcf...."));
+    assert!(!is_font(b"wOF2...."), "WOFF2 needs decoding first");
+    assert!(!is_font(b"\x89PNG"));
+    assert!(!is_font(b"OT"));
 }
 
 fn embedded(

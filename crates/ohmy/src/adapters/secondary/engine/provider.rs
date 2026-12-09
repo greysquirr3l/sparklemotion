@@ -107,6 +107,20 @@ impl ErrorLog {
 /// there is no caller to return them to.
 pub(super) type ErrorSink = Arc<Mutex<ErrorLog>>;
 
+/// The font files the provider has served, in order. Blitz registers them with its own font
+/// context, which is private; the builder lays out placeholders with another (see
+/// `display_list/placeholder.rs`) and registers them there too.
+pub(super) type FontSink = Arc<Mutex<Vec<Arc<Vec<u8>>>>>;
+
+/// True for the bytes of a TrueType or OpenType font or collection, by their first tag. WOFF
+/// and WOFF2 files are left out: Blitz decodes them, and the copy here would need the same.
+fn is_font(bytes: &[u8]) -> bool {
+    matches!(
+        bytes.get(..4),
+        Some([0, 1, 0, 0] | b"OTTO" | b"true" | b"ttcf")
+    )
+}
+
 /// Adapts a [`ResourceLoader`] to Blitz's fetch interface.
 pub(super) struct LoaderNetProvider {
     loader: Option<Arc<dyn ResourceLoader>>,
@@ -115,6 +129,8 @@ pub(super) struct LoaderNetProvider {
     /// Fetches answered so far. Blitz takes an answer in on its next resolve, so a count that
     /// moved since a resolve started means another resolve has work.
     fetches: Arc<AtomicU64>,
+    /// The fonts served so far.
+    fonts: FontSink,
 }
 
 impl LoaderNetProvider {
@@ -127,12 +143,14 @@ impl LoaderNetProvider {
         work: Arc<WorkTally>,
         shim: Option<(ShimEnvironment, SharedLog)>,
         fetches: Arc<AtomicU64>,
+        fonts: FontSink,
     ) -> Self {
         Self {
             loader,
             admission: Admission::new(limits, work, shim),
             errors,
             fetches,
+            fonts,
         }
     }
 
@@ -195,6 +213,12 @@ impl NetProvider for LoaderNetProvider {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .mark_delivered(&url);
+                if is_font(&bytes) {
+                    self.fonts
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(Arc::new(bytes.clone()));
+                }
                 handler.bytes(url, Bytes::from(bytes));
             }
             Err(error) => {

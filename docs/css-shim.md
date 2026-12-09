@@ -198,6 +198,16 @@ every `<style>` text node. When `set_media` changes one of those four features, 
 that use them are shimmed again from the original and their text replaced, and Blitz
 re-parses just those sheets. A resize changes none of them, so it never re-runs the shim.
 
+### `::placeholder`
+
+Blitz never computes `::placeholder` styles and draws no placeholder. The display list builder
+paints an empty field's `placeholder` itself, laid out with a copy of the field's own editor
+(see `display_list/placeholder.rs`), in Chrome's `#757575`. A rule whose selectors use
+`::placeholder`, `::-webkit-input-placeholder` or `::-moz-placeholder` loses the pseudo-element,
+so it selects the field, and its declarations move to `--ohmy-placeholder-<property>`.
+`--ohmy-placeholder-color` is registered as a colour and is the colour the placeholder is
+painted in; the other properties (`font-style`, `opacity`) are kept but not read yet.
+
 ### `background-clip: text`
 
 Stylo's servo build has no `text` value for `background-clip` and drops the declaration, so the
