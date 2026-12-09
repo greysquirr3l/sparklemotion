@@ -162,6 +162,53 @@ fn inline_svg_lays_out_and_draws_with_its_current_color() {
 }
 
 #[test]
+fn document_css_paints_inline_svg_as_a_browser_does() {
+    // Four 1x1 cells: a CSS fill on the svg, a rule that beats a child's own attribute, an
+    // inherited fill that does not, and a gradient defined in another `<svg>` of the page.
+    let doc = styled(
+        r##"<svg width=0 height=0><defs><linearGradient id=g><stop offset=0 stop-color="#00f"/><stop offset=1 stop-color="#00f"/></linearGradient></defs></svg>
+           <svg id=s class=icon width="4" height="1" viewBox="0 0 4 1">
+             <rect width="1" height="1"/>
+             <rect class=hit x="1" width="1" height="1" fill="black"/>
+             <rect x="2" width="1" height="1" fill="#ff0"/>
+             <rect class=grad x="3" width="1" height="1"/>
+           </svg>
+           <svg id=line width="4" height="4" viewBox="0 0 4 4"><rect x="0.5" y="0.5" width="3" height="3"/></svg>"##,
+        "body{margin:0} .icon{fill:rgb(255,0,0)} .icon .hit{fill:rgb(0,255,0)} .grad{fill:url(#g)}\
+         #line{fill:none;stroke:rgb(255,0,0);stroke-width:1}",
+    );
+    let (_, _, pixels) = svg_pixels(&doc, "s");
+    let cell = |i: usize| pixels.get(i * 4..i * 4 + 4).map(<[u8]>::to_vec);
+    assert_eq!(cell(0), Some(vec![255, 0, 0, 255]), "the svg's CSS fill");
+    assert_eq!(
+        cell(1),
+        Some(vec![0, 255, 0, 255]),
+        "a rule beats the attribute"
+    );
+    assert_eq!(
+        cell(2),
+        Some(vec![255, 255, 0, 255]),
+        "an inherited fill does not"
+    );
+    assert_eq!(
+        cell(3),
+        Some(vec![0, 0, 255, 255]),
+        "a gradient from another svg"
+    );
+    let (_, _, line) = svg_pixels(&doc, "line");
+    let at = |x: usize, y: usize| {
+        line.get((y * 4 + x) * 4..(y * 4 + x) * 4 + 4)
+            .map(<[u8]>::to_vec)
+    };
+    assert_eq!(at(1, 0), Some(vec![255, 0, 0, 255]), "the CSS stroke");
+    assert_eq!(
+        at(1, 1).and_then(|p| p.get(3).copied()),
+        Some(0),
+        "fill: none"
+    );
+}
+
+#[test]
 fn an_inline_svg_image_href_to_a_file_draws_nothing() {
     let path = std::env::temp_dir().join(format!("ohmy-svg-inline-{}.png", std::process::id()));
     std::fs::write(&path, red_png()).expect("writes");

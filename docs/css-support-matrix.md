@@ -214,8 +214,15 @@ probed through SVG.
 - Inline `<svg>`: laid out like an image of its intrinsic size (`width`/`height`, else the
   `viewBox`, else 300 by 150), sized by CSS like any replaced element, and drawn at its laid-out
   size and the device scale. `currentColor` takes each element's computed `color`. `<style>`
-  inside the SVG applies; document CSS does not reach inside it (Stylo's servo build has no
-  `fill`/`stroke`).
+  inside the SVG applies, and so does document CSS for the paint properties (`fill`, `stroke`,
+  `stroke-width`, `fill-opacity`, `stroke-opacity`, `stroke-linecap`, `stroke-linejoin`,
+  `stroke-dasharray`, `stroke-dashoffset`, `fill-rule`, `stroke-miterlimit`): Stylo computes
+  them, and the drawing gets them in each element's `style`, on the `<svg>` where they differ
+  from the initial value and below it where they differ from the parent's. So a rule that
+  selects an element beats its presentation attribute, and an inherited value does not. A
+  `url(#id)` paint or `href="#id"` that points at another `<svg>` of the page (a shared
+  `<defs>`, a sprite sheet) has the element copied into the drawing. `paint-order` does not
+  parse in this Stylo.
 - Fetched SVG: drawn once at its intrinsic size and handed to Blitz as a PNG, so it is not
   redrawn at the device scale.
 - `<image href>` takes PNG, JPEG, GIF and WebP `data:` URLs only; nested SVG, paths and other
