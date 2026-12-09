@@ -55,14 +55,31 @@ pub(super) fn padded(layer: &Pixmap, area: Area, reach: u32) -> Option<Pixmap> {
         i64::from(area.height),
     );
     let row_len = usize::try_from(width).ok()?;
+    // Every row reflects its columns the same way, so the source column of each output column
+    // is worked out once. The middle of a row, where nothing reflects, is one slice copy.
+    let columns = (0..row_len)
+        .map(|column| {
+            let sx = reflect(i64::try_from(column).ok()? - reach, w) + i64::from(area.x);
+            usize::try_from(sx).ok()
+        })
+        .collect::<Option<Vec<usize>>>()?;
+    let pad = usize::try_from(reach).ok()?;
+    let inner = usize::try_from(area.width).ok()?;
+    let first = usize::try_from(area.x).ok()?;
     for (row, line) in out.pixels_mut().chunks_mut(row_len).enumerate() {
         let sy = reflect(i64::try_from(row).ok()? - reach, h) + i64::from(area.y);
         let base = usize::try_from(sy).ok()?.checked_mul(stride)?;
-        for (column, pixel) in line.iter_mut().enumerate() {
-            let sx = reflect(i64::try_from(column).ok()? - reach, w) + i64::from(area.x);
-            let index = base.checked_add(usize::try_from(sx).ok()?)?;
-            *pixel = from
-                .get(index)
+        let source = from.get(base..base.checked_add(stride)?)?;
+        let (left, rest) = line.split_at_mut_checked(pad)?;
+        let (middle, right) = rest.split_at_mut_checked(inner)?;
+        middle.copy_from_slice(source.get(first..first.checked_add(inner)?)?);
+        let edges = left
+            .iter_mut()
+            .zip(&columns)
+            .chain(right.iter_mut().zip(columns.get(pad + inner..)?));
+        for (pixel, column) in edges {
+            *pixel = source
+                .get(*column)
                 .copied()
                 .unwrap_or(PremultipliedColorU8::TRANSPARENT);
         }

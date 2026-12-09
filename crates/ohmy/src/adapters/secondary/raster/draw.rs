@@ -726,18 +726,9 @@ impl<'a> Canvas<'a> {
         let reach = (reach * space.scale).ceil().clamp(0.0, f32::from(u16::MAX)) as u32;
         let mut input = backdrop::padded(source, area, reach)?;
         filter::apply(&mut input, &context.backdrop_filters, space)?;
-        let mut backdrop = Pixmap::new(width, height)?;
         let (left, top) = (
             i32::try_from(area.x).ok()? - i32::try_from(reach).ok()?,
             i32::try_from(area.y).ok()? - i32::try_from(reach).ok()?,
-        );
-        backdrop.draw_pixmap(
-            left,
-            top,
-            input.as_ref(),
-            &PixmapPaint::default(),
-            Transform::identity(),
-            None,
         );
         let mut region = Mask::new(width, height)?;
         region.fill_path(
@@ -746,10 +737,12 @@ impl<'a> Canvas<'a> {
             true,
             inner,
         );
+        // Straight onto the empty layer, cut by the border box: drawing over transparent
+        // pixels copies, so a placed copy first would only cost a layer and a pass.
         layer.draw_pixmap(
-            0,
-            0,
-            backdrop.as_ref(),
+            left,
+            top,
+            input.as_ref(),
             &PixmapPaint::default(),
             Transform::identity(),
             Some(&region),

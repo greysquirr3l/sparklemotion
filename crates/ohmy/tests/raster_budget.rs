@@ -121,22 +121,21 @@ mod raster {
     }
 
     /// How long the rasteriser takes for `items`, over `rounds` runs.
-    fn measure(items: Vec<DisplayItem>, reason: RasterReason, rounds: u32) -> std::time::Duration {
+    fn measure(
+        items: Vec<DisplayItem>,
+        reason: RasterReason,
+        scale: Scale,
+        rounds: u32,
+    ) -> std::time::Duration {
         let resources = ResourceTable::new();
         let list = DisplayList::new(items).expect("the list is well formed");
-        let key = RasterKey::new(
-            list.items(),
-            &resources,
-            BOUNDS.origin,
-            Scale::IDENTITY,
-            reason,
-        );
+        let key = RasterKey::new(list.items(), &resources, BOUNDS.origin, scale, reason);
         let request = RasterRequest {
             items: &list,
             resources: &resources,
             reason,
             bounds: BOUNDS,
-            scale: Scale::IDENTITY,
+            scale,
             key,
         };
         let mut rasterizer = TinySkiaRasterizer::new();
@@ -184,9 +183,14 @@ mod raster {
         /// The frame budget at 120 fps.
         const BUDGET: std::time::Duration = std::time::Duration::from_micros(8_333);
 
-        for (name, items, reason) in workloads() {
+        // 1x, and 2x as on a Retina display, where a raster has four times the pixels.
+        let scales = [(1, Scale::IDENTITY), (2, Scale::new(2.0).expect("a scale"))];
+        for ((name, items, reason), (factor, scale)) in workloads()
+            .into_iter()
+            .flat_map(|w| scales.map(|s| (w.clone(), s)))
+        {
             let rounds = 20;
-            let cost = measure(items, reason, rounds);
+            let cost = measure(items, reason, scale, rounds);
             let verdict = if cost <= BUDGET {
                 "within the 8.33 ms budget"
             } else {
@@ -199,7 +203,7 @@ mod raster {
             } else {
                 "release"
             };
-            println!("{name:>18}: {cost:?} a raster, {verdict} ({profile})");
+            println!("{name:>18} at {factor}x: {cost:?} a raster, {verdict} ({profile})");
             assert!(
                 cost < runaway_bound(),
                 "{name} cost {cost:?} to raster, past the runaway bound"
