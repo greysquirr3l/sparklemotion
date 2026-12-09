@@ -38,22 +38,36 @@ together they cause most of the visible differences.
   macOS but returns no outline for its glyphs (`H` gives 0 segments, `bbox=None`; Helvetica gives
   13). `raster/text.rs::glyph_path` then returns `Outlines::Blank`, which means "only spaces",
   so the part draws without its text and nothing reports it.
-- **Fix:**
-  1. Now: treat "no outline for a glyph that has advance and is not a space" as a refusal
-     (`None`), so the painter falls back natively and the text at least appears.
-  2. Then: draw outlines with `skrifa` 0.44, which is already in `Cargo.lock` through Parley.
-     It outlines the same glyph (12 segments, glyf format). Add a test that rasterises
-     `system-ui` text on macOS.
+- **Fixed (2026-12-08):** the rasteriser reads outlines with `skrifa` 0.44 (already linked
+  through usvg and blitz-dom), and a glyph it cannot draw refuses the part instead of drawing
+  blank. `san_francisco_draws_and_its_weight_axis_is_applied` rasterises SF on macOS. The code-built
+  test font's box glyphs now carry a left side bearing that matches their outline, because
+  skrifa, like FreeType, moves an outline to its `hmtx` bearing.
 
 ### 2. Variable-font axis values are dropped at paint
 
 - **Seen in:** bold `system-ui` paints at regular weight. SF text also looks tightly spaced,
   because Parley lays out at the asked-for instance and GPUI paints the default one.
   `DegradedKind::FontVariationsDropped` already names this.
-- **Fix:** register named instances, or the nearest static face, with GPUI's text system for a
-  run's `wght`/`opsz` values. Failing that, route variable runs to the rasteriser once bug 1 is
-  fixed. This touches `paint/fonts.rs` and is worth a short spike against gpui-pre's font API
-  before choosing.
+- **Fixed for `wght` on system families (2026-12-08):** GPUI has no axis API, but macOS lists San
+  Francisco's named weights as faces, so `paint/fonts.rs` asks GPUI for the run's `wght` and
+  keys its cache per instance. It then checks the pick: the face's advances must change from
+  the default weight by the ratio skrifa gives for the run's axis values. Otherwise
+  `FontVariationsDropped` is still reported, as it is for Skia and for a document's own variable
+  font, which GPUI only knows at its default. `paint_bold_system_ui_draws_the_bold_instance`
+  covers it. Other axes (`wdth`, `GRAD`, `font-variation-settings`) are still dropped on the
+  native path.
+- **Optical size, fixed (2026-12-08).** CoreText, and so Chrome on macOS, sets SF's `opsz` from
+  the font size; ohmy laid SF out at the default `opsz` 28, about 4-5% narrower (bold `H` at 20px:
+  14.59px against 15.41px). Two causes: Stylo's `layout.variable_fonts.enabled` pref was off, so
+  `font-variation-settings` and `font-optical-sizing` were dropped from every page, and Blitz
+  never applies `font-optical-sizing`. The engine now sets the pref, and the shim plus a
+  user-agent rule apply `opsz` = font size while keeping author axes inheriting (see
+  `docs/css-shim.md`, "Optical size"). Wrapped SF paragraphs now break at the same words as
+  Chrome. Across the 80 pages, together with bugs 1 and 2, 58 pages moved closer to Chrome and
+  the mean pixel difference fell from 9.48% to 8.39%. The two pages that moved away did so
+  because of other gaps (`line-clamp`, page-root backdrop). The native painter accepts `opsz`
+  equal to the font size on macOS, because CoreText applies it by itself.
 
 ### 3. Transitioned transforms are applied twice
 
@@ -198,13 +212,13 @@ and data-URL SVG images, `feTurbulence` inside an SVG image, popover + top-layer
 
 ## Suggested order
 
-1. Bug 1 (SF outlines; refuse first, then skrifa) and bug 9 (surface paint reports). Small,
-   and they unmask everything else.
+1. Bug 9 (surface paint reports). Bug 1, bug 2's `wght` case and SF's optical size are
+   fixed.
 2. Bugs 3, 4, 6, 7, 8. Each is local, with a minimal repro ready to become a regression test.
 3. The UA parity fixes and placeholder painting. Cheap, and they affect every form.
 4. SVG `fill`/`stroke` through the shim, `background-clip: text`/`border-area`, dashed borders.
    These are the icon and gradient-text idioms that recur across the set.
-5. Blend and backdrop at the page root (one design for both), and bug 2 (variable fonts).
+5. Blend and backdrop at the page root (one design for both), and bug 2's remaining axes.
 6. Counters and list styles, symbol fallback, line clamp, corner-shape, `url()` clip paths and
    filters, anchors outside the top layer, preserve-3d, multicol, in rough order of value per
    effort.

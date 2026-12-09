@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use blitz_dom::{LocalName, QualName, local_name, ns};
 
+use crate::adapters::secondary::css_shim;
 use crate::domain::ids::NodeId;
 
 use super::css_lengths::clamp_css_text;
@@ -304,25 +305,39 @@ impl EngineDocument {
         self.element(node)?;
         self.limits
             .check(LimitKind::InlineStyleBytes, widen(value.len()))?;
-        let moved = self.moved_property(property, value);
-        let property = moved.as_deref().unwrap_or(property);
-        if !self.declaration_is_valid(property, value) {
-            return Err(EngineError::InvalidDeclaration {
-                node,
-                property: property.to_owned(),
-                value: value.to_owned(),
-            });
+        let declarations = if self.shim.is_some() {
+            css_shim::inline_declarations(property, value)
+        } else {
+            vec![(property.to_owned(), value.to_owned())]
+        };
+        // Checked first, so an invalid value writes nothing.
+        let mut checked = Vec::with_capacity(declarations.len());
+        for (name, value) in declarations {
+            if !self.declaration_is_valid(&name, &value) {
+                return Err(EngineError::InvalidDeclaration {
+                    node,
+                    property: name,
+                    value,
+                });
+            }
+            // The same clamp the source scan applies: a length past what float layout can
+            // carry makes Parley panic during the next resolve.
+            checked.push((name, clamp_css_text(&value)?));
         }
-        // The same clamp the source scan applies: a length past what float layout can carry
-        // makes Parley panic during the next resolve.
-        let value = clamp_css_text(value)?;
+        if property.eq_ignore_ascii_case("font-optical-sizing") {
+            self.note_optical_sizing();
+        }
         self.guard_mut("set_style_property", |doc| {
-            doc.mutate()
-                .set_style_property(blitz_id(node), property, &value);
+            let mut edit = doc.mutate();
+            for (name, value) in &checked {
+                edit.set_style_property(blitz_id(node), name, value);
+            }
         })
     }
 
-    /// Removes one inline style property.
+    /// Removes one inline style property, and whatever
+    /// [`set_style_property`](Self::set_style_property) wrote in its place (`--ohmy-<property>`,
+    /// or the reset after a `font` shorthand).
     ///
     /// # Errors
     ///
@@ -335,8 +350,16 @@ impl EngineDocument {
     ) -> Result<(), EngineError> {
         names::property(property)?;
         self.element(node)?;
+        let names = if self.shim.is_some() {
+            css_shim::inline_names(property)
+        } else {
+            vec![property.to_owned()]
+        };
         self.guard_mut("remove_style_property", |doc| {
-            doc.mutate().remove_style_property(blitz_id(node), property);
+            let mut edit = doc.mutate();
+            for name in &names {
+                edit.remove_style_property(blitz_id(node), name);
+            }
         })
     }
 

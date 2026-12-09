@@ -61,6 +61,7 @@ mod limits;
 mod loader;
 mod mutation;
 mod names;
+mod optical;
 mod password;
 mod ports;
 mod prefs;

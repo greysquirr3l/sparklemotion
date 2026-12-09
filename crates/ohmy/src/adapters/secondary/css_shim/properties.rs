@@ -170,6 +170,97 @@ pub(super) fn ignored_property(name: &str) -> bool {
 /// The prefix of every property the shim moves.
 pub(super) const MOVED_PREFIX: &str = "--ohmy-";
 
+/// The custom property author `font-variation-settings` moves to. Like the real property it
+/// inherits, and a user-agent rule (see [`optical_sizing_css`]) composes the real one from it.
+pub(super) const VARIATIONS_PROPERTY: &str = "--ohmy-font-variation-settings";
+
+/// The `opsz` entry `font-optical-sizing` stands for: unset is `auto`, which the user-agent rule
+/// turns into `"opsz"` at the font size; `none` holds `"ohmy" 0`, an axis no font has, so the
+/// list stays valid and sets nothing. Only the rules for [`OPTICAL_ATTRIBUTE`] write it.
+pub(super) const OPTICAL_PROPERTY: &str = "--ohmy-opsz";
+
+/// The attribute the engine mirrors an element's computed `font-optical-sizing` to, `auto` or
+/// `none`, where it differs from the parent's. Stylo cascades the property (`var()` included);
+/// Blitz never reads it.
+pub const OPTICAL_ATTRIBUTE: &str = "data-ohmy-opsz";
+
+/// The real `font-variation-settings` of every element: the `opsz` entry, then the author's
+/// axes, whose own `opsz` comes later and so wins. `calc(1em / 1px)` is the element's font size
+/// as a number, which is the optical size CSS Fonts 4 gives `font-optical-sizing: auto`.
+pub(super) const COMPOSED_VARIATIONS: &str = "var(--ohmy-opsz,\"opsz\" calc(1em / 1px)),\
+    var(--ohmy-font-variation-settings,var(--ohmy-opsz,\"opsz\" calc(1em / 1px)))";
+
+/// A user-agent rule that applies `font-optical-sizing: auto`, which Blitz does not.
+///
+/// Every element's `font-variation-settings` is [`COMPOSED_VARIATIONS`]. Author
+/// `font-variation-settings` moves to an inheriting custom property, so it still inherits and
+/// overrides as the real one does, while the rule recomputes the font size on every element.
+/// `font-optical-sizing` reaches the `opsz` entry through [`OPTICAL_ATTRIBUTE`].
+///
+/// ```
+/// use ohmy::adapters::secondary::css_shim::optical_sizing_css;
+///
+/// assert!(optical_sizing_css().contains("calc(1em / 1px)"));
+/// ```
+#[must_use]
+pub fn optical_sizing_css() -> String {
+    format!(
+        "*,::before,::after{{font-variation-settings:{COMPOSED_VARIATIONS}}}\
+         [{OPTICAL_ATTRIBUTE}=none]{{{OPTICAL_PROPERTY}:\"ohmy\" 0}}\
+         [{OPTICAL_ATTRIBUTE}=auto]{{{OPTICAL_PROPERTY}:initial}}"
+    )
+}
+
+/// The inline declarations `property: value` becomes, as the shim rewrites a stylesheet, so
+/// `element.style.setProperty` lands where the stylesheet would have: a moved property under its
+/// `--ohmy-*` name, `font-variation-settings` under its custom property (`normal` as `initial`),
+/// and the `font` shorthand followed by its reset of the author's axes.
+pub(super) fn inline_declarations(property: &str, value: &str) -> Vec<(String, String)> {
+    let lower = property.to_ascii_lowercase();
+    match lower.as_str() {
+        "font-variation-settings" => {
+            let value = if value.trim().eq_ignore_ascii_case("normal") {
+                "initial"
+            } else {
+                value
+            };
+            vec![(VARIATIONS_PROPERTY.to_owned(), value.to_owned())]
+        }
+        "font" => vec![
+            (lower, value.to_owned()),
+            (VARIATIONS_PROPERTY.to_owned(), "initial".to_owned()),
+            (
+                "font-variation-settings".to_owned(),
+                COMPOSED_VARIATIONS.to_owned(),
+            ),
+        ],
+        _ => vec![(
+            super::moved_property(property, value).unwrap_or_else(|| property.to_owned()),
+            value.to_owned(),
+        )],
+    }
+}
+
+/// The inline properties to remove for `property`: itself and every name
+/// [`inline_declarations`] may have written for it, whatever the value was.
+pub(super) fn inline_names(property: &str) -> Vec<String> {
+    let lower = property.to_ascii_lowercase();
+    if lower.starts_with("--") {
+        return vec![property.to_owned()];
+    }
+    let mut names = vec![lower.clone(), format!("{MOVED_PREFIX}{lower}")];
+    match lower.as_str() {
+        "font-variation-settings" => names.push(VARIATIONS_PROPERTY.to_owned()),
+        // Removing a shorthand removes its longhands, `font-variation-settings` among them.
+        "font" => names.extend([
+            VARIATIONS_PROPERTY.to_owned(),
+            "font-variation-settings".to_owned(),
+        ]),
+        _ => {}
+    }
+    names
+}
+
 /// The dropped property `name` (lowercase), if it is one.
 pub(super) fn dropped_property(name: &str) -> Option<&'static Dropped> {
     DROPPED.iter().find(|d| d.name == name)
@@ -201,6 +292,11 @@ pub fn registration_css() -> String {
                 "@property {MOVED_PREFIX}{name}{{syntax:\"*\";inherits:{inherits}}}"
             )
         };
+    }
+    // Universal syntax keeps the tokens, so `calc(1em / 1px)` is computed on each element that
+    // inherits the value, not once where it was declared. Writing to a String cannot fail.
+    for name in [VARIATIONS_PROPERTY, OPTICAL_PROPERTY] {
+        let _ignored = write!(css, "@property {name}{{syntax:\"*\";inherits:true}}");
     }
     css
 }

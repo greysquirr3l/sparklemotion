@@ -213,6 +213,39 @@ fn shim_registers_every_moved_property_with_its_inheritance() {
     assert!(css.contains("@property --ohmy-field-sizing{syntax:\"*\";inherits:false}"));
     assert!(css.contains("@property --ohmy-top{syntax:\"*\";inherits:false}"));
     assert!(css.contains("@property --ohmy-text-wrap{syntax:\"*\";inherits:true}"));
+    assert!(css.contains("@property --ohmy-font-variation-settings{syntax:\"*\";inherits:true}"));
+    assert!(css.contains("@property --ohmy-opsz{syntax:\"*\";inherits:true}"));
+}
+
+#[test]
+fn shim_routes_font_variations_through_the_optical_size_rule() {
+    let out = shim(
+        "a{font-variation-settings:\"wght\" 300}b{font-variation-settings:normal!important}\
+         i{font-optical-sizing:none}u{font-optical-sizing:auto}s{font-optical-sizing:var(--x)}\
+         p{font:12px serif}",
+    );
+    // `font-optical-sizing` stays for Stylo to cascade; the engine mirrors what it computes.
+    assert_eq!(
+        out.css,
+        format!(
+            "a{{--ohmy-font-variation-settings:\"wght\" 300}}\
+             b{{--ohmy-font-variation-settings:initial!important}}\
+             i{{font-optical-sizing:none}}u{{font-optical-sizing:auto}}s{{font-optical-sizing:var(--x)}}\
+             p{{font:12px serif;--ohmy-font-variation-settings:initial;\
+             font-variation-settings:{}}}",
+            super::properties::COMPOSED_VARIATIONS
+        )
+    );
+    assert!(out.features.contains(ShimFeature::OpticalSizing));
+    assert!(
+        !shim("p{font:12px serif}")
+            .features
+            .contains(ShimFeature::OpticalSizing)
+    );
+    assert_eq!(
+        moved_property("Font-Variation-Settings", "\"wght\" 1").as_deref(),
+        Some("--ohmy-font-variation-settings")
+    );
 }
 
 #[test]

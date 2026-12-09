@@ -640,6 +640,10 @@ impl EngineDocument {
         if self.sync_svgs()? {
             self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
         }
+        // `font-optical-sizing` as cascaded, for the rule that sets the optical size.
+        if self.mirror_optical_sizing()? {
+            self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        }
         self.forms_synced();
         self.drained.set(fetched);
         self.layout_stale.set(false);

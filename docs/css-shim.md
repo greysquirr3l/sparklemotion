@@ -198,6 +198,42 @@ every `<style>` text node. When `set_media` changes one of those four features, 
 that use them are shimmed again from the original and their text replaced, and Blitz
 re-parses just those sheets. A resize changes none of them, so it never re-runs the shim.
 
+### Optical size (`font-optical-sizing: auto`)
+
+Blitz hands Parley only `font-variation-settings`, so a variable font with an `opsz` axis (San
+Francisco, the `system-ui` face on macOS) was laid out at its default optical size, about 4-5%
+narrower than Chrome, which uses the font size. The engine turns on Stylo's
+`layout.variable_fonts.enabled` pref (without it Stylo drops both font properties), and a
+user-agent rule gives every element
+
+```css
+font-variation-settings: var(--ohmy-opsz, "opsz" calc(1em / 1px)),
+  var(--ohmy-font-variation-settings, var(--ohmy-opsz, "opsz" calc(1em / 1px)));
+```
+
+so the optical size is recomputed from each element's own font size. Both custom properties are
+registered to inherit, so author values inherit and cascade as the real properties do:
+
+| Author writes | The shim writes |
+|---|---|
+| `font-variation-settings: <list>` | `--ohmy-font-variation-settings: <list>` (its own `opsz` comes later and wins) |
+| `font-variation-settings: normal` | `--ohmy-font-variation-settings: initial` |
+| `font-optical-sizing: ...` | unchanged, and the sheet is noted as using it |
+| `font: ...` | the shorthand, then the author axes reset and the composed value again |
+
+`font-optical-sizing` is left for Stylo, which cascades it in full: `var()`, the `font`
+shorthand's reset, inline styles. After each cascade of a document that uses it
+(`engine/optical.rs`), the engine compares every element's computed value with its parent's and
+sets `data-ohmy-opsz="auto"` or `"none"` where they differ, then cascades once more if a mark
+changed. User-agent rules turn the mark into the `opsz` entry: `none` holds `"ohmy" 0`, an axis no
+font has, and `auto` unsets it. Documents that never mention the property skip the pass.
+
+`set_style_property` and `remove_style_property` go through the same mapping
+(`css_shim::inline_declarations`, `css_shim::inline_names`): an inline `font-variation-settings`
+lands in its custom property, an inline `font` shorthand resets the author's axes, and removing a
+property also removes what was written in its place. Removing a moved property such as
+`accent-color` used to leave its `--ohmy-*` copy behind.
+
 ## The capability table
 
 `Capabilities` (`css_shim/capabilities.rs`) says what ohmy and the engine really implement. A

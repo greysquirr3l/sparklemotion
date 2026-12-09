@@ -1,5 +1,5 @@
 //! The CSS shim in front of the engine: every author stylesheet and `style` attribute passes
-//! through [`css_shim`] before Stylo sees it, and the engine keeps what the shim needs to run
+//! through [`cssshim`] before Stylo sees it, and the engine keeps what the shim needs to run
 //! again when the media features change.
 //!
 //! The document remembers the original text of each `<style>` text node the shim read, keyed by
@@ -20,7 +20,7 @@ use blitz_dom::{LocalName, QualName, UserAgentStylesheet, local_name, ns};
 
 use crate::adapters::secondary::css_shim::{
     self, Capabilities, Diagnostic, ExtractedRule, KeyframesRule, ShimCache, ShimEnvironment,
-    ShimError, ShimLimits, ShimMedia, Shimmed,
+    ShimError, ShimFeature, ShimFeatures, ShimLimits, ShimMedia, Shimmed,
 };
 use crate::domain::ids::NodeId;
 use crate::domain::viewport::MediaFeatures;
@@ -76,13 +76,20 @@ const SLOTS: &str = "gpui-view{display:block}gpui-view>*{display:none}\
 static SLOT_SHEET: LazyLock<UserAgentStylesheet> =
     LazyLock::new(|| UserAgentStylesheet::parse(SLOTS));
 
+/// `font-optical-sizing: auto`, which Blitz leaves out: variable fonts with an optical size axis
+/// (San Francisco) get the one Chrome and CoreText give them, the font size.
+static OPTICAL_SIZING_SHEET: LazyLock<UserAgentStylesheet> =
+    LazyLock::new(|| UserAgentStylesheet::parse(&css_shim::optical_sizing_css()));
+
 /// The user-agent stylesheets a document with the shim is built with: Blitz's own, then the
 /// registrations, so a moved property inherits as the real one does in every author sheet and
-/// `style` attribute, then the form controls Blitz does not style, then `<gpui-view>` slots.
+/// `style` attribute, then optical sizing, then the form controls Blitz does not style, then
+/// `<gpui-view>` slots.
 pub(super) fn user_agent_sheets() -> Vec<UserAgentStylesheet> {
     vec![
         UserAgentStylesheet::default_sheet(),
         REGISTRATIONS.clone(),
+        OPTICAL_SIZING_SHEET.clone(),
         FORM_SHEET.clone(),
         SLOT_SHEET.clone(),
     ]
@@ -94,9 +101,7 @@ pub(super) fn user_agent_sheets() -> Vec<UserAgentStylesheet> {
 pub(super) struct LoadedSheetLog {
     pub(super) extracted: Vec<ExtractedRule>,
     pub(super) keyframes: Vec<KeyframesRule>,
-    pub(super) scroll_driven: bool,
-    pub(super) allow_discrete: bool,
-    pub(super) bindable: bool,
+    pub(super) features: ShimFeatures,
     pub(super) diagnostics: Vec<Diagnostic>,
 }
 
@@ -104,9 +109,7 @@ impl LoadedSheetLog {
     pub(super) fn record(&mut self, shimmed: &Shimmed) {
         self.extracted.extend(shimmed.extracted.iter().cloned());
         self.keyframes.extend(shimmed.keyframes.iter().cloned());
-        self.scroll_driven |= shimmed.features.scroll_driven;
-        self.allow_discrete |= shimmed.features.allow_discrete;
-        self.bindable |= shimmed.features.bindable;
+        self.features.extend(shimmed.features);
         let room = MAX_DIAGNOSTICS.saturating_sub(self.diagnostics.len());
         self.diagnostics
             .extend(shimmed.diagnostics.iter().copied().take(room));
@@ -182,13 +185,9 @@ pub(super) struct ShimState {
     within: BTreeSet<NodeId>,
     /// Interaction with form controls, and whether their mirrors are up to date.
     pub(super) forms: FormState,
-    /// Some CSS the document was given asks for a scroll-driven animation. It stays set:
-    /// the scan that finds the animated elements is cheap to skip and harmless to run.
-    scroll_driven: bool,
-    /// Some CSS the document was given has a transition with `allow-discrete`.
-    allow_discrete: bool,
-    /// Some CSS the document was given transitions `opacity` or a transform property.
-    bindable: bool,
+    /// What the CSS the document was given (and inline styles set since) asks of ohmy. A
+    /// feature stays set once seen: the work it enables is cheap to skip and harmless to run.
+    pub(super) features: ShimFeatures,
     /// The opacity and transform transitions ohmy runs, and the elements it runs them for.
     pub(super) bindings: super::bindings::BindingState,
     /// Elements kept displayed while their exit transitions run.
@@ -213,9 +212,7 @@ impl ShimState {
             focused: BTreeSet::new(),
             within: BTreeSet::new(),
             forms: FormState::default(),
-            scroll_driven: false,
-            allow_discrete: false,
-            bindable: false,
+            features: ShimFeatures::default(),
             bindings: super::bindings::BindingState::default(),
             discrete: super::discrete::DiscreteState::default(),
             timelines: super::timelines::TimelineState::default(),
@@ -243,9 +240,7 @@ impl ShimState {
     }
 
     fn note(&mut self, shimmed: &Shimmed) {
-        self.scroll_driven |= shimmed.features.scroll_driven;
-        self.allow_discrete |= shimmed.features.allow_discrete;
-        self.bindable |= shimmed.features.bindable;
+        self.features.extend(shimmed.features);
         let room = MAX_DIAGNOSTICS.saturating_sub(self.diagnostics.len());
         self.diagnostics
             .extend(shimmed.diagnostics.iter().copied().take(room));
@@ -348,13 +343,6 @@ impl EngineDocument {
         // A rewrite makes the text longer, so the result is measured again.
         limits.check(LimitKind::InlineStyleBytes, widen(out.css.len()))?;
         Ok(Some(out.css.clone()))
-    }
-
-    /// The custom property a declaration set through the mutation API moves to.
-    pub(super) fn moved_property(&self, property: &str, value: &str) -> Option<String> {
-        self.shim
-            .as_ref()
-            .and_then(|_| css_shim::moved_property(property, value))
     }
 
     /// Forgets what is kept per node for `ids`, which are about to leave the tree: the shim's
@@ -591,39 +579,37 @@ impl EngineDocument {
     /// True when some CSS the document was given transitions `opacity` or a transform property,
     /// so the engine looks for those transitions when it resolves.
     pub(super) fn wants_bindings(&self) -> bool {
-        self.shim.as_ref().is_some_and(|state| {
-            state.bindable
-                || state
-                    .loaded
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .bindable
-        })
+        self.wants(ShimFeature::Bindable)
     }
 
     /// True when some CSS the document was given has a transition with `allow-discrete`, so the
     /// engine looks for elements leaving with an exit transition when it resolves.
     pub(super) fn wants_discrete(&self) -> bool {
-        self.shim.as_ref().is_some_and(|state| {
-            state.allow_discrete
-                || state
-                    .loaded
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .allow_discrete
-        })
+        self.wants(ShimFeature::AllowDiscrete)
+    }
+
+    /// True when some CSS the document was given, or an inline style set since, uses
+    /// `font-optical-sizing`, so the engine mirrors its computed value when it resolves.
+    pub(super) fn wants_optical_sizing(&self) -> bool {
+        self.wants(ShimFeature::OpticalSizing)
     }
 
     /// True when some CSS the document was given asks for a scroll-driven animation, so the
     /// engine looks for animated elements when it resolves.
     pub(super) fn wants_scroll_driven(&self) -> bool {
+        self.wants(ShimFeature::ScrollDriven)
+    }
+
+    /// True when the document's own CSS or a sheet a loader returned asks for `feature`.
+    fn wants(&self, feature: ShimFeature) -> bool {
         self.shim.as_ref().is_some_and(|state| {
-            state.scroll_driven
+            state.features.contains(feature)
                 || state
                     .loaded
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
-                    .scroll_driven
+                    .features
+                    .contains(feature)
         })
     }
 
