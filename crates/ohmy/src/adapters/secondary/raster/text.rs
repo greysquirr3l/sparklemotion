@@ -4,6 +4,10 @@
 //! shadow is the same paths drawn moved. Synthetic italic skews the outlines and synthetic bold
 //! strokes them as well as filling them, the way Skia (and so Chrome) fakes both.
 
+use skrifa::instance::Size;
+use skrifa::outline::{DrawSettings, OutlinePen};
+use skrifa::raw::TableProvider;
+use skrifa::{FontRef, GlyphId as SkrifaGlyphId, MetadataProvider, Tag};
 use tiny_skia::{LineCap, Path as SkPath, PathBuilder, Stroke, StrokeDash};
 
 use crate::domain::color::Rgba;
@@ -72,20 +76,23 @@ enum Outlines {
     Blank,
 }
 
-/// `None` when the face does not parse or a glyph id cannot be in it.
+/// `None` when the face does not parse, has no outlines, or a glyph cannot be drawn, so the part
+/// is refused rather than drawn without its text.
+///
+/// skrifa, not ttf-parser: ttf-parser 0.25 finds no outlines in macOS's San Francisco
+/// (`SFNS.ttf`, the `system-ui` face) and reports them as empty glyphs, which drew every
+/// `system-ui` run in a rasterised part as blank space.
 fn glyph_path(run: &GlyphRunItem, font: &FontData) -> Option<Outlines> {
-    let mut face = ttf_parser::Face::parse(font.bytes(), font.face_index).ok()?;
-    for variation in run.variations.iter() {
-        // `None` means the face has no such axis, which a shaper ignores too.
-        face.set_variation(
-            ttf_parser::Tag::from_bytes(&variation.tag.0),
-            variation.value,
-        );
-    }
-    let em = f32::from(face.units_per_em());
+    let face = FontRef::from_index(font.bytes(), font.face_index).ok()?;
+    let em = f32::from(face.head().ok()?.units_per_em());
     if em <= 0.0 {
         return None;
     }
+    // Settings for axes the face does not have are ignored, as a shaper ignores them.
+    let location = face
+        .axes()
+        .location(run.variations.iter().map(|v| (Tag::new(&v.tag.0), v.value)));
+    let outlines = face.outline_glyphs();
     let skew = run
         .synthesis
         .skew_degrees
@@ -99,11 +106,14 @@ fn glyph_path(run: &GlyphRunItem, font: &FontData) -> Option<Outlines> {
             scale: run.size.get() / em,
             skew,
         };
-        // The returned box is `None` for a glyph with no outline (a space), which draws
-        // nothing; the path is all that is needed.
-        // OpenType glyph ids are 16-bit; a larger one names no glyph in this face.
-        let id = u16::try_from(glyph.id.0).ok()?;
-        face.outline_glyph(ttf_parser::GlyphId(id), &mut pen);
+        // A space has an empty outline and draws nothing; an id the face cannot draw refuses.
+        let outline = outlines.get(SkrifaGlyphId::new(glyph.id.0))?;
+        outline
+            .draw(
+                DrawSettings::unhinted(Size::unscaled(), &location),
+                &mut pen,
+            )
+            .ok()?;
     }
     Some(builder.finish().map_or(Outlines::Blank, Outlines::Drawn))
 }
@@ -126,7 +136,7 @@ impl Pen<'_> {
     }
 }
 
-impl ttf_parser::OutlineBuilder for Pen<'_> {
+impl OutlinePen for Pen<'_> {
     fn move_to(&mut self, x: f32, y: f32) {
         let (x, y) = self.at(x, y);
         self.builder.move_to(x, y);
