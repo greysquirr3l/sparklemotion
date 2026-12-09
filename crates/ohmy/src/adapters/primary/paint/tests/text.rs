@@ -9,10 +9,10 @@ use gpui::{Font, FontFeatures, FontStyle as GpuiFontStyle, FontWeight, SharedStr
 
 use super::harness::{Scene, inked};
 use crate::adapters::primary::paint::DegradedKind;
-use crate::adapters::primary::paint::fonts::FontRegistry;
+use crate::adapters::primary::paint::fonts::{FontRegistry, Instance};
 use crate::adapters::secondary::engine::{EngineDocument, EngineOptions};
 use crate::domain::build_report::DisplayListBuild;
-use crate::domain::font::FontStyle;
+use crate::domain::font::{FontStyle, FontTag};
 use crate::domain::item::DisplayItem;
 use crate::domain::text::GlyphRunItem;
 
@@ -63,7 +63,14 @@ fn gpui_shape(
         .update_window(handle, move |_, window, _| {
             let mut registry = FontRegistry::default();
             let resolved = registry
-                .resolve(window, &face)
+                .resolve(
+                    window,
+                    &face,
+                    Instance {
+                        variations: &[],
+                        size,
+                    },
+                )
                 .expect("GPUI finds the face");
             let family = face.family_name.clone().expect("the face has a family");
             // A face found through GPUI's font fallback has no family entry of its own.
@@ -296,6 +303,41 @@ fn paint_synthetic_bold_and_variable_axes_are_reported() {
     assert!(
         kinds.contains(&DegradedKind::FontVariationsDropped),
         "{kinds:?}"
+    );
+}
+
+#[test]
+fn paint_bold_system_ui_draws_the_bold_instance() {
+    // San Francisco is one variable face; Parley shapes bold as `wght` 700. GPUI cannot set an
+    // axis, but the system family lists its weights as faces, and asking for 700 finds the one
+    // with the advances the run was shaped with.
+    let ink = |weight: &str| {
+        // Unquoted: the generic family, which `paragraph` would quote into a family name.
+        let built = build(&format!(
+            "<p style=\"margin:0;font-size:20px;font-family:system-ui;{weight}\">Hamburgefonstiv</p>"
+        ));
+        let run = runs(&built).first().copied().expect("a run").clone();
+        if weight.ends_with("700") {
+            assert!(
+                run.variations.iter().any(|v| v.tag == FontTag::WEIGHT),
+                "bold San Francisco is an axis value: {:?}",
+                run.variations
+            );
+        }
+        let mut scene = Scene::new(built.list.items().to_vec(), built.resources, 240.0, 40.0);
+        let shot = scene.shot();
+        let kinds: Vec<_> = shot.report.iter().map(|d| d.kind).collect();
+        (shot.count(0.0, 0.0, 240.0, 40.0, inked), kinds)
+    };
+    let (regular, _) = ink("font-weight:400");
+    let (bold, kinds) = ink("font-weight:700");
+    assert!(
+        !kinds.contains(&DegradedKind::FontVariationsDropped),
+        "{kinds:?}"
+    );
+    assert!(
+        bold > regular + regular / 10,
+        "bold inks more than regular: {bold} vs {regular}"
     );
 }
 

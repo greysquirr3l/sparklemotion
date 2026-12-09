@@ -21,7 +21,7 @@ use crate::domain::split;
 use crate::domain::text::{DecorationLine, DecorationStyle, GlyphRunItem, TextDecoration};
 
 use super::convert::{self, Place};
-use super::fonts::{FontRegistry, Resolved};
+use super::fonts::{FontRegistry, Instance, Resolved};
 use super::images::ImageCache;
 use super::report::{DegradedKind, Report};
 
@@ -168,7 +168,11 @@ pub(super) fn glyph_run(window: &mut Window, scope: &mut Scope<'_>, run: &GlyphR
         scope.report.note(run.node, DegradedKind::MissingResource);
         return;
     };
-    let Some(font) = scope.fonts.resolve(window, face) else {
+    let instance = Instance {
+        variations: &run.variations,
+        size: run.size.get(),
+    };
+    let Some(font) = scope.fonts.resolve(window, face, instance) else {
         scope.report.note(run.node, DegradedKind::UnresolvedFont);
         return;
     };
@@ -177,7 +181,7 @@ pub(super) fn glyph_run(window: &mut Window, scope: &mut Scope<'_>, run: &GlyphR
             .report
             .note(run.node, DegradedKind::FontSynthesisDropped);
     }
-    if !run.variations.is_empty() {
+    if !font.variations_applied {
         scope
             .report
             .note(run.node, DegradedKind::FontVariationsDropped);
