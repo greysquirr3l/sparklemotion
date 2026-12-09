@@ -61,6 +61,12 @@ name = "document"
 harness = false
 required-features = ["document"]
 
+# The CPU rasteriser on the borders it draws for GPUI (benches/raster.rs).
+[[bench]]
+name = "raster"
+harness = false
+required-features = ["raster-effects"]
+
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 # Heap profiling for the paint allocation test (PERF-12), tests/paint_alloc.rs.
 dhat = "0.3.3"

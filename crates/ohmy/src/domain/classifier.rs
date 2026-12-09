@@ -10,9 +10,9 @@
 //! | linear gradient, two stops, sRGB or Oklab, not repeating | native |
 //! | multi-stop linear gradient running along an axis, sRGB or Oklab, ends long enough for the radii | native (split into two-stop quads, `domain::split`) |
 //! | other multi-stop, radial, conic, repeating gradient | raster |
-//! | border, one colour and one style over the visible sides, solid or dashed | native |
+//! | border, one colour and one style over the visible sides, solid, or dashed 3px or wider with as many dashes as Chrome draws | native |
 //! | solid border with per-side colours and square corners | native (four trapezoids) |
-//! | per-side colours with radii or a non-solid style, dotted/double/groove/ridge/inset/outset, elliptical radii | raster |
+//! | per-side colours with radii or a non-solid style, dashed under 3px or with another dash count than Chrome, dotted/double/groove/ridge/inset/outset, elliptical radii | raster |
 //! | box shadows (any number, inset or outset) | native |
 //! | text shadow with a blur | raster |
 //! | text shadow without a blur | native (the glyphs again, offset and recoloured) |
@@ -30,9 +30,10 @@
 use super::border::{BorderItem, BorderStyle};
 use super::clip::ClipShape;
 use super::color::ColorSpace;
+use super::dashes;
 use super::display_list::DisplayList;
 use super::fill::{Fill, FillItem, LinearGradient, Repeat};
-use super::geometry::CornerRadii;
+use super::geometry::{CornerRadii, Px, Radius, Rect, RoundedRect};
 use super::item::DisplayItem;
 use super::path::PathPaint;
 use super::split::linear_pieces;
@@ -73,7 +74,8 @@ pub enum RasterReason {
     PerSideBorderColors,
     /// Visible border sides have different styles.
     MixedBorderStyles,
-    /// A border style GPUI's quad cannot draw (dotted, double, groove, ridge, inset, outset).
+    /// A border style GPUI's quad cannot draw (dotted, double, groove, ridge, inset, outset), or
+    /// draws with another pattern than Chrome (dashed under 3px, or with another dash count).
     UnsupportedBorderStyle,
     /// A corner radius with different horizontal and vertical axes.
     EllipticalRadii,
@@ -204,17 +206,35 @@ pub fn classify_fill_item(item: &FillItem) -> Decision {
     first_raster([radii_decision(&item.shape.radii), own])
 }
 
-/// Classifies a border: one colour and one style over the visible sides, solid or dashed,
-/// circular radii.
+/// The narrowest dashed border GPUI's quad draws as Chrome does.
+///
+/// Its shader always draws dashes two widths long with one between; Chrome draws that only from
+/// 3px, and three on, two off below (Blink's `DashLengthRatio` and `DashGapRatio`).
+pub const NATIVE_DASH_MIN_WIDTH: f32 = 3.0;
+
+/// Classifies a border: one colour and one style over the visible sides, solid, or dashed at
+/// least [`NATIVE_DASH_MIN_WIDTH`] wide, circular radii.
 #[must_use]
 pub fn classify_border(border: &BorderItem) -> Decision {
     let style = border
         .visible_sides()
-        .map(|s| s.style)
-        .find(|s| !matches!(s, BorderStyle::Solid | BorderStyle::Dashed))
+        .find(|s| match s.style {
+            BorderStyle::Solid => false,
+            BorderStyle::Dashed => s.width.get() < NATIVE_DASH_MIN_WIDTH,
+            _ => true,
+        })
         .map_or(Decision::Native, |_| {
             raster(RasterReason::UnsupportedBorderStyle)
         });
+    let dashes = if border
+        .visible_sides()
+        .any(|s| s.style == BorderStyle::Dashed)
+        && !gpui_dashes_match_chrome(border)
+    {
+        raster(RasterReason::UnsupportedBorderStyle)
+    } else {
+        Decision::Native
+    };
     first_raster([
         radii_decision(&border.shape.radii),
         style,
@@ -223,12 +243,83 @@ pub fn classify_border(border: &BorderItem) -> Decision {
         } else {
             raster(RasterReason::MixedBorderStyles)
         },
+        dashes,
         if border.has_uniform_color() || trapezoids(border) {
             Decision::Native
         } else {
             raster(RasterReason::PerSideBorderColors)
         },
     ])
+}
+
+/// True when GPUI's quad draws as many dashes as Chrome along each dashed side (square
+/// corners) or around the border (rounded). Both stretch the gaps to fit whole dashes, but GPUI
+/// rounds the count down where Chrome takes the count whose gap is nearest the pattern's, and
+/// it measures a rounded border on its outer edge where Chrome measures the centre line (see
+/// [`super::dashes`]). With the same count the dashes fall in the same places.
+fn gpui_dashes_match_chrome(border: &BorderItem) -> bool {
+    let rect = border.shape.rect;
+    let (w, h) = (rect.size.width.get(), rect.size.height.get());
+    let chrome = |length: f32, width: f32, closed: bool| {
+        dashes::dash_count(length, 2.0 * width, width, closed)
+    };
+    if border.shape.radii.is_zero() {
+        // The shader dashes both horizontal sides for the wider of the two, and both vertical.
+        let across = border.top.width.get().max(border.bottom.width.get());
+        let down = border.left.width.get().max(border.right.width.get());
+        return [
+            (&border.top, w, across),
+            (&border.bottom, w, across),
+            (&border.left, h, down),
+            (&border.right, h, down),
+        ]
+        .into_iter()
+        .filter(|(side, ..)| side.is_visible())
+        .all(|(side, length, dashed_for)| {
+            let width = side.width.get();
+            (width - dashed_for).abs() < f32::EPSILON
+                && chrome(length, width, false).is_some()
+                && chrome(length, width, false) == dashes::gpui_open_dash_count(length, width)
+        });
+    }
+    // Around rounded corners, only a border of one width on every side is compared.
+    let [top, ..] = border.sides();
+    let width = top.width.get();
+    let uniform = border
+        .sides()
+        .iter()
+        .all(|s| s.is_visible() && (s.width.get() - width).abs() < f32::EPSILON);
+    // The shader takes radii as they are, so radii that would be scaled down are left alone.
+    let fits = |a: f32, b: f32, side: f32| a + b <= side;
+    let r = border.shape.radii;
+    let radii_fit = fits(r.top_left.x.get(), r.top_right.x.get(), w)
+        && fits(r.bottom_left.x.get(), r.bottom_right.x.get(), w)
+        && fits(r.top_left.y.get(), r.bottom_left.y.get(), h)
+        && fits(r.top_right.y.get(), r.bottom_right.y.get(), h);
+    if !(uniform && radii_fit) {
+        return false;
+    }
+    let half = width / 2.0;
+    let shrink = |radius: Radius| Radius {
+        x: Px((radius.x.get() - half).max(0.0)),
+        y: Px((radius.y.get() - half).max(0.0)),
+    };
+    let centre = RoundedRect::new(
+        Rect::from_xywh(
+            rect.origin.x.get() + half,
+            rect.origin.y.get() + half,
+            w - width,
+            h - width,
+        ),
+        CornerRadii {
+            top_left: shrink(r.top_left),
+            top_right: shrink(r.top_right),
+            bottom_right: shrink(r.bottom_right),
+            bottom_left: shrink(r.bottom_left),
+        },
+    );
+    let ours = chrome(dashes::outline_length(&centre), width, true);
+    ours.is_some() && ours == dashes::gpui_closed_dash_count(&border.shape, width)
 }
 
 /// True when a border can be drawn as four trapezoids, one per side: square corners and every

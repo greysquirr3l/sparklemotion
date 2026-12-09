@@ -27,6 +27,7 @@ pub mod build_report;
 pub mod classifier;
 pub mod clip;
 pub mod color;
+pub mod dashes;
 pub mod display_list;
 pub mod element_state;
 pub mod fill;
