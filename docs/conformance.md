@@ -16,7 +16,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | Area | Passed | Total | Rate | Errors |
 |---|---|---|---|---|
 | compositing | 9 | 25 | 36% | 0 |
-| css-backgrounds | 8 | 25 | 32% | 0 |
+| css-backgrounds | 9 | 25 | 36% | 0 |
 | css-borders | 8 | 25 | 32% | 0 |
 | css-flexbox | 21 | 25 | 84% | 0 |
 | css-grid | 8 | 25 | 32% | 0 |
@@ -26,7 +26,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | effects | 4 | 14 | 28% | 0 |
 | filter-effects | 14 | 25 | 56% | 0 |
 | paint | 5 | 5 | 100% | 0 |
-| **all** | 103 | 220 | 46% | 0 |
+| **all** | 104 | 220 | 47% | 0 |
 
 ## Results
 
@@ -68,7 +68,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `wpt/css/css-backgrounds/background-clip-content-box-002.html` | pass |
 | `wpt/css/css-backgrounds/background-clip/clip-border-area-border-shape-background-position.html` | fail: 32280 pixels differ, by up to 255 |
 | `wpt/css/css-backgrounds/background-clip/clip-rounded-corner.html` | pass |
-| `wpt/css/css-backgrounds/background-clip/clip-text-scaled.html` | fail: 34345 pixels differ, by up to 255 |
+| `wpt/css/css-backgrounds/background-clip/clip-text-scaled.html` | pass |
 | `wpt/css/css-backgrounds/background-gradient-interpolation-001.html` | pass |
 | `wpt/css/css-backgrounds/background-margin-transformed-root.html` | fail: 270000 pixels differ, by up to 255 |
 | `wpt/css/css-backgrounds/background-origin-005.html` | pass |

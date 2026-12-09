@@ -218,6 +218,32 @@ fn shim_registers_every_moved_property_with_its_inheritance() {
 }
 
 #[test]
+fn shim_moves_background_clip_text_and_resets_it_for_other_values() {
+    let out = shim(
+        "h1{-webkit-background-clip:text;background-clip:text!important}\
+         p{background-clip:padding-box,text}a{background-clip:border-box}\
+         b{background:linear-gradient(red,blue)}",
+    );
+    assert_eq!(
+        out.css,
+        "h1{--ohmy-background-clip:text;--ohmy-background-clip:text!important}\
+         p{--ohmy-background-clip:text}\
+         a{background-clip:border-box;--ohmy-background-clip:initial}\
+         b{background:linear-gradient(red,blue)}"
+    );
+    assert!(out.features.contains(ShimFeature::BackgroundClipText));
+    assert!(
+        !shim("a{background-clip:content-box}")
+            .features
+            .contains(ShimFeature::BackgroundClipText)
+    );
+    assert!(
+        registration_css()
+            .contains("@property --ohmy-background-clip{syntax:\"*\";inherits:false}")
+    );
+}
+
+#[test]
 fn shim_routes_font_variations_through_the_optical_size_rule() {
     let out = shim(
         "a{font-variation-settings:\"wght\" 300}b{font-variation-settings:normal!important}\

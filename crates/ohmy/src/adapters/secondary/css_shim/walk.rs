@@ -287,7 +287,9 @@ impl Walker<'_> {
                 self.walked.features.insert(ShimFeature::Bindable);
             }
         }
-        if self.font_variation(&lower, name_span, colon_end, end) {
+        if self.font_variation(&lower, name_span, colon_end, end)
+            || self.background_clip(&lower, name_span, colon_end, end)
+        {
             return;
         }
         let moves = dropped_property(&lower).is_some()
@@ -300,6 +302,47 @@ impl Walker<'_> {
                 format!("{MOVED_PREFIX}{lower}"),
             ));
         }
+    }
+
+    /// `background-clip` and `-webkit-background-clip`. True when the declaration was one.
+    ///
+    /// Stylo's servo build has no `text` value, so it drops a declaration that names it and
+    /// the background paints as a block. A value with the `text` keyword becomes
+    /// `--ohmy-background-clip: text` for the display list builder; any other value stays for the
+    /// engine and also resets the custom property, so a later rule can turn the clip off. The
+    /// `background` shorthand is not read: it would add a rewrite to nearly every stylesheet.
+    fn background_clip(
+        &mut self,
+        lower: &str,
+        name_span: (usize, usize),
+        colon_end: usize,
+        end: usize,
+    ) -> bool {
+        use super::properties::BACKGROUND_CLIP_PROPERTY;
+        if !matches!(lower, "background-clip" | "-webkit-background-clip") {
+            return false;
+        }
+        let (value, important) =
+            extract::split_important(self.css.get(colon_end..end).unwrap_or_default().trim());
+        let important = if important { "!important" } else { "" };
+        let text = value
+            .split([',', ' ', '\t', '\n'])
+            .any(|word| word.eq_ignore_ascii_case("text"));
+        if text {
+            self.walked.features.insert(ShimFeature::BackgroundClipText);
+            self.edit(Edit::owned(
+                name_span.0,
+                end,
+                format!("{BACKGROUND_CLIP_PROPERTY}:text{important}"),
+            ));
+        } else {
+            self.edit(Edit::owned(
+                end,
+                end,
+                format!(";{BACKGROUND_CLIP_PROPERTY}:initial{important}"),
+            ));
+        }
+        true
     }
 
     /// The declarations behind `font-optical-sizing: auto` (see

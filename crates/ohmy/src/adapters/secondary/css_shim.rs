@@ -56,7 +56,9 @@ mod walk;
 
 pub use cache::ShimCache;
 pub use capabilities::{Capabilities, Capability};
-pub use properties::{OPTICAL_ATTRIBUTE, optical_sizing_css, registration_css};
+pub use properties::{
+    BACKGROUND_CLIP_PROPERTY, OPTICAL_ATTRIBUTE, optical_sizing_css, registration_css,
+};
 pub use report::{
     Diagnostic, DiagnosticKind, ExtractedDeclaration, ExtractedKind, ExtractedRule, ExtractedStyle,
     KeyframesRule, Severity, ShimFeature, ShimFeatures, SourceLocation,

@@ -107,9 +107,12 @@ Outside the generated table, these are known and not being chased:
 
 - The system colour `ButtonFace` resolves to 220 per channel (`#dcdcdc`) in the engine, where
   Chrome gives 239 (`#efefef`). Other system colours were not compared.
-- `background-clip: text` is dropped by Stylo's servo build at parse time, so no probe can see it
-  in a computed style. The display list builder finds it in `<style>` text and `style`
-  attributes and paints no background for those elements (`BackgroundClipTextUnsupported`).
+- `background-clip: text` is dropped by Stylo's servo build at parse time. The CSS shim moves it
+  to `--ohmy-background-clip: text`, and the display list builder paints those backgrounds cut to
+  the element's glyphs (`ClipShape::Text`, drawn by the rasteriser; without one the painter
+  paints the glyphs in the background's colour). Blocks, inline elements (sliced across lines as
+  Chrome does) and blocks whose text sits in nested blocks all work. Not read: the `background`
+  shorthand with a `text` keyword, and per-layer clips (`padding-box, text` clips every layer).
 - Only the first `mask-image` layer reaches the display list (`MaskLayersDropped`).
 - `writing-mode: vertical-*` and `unicode-bidi: bidi-override` are parsed and ignored: text is
   laid out horizontally and left to right.

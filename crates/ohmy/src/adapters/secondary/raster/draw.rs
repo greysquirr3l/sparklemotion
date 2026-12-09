@@ -563,6 +563,7 @@ impl<'a> Canvas<'a> {
             ClipShape::Rect(rect) => shapes::rect(*rect),
             ClipShape::Rounded(rounded) => shapes::rounded_rect(rounded),
             ClipShape::Path(path) => shapes::path(path),
+            ClipShape::Text(clip) => self.glyph_outlines(clip),
         };
         let (width, height) = self
             .layers
@@ -582,6 +583,23 @@ impl<'a> Canvas<'a> {
         };
         self.mask = next;
         self.scopes.push(Scope::Clip { mask: saved });
+    }
+
+    /// The glyph outlines of a text clip, as one path, cut to its bounds by the background it
+    /// clips. A run whose outlines cannot be read (a colour font, a missing face) refuses the
+    /// part, as drawing the run would. `None`, a clip with no area, when every run is blank.
+    fn glyph_outlines(&mut self, clip: &crate::domain::clip::TextClip) -> Option<tiny_skia::Path> {
+        let mut builder = tiny_skia::PathBuilder::new();
+        for run in clip.runs.iter() {
+            let Some(paths) = text::paths(run, self.resources) else {
+                self.refused = true;
+                return None;
+            };
+            if let Some(glyphs) = paths.glyphs {
+                builder.push_path(&glyphs);
+            }
+        }
+        builder.finish()
     }
 
     fn push_context(&mut self, context: &PushStackingContextItem, isolated: bool) {

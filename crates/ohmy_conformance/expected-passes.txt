@@ -19,6 +19,7 @@ wpt/css/compositing/root-element-background-transparency.html
 wpt/css/css-backgrounds/animations/background-color-animation-in-body.html
 wpt/css/css-backgrounds/background-clip-content-box-002.html
 wpt/css/css-backgrounds/background-clip/clip-rounded-corner.html
+wpt/css/css-backgrounds/background-clip/clip-text-scaled.html
 wpt/css/css-backgrounds/background-gradient-interpolation-001.html
 wpt/css/css-backgrounds/background-origin-005.html
 wpt/css/css-backgrounds/background-size/background-size-near-zero-color.html

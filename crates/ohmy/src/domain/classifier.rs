@@ -100,6 +100,8 @@ pub enum RasterReason {
     Transform,
     /// The item sits inside a clip or stacking context that is rasterised as a group.
     InsideRasterGroup,
+    /// A clip to the glyphs of some text (`background-clip: text`).
+    TextClip,
 }
 
 impl RasterReason {
@@ -127,6 +129,7 @@ impl RasterReason {
             Self::Mask => 17,
             Self::Transform => 18,
             Self::InsideRasterGroup => 19,
+            Self::TextClip => 20,
         }
     }
 }
@@ -278,6 +281,7 @@ pub fn classify_clip(shape: &ClipShape) -> Decision {
         ClipShape::Rounded(r) if r.radii.is_zero() => Decision::Native,
         ClipShape::Rounded(_) => raster(RasterReason::RoundedClip),
         ClipShape::Path(_) => raster(RasterReason::PathClip),
+        ClipShape::Text(_) => raster(RasterReason::TextClip),
     }
 }
 

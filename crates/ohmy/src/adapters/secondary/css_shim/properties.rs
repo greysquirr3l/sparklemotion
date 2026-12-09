@@ -170,6 +170,10 @@ pub(super) fn ignored_property(name: &str) -> bool {
 /// The prefix of every property the shim moves.
 pub(super) const MOVED_PREFIX: &str = "--ohmy-";
 
+/// Where `background-clip: text` goes (see the walk): `text` on an element whose background is
+/// cut to its glyphs. Not inherited, as `background-clip` is not.
+pub const BACKGROUND_CLIP_PROPERTY: &str = "--ohmy-background-clip";
+
 /// The custom property author `font-variation-settings` moves to. Like the real property it
 /// inherits, and a user-agent rule (see [`optical_sizing_css`]) composes the real one from it.
 pub(super) const VARIATIONS_PROPERTY: &str = "--ohmy-font-variation-settings";
@@ -298,6 +302,10 @@ pub fn registration_css() -> String {
     for name in [VARIATIONS_PROPERTY, OPTICAL_PROPERTY] {
         let _ignored = write!(css, "@property {name}{{syntax:\"*\";inherits:true}}");
     }
+    let _ignored = write!(
+        css,
+        "@property {BACKGROUND_CLIP_PROPERTY}{{syntax:\"*\";inherits:false}}"
+    );
     css
 }
 

@@ -145,9 +145,8 @@ together they cause most of the visible differences.
   `box-sizing: border-box` in Blitz's UA sheet, so `width: 100%` plus padding overflows (seen in
   color-mix). Chrome's UA also gives buttons a 13.33px font. Add both to the shim's UA `FORMS`
   sheet (`engine/shim.rs:43`).
-- **`background-clip: text` fallback misses cases:** the T08 detector misses inline elements
-  (`.para span`: grey slabs, no diagnostic) and pseudo-elements (`.aurora::before`: a blurred
-  block).
+- **`background-clip: text` fallback misses cases:** fixed 2026-12-09; elements are now
+  found from their computed style, inline elements and pseudo-elements included (see Part 2).
 - **Scrollbar thumbs at rest:** overlay scrollbar thumbs paint at rest, including spurious
   horizontal ones (carousel, collapsing header, card shine, orb). macOS overlay scrollbars hide
   until scrolled. This overlaps the uncommitted `horizontal_scroll.rs` work.
@@ -163,7 +162,7 @@ The "Pages" column counts pages whose effect depends on the feature.
 |---|---|---|---|
 | Placeholder text | 3+ | Never painted; only `:placeholder-shown` matching uses it | Paint the `placeholder` attribute in the builder when the value is empty, in `::placeholder` style (colour, font) |
 | SVG styled by document CSS (`fill`, `stroke`, `stroke-dasharray/-dashoffset`, `stroke-width`) | 4 (SVG logos, animated checkbox, squircle dot, button arrows) | Ignored; Stylo's servo build has no such properties, so icons paint black and filled | Shim moves these declarations to inherited `--ohmy-fill`, `--ohmy-stroke` and so on (the `accent-color` pattern). `engine/svg.rs`, which already serialises after the cascade, writes them as presentation attributes per element. Keyframes on them then animate through the same channel |
-| `background-clip: text` | 3 | Unsupported (Stylo drops it); text invisible or a block | Shim keeps it as `--ohmy-background-clip: text`. Builder emits the background layers clipped by the element's glyph runs (raster path clip from the outlines; needs bug 1 fixed). Fixes the detector gaps above |
+| `background-clip: text` | 3 | **Fixed 2026-12-09.** The shim keeps it as `--ohmy-background-clip: text`; the builder paints the background cut to the element's glyph runs (`ClipShape::Text`), for blocks, inline elements (sliced across lines) and blocks with nested text. The scroll-highlight page now matches Chrome | Done |
 | `background-clip: border-area` | 1 | Parsed, but painted as `border-box` (`background.rs:41`, `_ => Border`), no diagnostic | Clip the layer to the border ring (rounded border box minus padding box, even-odd), respecting dashes later |
 | Dashed and dotted borders | 3 | Drawn solid (T10 raster note), including rounded dashed circles | Dash the ring path in the rasteriser; GPUI's quad cannot |
 | Counters (`counter-reset/increment`, `counter()`) | 1 | Ignored (matrix row, T08), so the animated `@property` counter shows `%` only | Compute counters in tree order during the resolve and substitute `counter()` in generated content |

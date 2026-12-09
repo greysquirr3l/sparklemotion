@@ -675,6 +675,41 @@ mod text {
     }
 
     #[test]
+    fn a_background_clipped_to_text_shows_only_inside_the_glyphs() {
+        use crate::domain::clip::{ClipShape, PopClipItem, PushClipItem, TextClip};
+        use crate::domain::fill::{Fill, FillItem};
+        use crate::domain::geometry::{Rect, RoundedRect};
+        let (table, font) = fonts(false);
+        // The box glyph covers x 15..35 and y 5..40; the background covers 0..60 by 0..50.
+        let area = Rect::from_xywh(0.0, 0.0, 60.0, 50.0);
+        let items = [
+            DisplayItem::PushClip(PushClipItem {
+                node: NodeId(1),
+                shape: ClipShape::Text(TextClip {
+                    runs: std::sync::Arc::from([run(font)]),
+                    bounds: area,
+                }),
+            }),
+            DisplayItem::Fill(FillItem {
+                node: NodeId(1),
+                shape: RoundedRect::square(area),
+                fill: Fill::Solid(BLUE),
+            }),
+            DisplayItem::PopClip(PopClipItem { node: NodeId(1) }),
+        ];
+        let Some(output) = super::super::draw::part(&items, &table, 1.0, LIMIT) else {
+            panic!("the clipped background rasterises");
+        };
+        assert_eq!(
+            at(&output, 25.5, 20.5),
+            [0, 0, 255, 255],
+            "inside the glyph"
+        );
+        assert_eq!(at(&output, 5.5, 20.5)[3], 0, "left of the glyph");
+        assert_eq!(at(&output, 25.5, 45.5)[3], 0, "below the baseline");
+    }
+
+    #[test]
     fn synthetic_italic_leans_and_synthetic_bold_thickens() {
         let (table, font) = fonts(false);
         let mut leaning = run(font);

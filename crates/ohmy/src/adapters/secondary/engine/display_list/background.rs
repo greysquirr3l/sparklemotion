@@ -227,7 +227,8 @@ fn layer_paint<'a>(
     }
 }
 
-/// Paints the background colour and layers of `node`.
+/// Paints the background colour and layers of `node`, unless it clips them to its text: those
+/// are painted once the text is laid out, cut to its glyphs (see `clip_text`).
 pub(super) fn paint(
     ctx: &mut Ctx<'_>,
     node: &Node,
@@ -236,12 +237,19 @@ pub(super) fn paint(
     id: NodeId,
 ) {
     if ctx.clip_text.contains(&node.id) {
-        // The style engine dropped `background-clip: text`, so the layers would paint as a
-        // block over the text they are meant to be cut to. Nothing is painted instead.
-        ctx.diag
-            .note(DiagnosticKind::BackgroundClipTextUnsupported, id);
         return;
     }
+    paint_layers(ctx, node, style, geom, id);
+}
+
+/// Paints the background colour and layers of `node` over `geom`, whatever its clip.
+pub(super) fn paint_layers(
+    ctx: &mut Ctx<'_>,
+    node: &Node,
+    style: &ComputedValues,
+    geom: &BoxGeom,
+    id: NodeId,
+) {
     let bg = style.get_background();
     let listed = bg.background_image.0.len();
     if listed > MAX_LIST {

@@ -167,6 +167,24 @@ impl Ctx<'_> {
         }
     }
 
+    /// Runs `paint`, then moves the items it emitted (with their places) to `at`, before the
+    /// items already emitted from there on. For a background that can only be built from the
+    /// text painted over it.
+    fn emit_before(&mut self, at: usize, paint: impl FnOnce(&mut Self)) {
+        let end = self.items.len();
+        paint(self);
+        let added = self.items.len().saturating_sub(end);
+        if added == 0 || at >= end {
+            return;
+        }
+        if let Some(tail) = self.items.get_mut(at..) {
+            tail.rotate_right(added);
+        }
+        if let Some(tail) = self.places.get_mut(at..) {
+            tail.rotate_right(added);
+        }
+    }
+
     /// Adds a spatial node under `parent` and returns its id. Past the payload cap the build
     /// is refused and `parent` is returned, so the caller's place stays valid.
     fn add_spatial(
@@ -306,6 +324,15 @@ impl EngineDocument {
             .iter()
             .map(|b| super::query::blitz_id(b.node))
             .collect();
+        // Elements clipping their background to text: from the shim's custom property when
+        // the shim reads the CSS (and only when a sheet used it), else from the CSS source.
+        let clip_source = if self.shim.is_none() {
+            clip_text::Source::Css
+        } else if self.wants_background_clip_text() {
+            clip_text::Source::Shim
+        } else {
+            clip_text::Source::None
+        };
         let (parts, refusal, resources, diag) = self.guard("build_display_list", |doc| {
             let mut ctx = Ctx {
                 doc,
@@ -325,7 +352,7 @@ impl EngineDocument {
                 diag: Diagnostics::default(),
                 scale: doc.viewport().scale(),
                 canvas_source: None,
-                clip_text: clip_text::elements(doc),
+                clip_text: clip_text::elements(doc, clip_source),
                 spatial: vec![SpatialNode::root(
                     DomainNodeId(0),
                     crate::domain::geometry::Rect::default(),

@@ -94,6 +94,17 @@ fn inset_radii(r: CornerRadii, top: f32, right: f32, bottom: f32, left: f32) -> 
 }
 
 impl BoxGeom {
+    /// Three equal square boxes over `rect`: the box of an inline element's runs, which has no
+    /// border or padding of its own here.
+    pub(super) const fn square(rect: Rect) -> Self {
+        let shape = RoundedRect::square(rect);
+        Self {
+            border: shape,
+            padding: shape,
+            content: shape,
+        }
+    }
+
     /// The boxes of `node` whose border box starts at `origin` (document pixels).
     pub(super) fn of(node: &Node, style: &ComputedValues, origin: Point) -> Self {
         let layout = node.final_layout();

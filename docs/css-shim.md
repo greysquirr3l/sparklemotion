@@ -198,6 +198,17 @@ every `<style>` text node. When `set_media` changes one of those four features, 
 that use them are shimmed again from the original and their text replaced, and Blitz
 re-parses just those sheets. A resize changes none of them, so it never re-runs the shim.
 
+### `background-clip: text`
+
+Stylo's servo build has no `text` value for `background-clip` and drops the declaration, so the
+gradient-text idiom painted a block. The shim rewrites `background-clip` and
+`-webkit-background-clip` whose value has the `text` keyword to `--ohmy-background-clip: text`
+(registered, not inherited), and appends `--ohmy-background-clip: initial` after any other
+value so a later rule turns the clip off. A sheet that uses it sets the `BackgroundClipText`
+feature; only then does the display list builder look for the elements, from their computed
+style (pseudo-elements included). Not read: the `background` shorthand with a `text` keyword
+(resetting on every `background:` would add a rewrite to nearly every sheet).
+
 ### Optical size (`font-optical-sizing: auto`)
 
 Blitz hands Parley only `font-variation-settings`, so a variable font with an `opsz` axis (San

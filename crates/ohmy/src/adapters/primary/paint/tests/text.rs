@@ -369,3 +369,30 @@ fn paint_text_lands_in_the_same_place_at_1x_and_2x() {
         "1x {one:?} vs 2x {two:?}"
     );
 }
+
+#[test]
+fn paint_text_clipped_to_its_background_falls_back_to_the_background_colour() {
+    // GPUI cannot cut a background to glyphs. Without a rasteriser the painter neither paints
+    // the gradient as a block nor drops the (transparent) text: it paints the glyphs in the
+    // background's colour, and says so.
+    let built = build(
+        "<p style=\"margin:0;font:30px Helvetica;color:transparent;\
+         background:linear-gradient(rgb(220,0,0),rgb(220,0,0));background-clip:text\">Clip</p>",
+    );
+    // The flat list: clips as push and pop pairs, as the view hands it over.
+    let flat = built.list.resolved().items().to_vec();
+    let mut scene = Scene::new(flat, built.resources, 200.0, 50.0);
+    let shot = scene.shot();
+    let red = |p: image::Rgba<u8>| p.0[0] > 150 && p.0[1] < 90 && p.0[2] < 90;
+    let ink = shot.count(0.0, 0.0, 200.0, 50.0, red);
+    let all = shot.count(0.0, 0.0, 200.0, 50.0, inked);
+    assert!(ink > 50, "the glyphs are painted red: {ink}");
+    assert!(all < 2000, "no block was painted: {all} inked pixels");
+    let kinds: Vec<_> = shot.report.iter().map(|d| d.kind).collect();
+    assert!(
+        kinds.contains(&DegradedKind::Approximated(
+            crate::domain::classifier::RasterReason::TextClip
+        )),
+        "{kinds:?}"
+    );
+}

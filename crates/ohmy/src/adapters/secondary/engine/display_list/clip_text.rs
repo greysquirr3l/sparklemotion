@@ -1,25 +1,226 @@
-//! `background-clip: text`, found in the source because the style engine drops it.
+//! `background-clip: text`: which elements clip their background to their text, and painting
+//! those backgrounds cut to the glyphs.
 //!
 //! Stylo's servo build only knows `border-box`, `padding-box`, `content-box` and `border-area`
-//! for `background-clip`; `text` fails to parse, the declaration is discarded, and the computed
-//! value is the default `border-box`. The gradient-text idiom (`color: transparent;
-//! background-clip: text`) would then paint a solid gradient over the text it should be cut to.
-//! The computed style cannot tell the two cases apart, so the builder looks at the CSS text it
-//! can reach: the `<style>` elements of the document and the `style` attributes. A rule whose
-//! block declares `background-clip: text` (or `-webkit-background-clip: text`) is matched with
-//! its own selector to find the elements it applies to.
+//! for `background-clip`; `text` fails to parse and the declaration is discarded. The gradient
+//! text idiom (`color: transparent; background-clip: text`) would then paint a solid gradient
+//! where the text should be.
 //!
-//! Limits of this: a stylesheet that reached the engine through `<link>` is not in the tree as
-//! text, so a rule in it is not seen; a rule whose selector the engine cannot parse is skipped;
-//! the `background` shorthand with a `text` keyword is not read. All of them leave the old
-//! behaviour, a painted block.
+//! With the CSS shim (the default), the declaration reaches the cascade as
+//! `--ohmy-background-clip: text`, so the elements are found from their computed style, whatever
+//! stylesheet the rule came from, pseudo-elements included. Without the shim the builder falls
+//! back to the CSS text it can reach: `<style>` elements and `style` attributes, each rule
+//! matched with its own selector. That fallback misses `<link>`ed sheets and paints nothing
+//! for the elements it finds rather than a block.
+//!
+//! An element found paints its background through a [`ClipShape::Text`] of its own glyph runs:
+//! a block over its border box, an inline element over the box of its runs. The runs are known
+//! only once the text is laid out, so the background is emitted after them and moved before.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use blitz_dom::{BaseDocument, NodeId, local_name};
+use style::properties::ComputedValues;
+use style::values::specified::box_::DisplayOutside;
 
-/// The elements whose background is declared to be clipped to text.
-pub(super) fn elements(doc: &BaseDocument) -> HashSet<NodeId> {
+use super::Ctx;
+use super::background;
+use super::geometry::BoxGeom;
+use crate::adapters::secondary::css_shim::BACKGROUND_CLIP_PROPERTY;
+use crate::adapters::secondary::engine::query::domain_id;
+use crate::domain::clip::{ClipShape, TextClip};
+use crate::domain::geometry::Rect;
+use crate::domain::text::GlyphRunItem;
+
+/// Where the builder learns which elements clip to text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Source {
+    /// The shim's custom property, in the computed style.
+    Shim,
+    /// The CSS text of the document, for a document read without the shim.
+    Css,
+    /// No stylesheet clips to text.
+    None,
+}
+
+/// A glyph run of an inline layout, the element that owns its text, and the box of the run.
+pub(super) struct ClipRun {
+    pub(super) owner: NodeId,
+    pub(super) run: GlyphRunItem,
+    pub(super) area: Rect,
+}
+
+impl ClipRun {
+    pub(super) const fn new(owner: NodeId, run: GlyphRunItem, area: Rect) -> Self {
+        Self { owner, run, area }
+    }
+}
+
+/// The elements whose background is clipped to text.
+pub(super) fn elements(doc: &BaseDocument, source: Source) -> HashSet<NodeId> {
+    match source {
+        Source::Shim => from_style(doc),
+        Source::Css => from_css(doc),
+        Source::None => HashSet::new(),
+    }
+}
+
+/// The elements, and their `::before` and `::after`, whose computed style clips to text.
+fn from_style(doc: &BaseDocument) -> HashSet<NodeId> {
+    let mut found = HashSet::new();
+    let Ok(all) = doc.query_selector_all("*") else {
+        return found;
+    };
+    for id in all {
+        let pseudo = doc.get_node(id).map_or_default(|n| [n.before(), n.after()]);
+        for node in std::iter::once(id).chain(pseudo.into_iter().flatten()) {
+            // Only a styled box paints a background. Asking for an unstyled one (in `<head>`,
+            // under `display: none`) makes Blitz style it outside layout, which Stylo asserts on.
+            let styled = doc
+                .get_node(node)
+                .is_some_and(|n| n.primary_styles().is_some());
+            if styled
+                && doc
+                    .resolved_style_value(node, BACKGROUND_CLIP_PROPERTY)
+                    .trim()
+                    == "text"
+            {
+                found.insert(node);
+            }
+        }
+    }
+    found
+}
+
+/// Paints the background of each element in `ctx.clip_text` that owns some of `runs`, cut to
+/// those runs' glyphs, and moves it to `at`, before the runs. `root` is the inline root the runs
+/// belong to; it paints over `root_geom`, an inline element over the box of its runs.
+pub(super) fn paint(
+    ctx: &mut Ctx<'_>,
+    at: usize,
+    root: NodeId,
+    root_geom: &BoxGeom,
+    runs: Vec<ClipRun>,
+) {
+    // Each run goes to the nearest element from its owner up that clips.
+    let mut owners: Vec<NodeId> = Vec::new();
+    let mut grouped: HashMap<NodeId, (Vec<GlyphRunItem>, Vec<Rect>)> = HashMap::new();
+    for ClipRun { owner, run, area } in runs {
+        let Some(clipper) = clipping_ancestor(ctx, owner) else {
+            continue;
+        };
+        let entry = grouped.entry(clipper).or_insert_with(|| {
+            owners.push(clipper);
+            (Vec::new(), Vec::new())
+        });
+        entry.0.push(run);
+        entry.1.push(area);
+    }
+    let doc = ctx.doc;
+    for owner in owners {
+        let Some((runs, areas)) = grouped.remove(&owner) else {
+            continue;
+        };
+        let Some(node) = doc.get_node(owner) else {
+            continue;
+        };
+        let Some(styles) = node.primary_styles() else {
+            continue;
+        };
+        let style: &ComputedValues = &styles;
+        let inline = style.clone_display().outside() == DisplayOutside::Inline;
+        // A block that holds the text in nested blocks paints its own box, piece by piece, so
+        // the pieces make one background; it was visited before them, so its origin is known.
+        let block_origin = ctx.contexts.get(&owner).map(|c| c.origin);
+        let boxes: Vec<BoxGeom> = match (owner == root, inline, block_origin) {
+            (true, _, _) => vec![*root_geom],
+            (false, false, Some(origin)) => vec![BoxGeom::of(node, style, origin)],
+            _ => sliced(&line_pieces(&areas)),
+        };
+        let Some(bounds) = boxes.iter().map(|g| g.border.rect).reduce(union_of) else {
+            continue;
+        };
+        let id = domain_id(owner);
+        let clip = TextClip {
+            runs: Arc::from(runs),
+            bounds,
+        };
+        ctx.emit_before(at, |ctx| {
+            ctx.push_clip(id, ClipShape::Text(clip));
+            for geom in &boxes {
+                background::paint_layers(ctx, node, style, geom, id);
+            }
+            ctx.pop_clip();
+        });
+    }
+}
+
+/// An inline element's runs merged into one piece per line, in order: runs that share a top
+/// (to half a pixel) are on one line.
+fn line_pieces(areas: &[Rect]) -> Vec<Rect> {
+    let mut pieces: Vec<Rect> = Vec::new();
+    for area in areas {
+        match pieces.last_mut() {
+            Some(last) if (last.origin.y.0 - area.origin.y.0).abs() < 0.5 => {
+                *last = union_of(*last, *area);
+            }
+            _ => pieces.push(*area),
+        }
+    }
+    pieces
+}
+
+/// The background boxes of an inline element's line pieces, as CSS slices them
+/// (`box-decoration-break: slice`): the pieces laid end to end make one box, as wide as all of
+/// them, and each piece shows its part of it. So `background-size: 42%` covers 42% of the whole
+/// text, not of each line.
+fn sliced(pieces: &[Rect]) -> Vec<BoxGeom> {
+    let total: f32 = pieces.iter().map(|p| p.size.width.0).sum();
+    let mut before = 0.0_f32;
+    pieces
+        .iter()
+        .map(|piece| {
+            let whole = Rect::from_xywh(
+                piece.origin.x.0 - before,
+                piece.origin.y.0,
+                total,
+                piece.size.height.0,
+            );
+            before += piece.size.width.0;
+            BoxGeom::square(whole)
+        })
+        .collect()
+}
+
+/// The nearest of `owner` and its ancestors whose background clips to text. Past the inline root
+/// too: a block that clips can hold its text in nested blocks.
+fn clipping_ancestor(ctx: &Ctx<'_>, owner: NodeId) -> Option<NodeId> {
+    let mut current = Some(owner);
+    let mut steps = 0_usize;
+    while let Some(id) = current {
+        if ctx.clip_text.contains(&id) {
+            return Some(id);
+        }
+        if steps > ctx.max_items {
+            return None;
+        }
+        steps = steps.saturating_add(1);
+        current = ctx.doc.get_node(id).and_then(|n| n.parent);
+    }
+    None
+}
+
+fn union_of(a: Rect, b: Rect) -> Rect {
+    let left = a.origin.x.0.min(b.origin.x.0);
+    let top = a.origin.y.0.min(b.origin.y.0);
+    let right = a.right().0.max(b.right().0);
+    let bottom = a.bottom().0.max(b.bottom().0);
+    Rect::from_xywh(left, top, right - left, bottom - top)
+}
+
+/// The elements the CSS text of the document declares a clip to text for.
+fn from_css(doc: &BaseDocument) -> HashSet<NodeId> {
     let mut found = HashSet::new();
     if let Ok(styles) = doc.query_selector_all("style") {
         for id in styles {
