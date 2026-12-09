@@ -583,6 +583,71 @@ mod text {
         output
     }
 
+    /// Ink drawn by "Hamburgefonstiv" in macOS's San Francisco (`system-ui`) at a weight,
+    /// or `None` on a machine without the font.
+    #[cfg(target_os = "macos")]
+    fn san_francisco_ink(weight: f32) -> Option<u64> {
+        use skrifa::MetadataProvider as _;
+        let bytes = std::fs::read("/System/Library/Fonts/SFNS.ttf").ok()?;
+        let Ok(face) = skrifa::FontRef::new(&bytes) else {
+            panic!("SFNS.ttf parses");
+        };
+        let charmap = face.charmap();
+        let glyphs = "Hamburgefonstiv"
+            .chars()
+            .zip(0_u16..)
+            .map(|(c, i)| {
+                let Some(id) = charmap.map(c) else {
+                    panic!("SF maps {c}");
+                };
+                PositionedGlyph {
+                    id: GlyphId(id.to_u32()),
+                    x: Px(f32::from(i) * 12.0),
+                    y: Px(0.0),
+                }
+            })
+            .collect();
+        let Ok(font) = FontData::new(bytes.clone().into(), 0) else {
+            panic!("a font");
+        };
+        let mut table = ResourceTable::new();
+        let id = table.insert(Resource::Font(font));
+        let mut run = run(id);
+        run.size = Px(20.0);
+        run.glyphs = glyphs;
+        run.variations = std::sync::Arc::from([crate::domain::font::FontVariation {
+            tag: crate::domain::font::FontTag::WEIGHT,
+            value: weight,
+        }]);
+        let output = draw(run, &table);
+        let ImageData::Rgba8 { pixels, .. } = &output.image else {
+            panic!("rgba pixels");
+        };
+        Some(
+            pixels
+                .chunks(4)
+                .filter_map(|p| p.get(3))
+                .map(|a| u64::from(*a))
+                .sum(),
+        )
+    }
+
+    /// ttf-parser 0.25 read no outlines from SFNS.ttf, so every `system-ui` run in a
+    /// rasterised part drew as blank space.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn san_francisco_draws_and_its_weight_axis_is_applied() {
+        let (Some(regular), Some(heavy)) = (san_francisco_ink(400.0), san_francisco_ink(800.0))
+        else {
+            return;
+        };
+        assert!(regular > 0, "SF text draws ink");
+        assert!(
+            heavy > regular + regular / 5,
+            "wght 800 draws heavier than 400: {heavy} vs {regular}"
+        );
+    }
+
     /// The pixel under a document point.
     #[expect(
         clippy::cast_possible_truncation,

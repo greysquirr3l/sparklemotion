@@ -208,15 +208,25 @@ pub(crate) fn ttf_boxes(family: &str) -> Vec<u8> {
     let glyphs = LAST - FIRST + 2;
     let mut glyf = Vec::new();
     let mut loca = Vec::new();
+    let mut hmtx = Vec::new();
     for id in 0..glyphs {
         u16s(&mut loca, &[u16::try_from(glyf.len() / 2).unwrap_or(0)]);
         // .notdef and the space stay empty.
         if id >= 2 {
             glyf.extend_from_slice(&glyph);
         }
+        // A left side bearing that disagrees with the box's x_min would move the outline in
+        // readers that follow FreeType's phantom points (skrifa does).
+        let lsb = if id >= 2 { x0.unsigned_abs() } else { 0 };
+        u16s(&mut hmtx, &[ADVANCE, lsb]);
     }
     u16s(&mut loca, &[u16::try_from(glyf.len() / 2).unwrap_or(0)]);
-    ttf_with(family, 400, false, vec![(b"glyf", glyf), (b"loca", loca)])
+    ttf_with(
+        family,
+        400,
+        false,
+        vec![(b"glyf", glyf), (b"loca", loca), (b"hmtx", hmtx)],
+    )
 }
 
 /// Like [`ttf`], with more tables added; one with the tag of a default table replaces it.
