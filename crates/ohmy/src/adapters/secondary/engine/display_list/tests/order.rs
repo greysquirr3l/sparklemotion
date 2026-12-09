@@ -40,6 +40,35 @@ fn appendix_e_order_within_one_context() {
     );
 }
 
+#[test]
+fn positioned_boxes_paint_in_tree_order_through_ordinary_blocks() {
+    // A blob behind a glass panel: Blitz lists the absolute blob with the root, after `body`,
+    // and the relative panel inside `body`, so the blob painted on top of the panel. CSS paints
+    // both in step 8 of the root context, in tree order.
+    let page = built(
+        "<body><div id=blob></div><div id=panel></div></body>",
+        &css("#blob{position:absolute;background:red}\
+              #panel{position:relative;background:blue}"),
+    );
+    assert_eq!(built_fills(&page, &["blob", "panel"]), ["blob", "panel"]);
+
+    // Deeper: an ordinary wrapper holds a relative box and an opacity group, and an absolute
+    // box comes before the wrapper. All three paint after the in-flow block, in tree order.
+    let page = built(
+        "<body><div id=abs></div><div id=wrap><div id=rel></div><div id=flow></div>\
+         <div id=faded></div></div></body>",
+        &css("#abs{position:absolute;background:red}\
+              #wrap{background:#eee;height:50px}\
+              #rel{position:relative;background:blue}\
+              #flow{background:green}\
+              #faded{opacity:.5;background:gray}"),
+    );
+    assert_eq!(
+        built_fills(&page, &["abs", "wrap", "rel", "flow", "faded"]),
+        ["wrap", "flow", "abs", "rel", "faded"]
+    );
+}
+
 fn built_fills(page: &super::support::Built, names: &[&str]) -> Vec<String> {
     page.tags(names)
         .into_iter()
@@ -169,17 +198,19 @@ fn a_positive_context_escapes_a_plain_ancestor_but_not_a_context() {
               #wrap{height:20px;opacity:.9}"),
     );
     // CSS keeps `hi` inside `wrap`'s group, because `wrap` is a context. Blitz lists it with the
-    // root, its containing block; the builder moves it back into the group.
+    // root, its containing block; the builder moves it back into the group. The group paints in
+    // step 8 (an opacity below 1 paints as if positioned at `z-index: 0`), after the in-flow
+    // `after`; headless Chrome draws an overlap of the two that way.
     assert_eq!(
         page.tags(&["wrap", "hi", "after"]),
         [
+            "fill:after",
             "push-sc:wrap",
             "fill:wrap",
             "push-sc:hi",
             "fill:hi",
             "pop-sc:hi",
             "pop-sc:wrap",
-            "fill:after",
         ]
     );
 }
@@ -258,9 +289,11 @@ fn fixed_and_absolute_boxes_paint_inside_an_opacity_ancestor() {
               #fixed{position:fixed;top:50px;left:50px}\
               #tip{position:absolute;top:80px;left:80px}"),
     );
+    // The opacity group paints in step 8, after the in-flow `after`, with both boxes inside it.
     assert_eq!(
         page.tags(&["wrap", "fixed", "tip", "after"]),
         [
+            "fill:after",
             "push-sc:wrap",
             "fill:wrap",
             "push-sc:fixed",
@@ -268,7 +301,6 @@ fn fixed_and_absolute_boxes_paint_inside_an_opacity_ancestor() {
             "pop-sc:fixed",
             "fill:tip",
             "pop-sc:wrap",
-            "fill:after",
         ]
     );
     let group = page

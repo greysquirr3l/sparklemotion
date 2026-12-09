@@ -9,6 +9,7 @@ paint/fills.json
 paint/image.json
 wpt/css/compositing/isolation/isolation-establishes-stacking-context.html
 wpt/css/compositing/mix-blend-mode/mix-blend-mode-blended-with-3D-transform.html
+wpt/css/compositing/mix-blend-mode/mix-blend-mode-blending-with-sibling.html
 wpt/css/compositing/mix-blend-mode/mix-blend-mode-overflowing-child-of-blended-element.html
 wpt/css/compositing/mix-blend-mode/mix-blend-mode-parent-element-overflow-scroll-blended-position-fixed.html
 wpt/css/compositing/mix-blend-mode/mix-blend-mode-parent-element-overflow-scroll.html

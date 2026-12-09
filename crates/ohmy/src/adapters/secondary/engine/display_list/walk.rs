@@ -27,6 +27,7 @@ use super::Ctx;
 use super::color;
 use super::element;
 use super::geometry::finite;
+use super::paint_order;
 use super::place;
 use crate::adapters::secondary::engine::query::domain_id;
 
@@ -131,8 +132,7 @@ fn paint_canvas(ctx: &mut Ctx<'_>, root: &Node, viewport: Rect) {
     }));
 }
 
-/// A child to visit and its `z-index` order (0 for `auto`).
-type Listed = (NodeId, i32);
+use paint_order::Listed;
 
 fn visit(ctx: &mut Ctx<'_>, stack: &mut Vec<Task>, id: NodeId, flex_item: bool) {
     // A top-layer element paints in its own pass, after everything else.
@@ -177,6 +177,9 @@ fn visit(ctx: &mut Ctx<'_>, stack: &mut Vec<Task>, id: NodeId, flex_item: bool) 
             _ => positive.push((child, z)),
         }
     }
+    // Positioned boxes and context roots without a `z-index` paint after the in-flow content,
+    // in tree order, however Blitz listed them.
+    let painted = paint_order::painted(ctx, id, painted);
     negative.sort_by_key(|&(_, z)| z);
     positive.sort_by_key(|&(_, z)| z);
 

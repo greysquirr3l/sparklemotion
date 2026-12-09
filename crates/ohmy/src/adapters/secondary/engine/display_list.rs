@@ -56,6 +56,7 @@ mod element;
 mod font_meta;
 mod geometry;
 mod gradient;
+mod paint_order;
 mod place;
 mod replaced;
 mod resources;
@@ -144,6 +145,11 @@ pub(super) struct Ctx<'a> {
     /// Elements whose opacity or transform a running transition binds: each gets a stacking
     /// context and a reference frame whatever its value now, for a frame to bind.
     bound: HashSet<blitz_dom::NodeId>,
+    /// Step-8 boxes an ancestor has taken to paint in tree order (see `paint_order`), which the
+    /// ordinary boxes that list them skip.
+    pulled: HashSet<blitz_dom::NodeId>,
+    /// The layout tree's pre-order, worked out when a step-8 list first needs sorting.
+    tree_order: Option<HashMap<blitz_dom::NodeId, usize>>,
 }
 
 impl Ctx<'_> {
@@ -332,6 +338,8 @@ impl EngineDocument {
                 contexts: HashMap::new(),
                 relocated: HashMap::new(),
                 bound: bound.clone(),
+                pulled: HashSet::new(),
+                tree_order: None,
                 selection: selection::ranges(doc),
             };
             walk::run(&mut ctx);

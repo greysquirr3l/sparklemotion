@@ -15,7 +15,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 
 | Area | Passed | Total | Rate | Errors |
 |---|---|---|---|---|
-| compositing | 8 | 25 | 32% | 0 |
+| compositing | 9 | 25 | 36% | 0 |
 | css-backgrounds | 8 | 25 | 32% | 0 |
 | css-borders | 8 | 25 | 32% | 0 |
 | css-flexbox | 21 | 25 | 84% | 0 |
@@ -26,7 +26,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | effects | 4 | 14 | 28% | 0 |
 | filter-effects | 14 | 25 | 56% | 0 |
 | paint | 5 | 5 | 100% | 0 |
-| **all** | 102 | 220 | 46% | 0 |
+| **all** | 103 | 220 | 46% | 0 |
 
 ## Results
 
@@ -39,7 +39,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `wpt/css/compositing/mix-blend-mode/mix-blend-mode-blended-element-interposed.html` | fail: 10000 pixels differ, by up to 255 |
 | `wpt/css/compositing/mix-blend-mode/mix-blend-mode-blended-element-overflow-scroll.html` | fail: 1300 pixels differ, by up to 89 |
 | `wpt/css/compositing/mix-blend-mode/mix-blend-mode-blended-with-3D-transform.html` | pass |
-| `wpt/css/compositing/mix-blend-mode/mix-blend-mode-blending-with-sibling.html` | fail: 10000 pixels differ, by up to 255 |
+| `wpt/css/compositing/mix-blend-mode/mix-blend-mode-blending-with-sibling.html` | pass |
 | `wpt/css/compositing/mix-blend-mode/mix-blend-mode-both-parent-and-blended-with-3D-transform.html` | fail: 14640 pixels differ, by up to 255 |
 | `wpt/css/compositing/mix-blend-mode/mix-blend-mode-filter.html` | fail: 10000 pixels differ, by up to 255 |
 | `wpt/css/compositing/mix-blend-mode/mix-blend-mode-intermediate-element-overflow-hidden-and-border-radius.html` | fail: 204 pixels differ, by up to 23 |
