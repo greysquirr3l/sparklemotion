@@ -18,11 +18,11 @@ use super::filter::{self, Similarity};
 use super::project::Projection;
 use super::{shader, shapes, text};
 use crate::adapters::primary::paint::RasterOutput;
-use crate::domain::border::{BorderItem, BorderStyle, mitre_trapezoids};
+use crate::domain::border::{BorderItem, BorderStyle};
 use crate::domain::clip::ClipShape;
 use crate::domain::color::Rgba;
 use crate::domain::fill::{Fill, FillItem};
-use crate::domain::geometry::{CornerRadii, Px, Radius, Rect, RoundedRect};
+use crate::domain::geometry::{CornerRadii, Point, Px, Radius, Rect, RoundedRect};
 use crate::domain::item::DisplayItem;
 use crate::domain::path::{FillRule, LineCap, LineJoin, PathItem, PathPaint};
 use crate::domain::region::drawn_area;
@@ -445,49 +445,32 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Every visible side is drawn solid; dashed, dotted, double and the 3D styles come with
-    /// the border slice.
+    /// A border: one ring when every visible side is solid and one colour, otherwise each
+    /// visible side in its mitred part of the ring, drawn in its own style.
     fn border(&mut self, border: &BorderItem) {
         let rect = border.shape.rect;
         let (w, h) = (rect.size.width.get(), rect.size.height.get());
         let outer = RoundedRect::new(rect, shapes::fitted(border.shape.radii, w, h));
-        let width = |side: &crate::domain::border::BorderSide| {
+        let sides = border.sides();
+        let widths = sides.map(|side| {
             if side.is_visible() {
                 side.width.get()
             } else {
                 0.0
             }
-        };
-        let (top, right, bottom, left) = (
-            width(&border.top),
-            width(&border.right),
-            width(&border.bottom),
-            width(&border.left),
-        );
-        let ring = ring(&outer, top, right, bottom, left);
-        let Some(ring) = ring else {
+        });
+        let [top, right, bottom, left] = widths;
+        let Some(ring) = ring(&outer, top, right, bottom, left) else {
             return;
         };
-        let mut sides = border.visible_sides();
-        let uniform = border.has_uniform_color();
-        if uniform {
-            if let Some(first) = sides.next() {
+        let all_solid = border
+            .visible_sides()
+            .all(|side| side.style == BorderStyle::Solid);
+        if all_solid && border.has_uniform_color() {
+            if let Some(first) = border.visible_sides().next() {
                 self.paint_path(&ring, &Fill::Solid(first.color), rect, SkFillRule::EvenOdd);
             }
             return;
-        }
-        // One colour per side: each side is its mitred trapezoid cut to the ring.
-        let mut solid = border.clone();
-        solid.shape = RoundedRect::square(rect);
-        for side in [
-            &mut solid.top,
-            &mut solid.right,
-            &mut solid.bottom,
-            &mut solid.left,
-        ] {
-            if side.is_visible() {
-                side.style = BorderStyle::Solid;
-            }
         }
         let Some(target) = self.layers.last() else {
             return;
@@ -500,14 +483,142 @@ impl<'a> Canvas<'a> {
             return;
         };
         cut.intersect_path(&ring, SkFillRule::EvenOdd, true, self.transform);
-        let outer_mask = self.mask.replace(cut);
-        for trapezoid in mitre_trapezoids(&solid) {
-            if let Some(path) = shapes::polygon(&trapezoid.corners) {
-                let fill = Fill::Solid(trapezoid.side.color);
-                self.paint_path(&path, &fill, rect, SkFillRule::Winding);
+        let outer_mask = self.mask.replace(cut.clone());
+        for (index, (side, region)) in sides
+            .into_iter()
+            .zip(side_regions(rect, widths))
+            .enumerate()
+        {
+            if !side.is_visible() {
+                continue;
             }
+            let Some(region) = shapes::polygon(&region) else {
+                continue;
+            };
+            let mut here = cut.clone();
+            here.intersect_path(&region, SkFillRule::Winding, true, self.transform);
+            self.mask = Some(here);
+            // Top and left are the sides a light from the top left falls on.
+            let lit = index == 0 || index == 3;
+            self.border_side(side, lit, &outer, widths, &ring);
         }
         self.mask = outer_mask;
+    }
+
+    /// One side of a border, drawn into the current mask (the side's part of the ring).
+    fn border_side(
+        &mut self,
+        side: &crate::domain::border::BorderSide,
+        lit: bool,
+        outer: &RoundedRect,
+        widths: [f32; 4],
+        ring: &SkPath,
+    ) {
+        let rect = outer.rect;
+        let fill_ring = |canvas: &mut Self, path: &SkPath, color: Rgba| {
+            canvas.paint_path(path, &Fill::Solid(color), rect, SkFillRule::EvenOdd);
+        };
+        let part = |from: f32, to: f32| {
+            ring_between(
+                &inset(outer, widths.map(|w| w * from)),
+                &inset(outer, widths.map(|w| w * to)),
+            )
+        };
+        let (dark, light) = (
+            shaded(side.color, Shade::Dark),
+            shaded(side.color, Shade::Light),
+        );
+        match side.style {
+            BorderStyle::Double => {
+                // Two lines of a third of the width each, with a third between them.
+                for band in [part(0.0, 1.0 / 3.0), part(2.0 / 3.0, 1.0)]
+                    .into_iter()
+                    .flatten()
+                {
+                    fill_ring(self, &band, side.color);
+                }
+            }
+            BorderStyle::Groove | BorderStyle::Ridge => {
+                // The outer half shaded one way and the inner half the other: a groove is dark
+                // outside on the lit sides, a ridge light.
+                let outer_dark = (side.style == BorderStyle::Groove) == lit;
+                let (outside, inside) = if outer_dark {
+                    (dark, light)
+                } else {
+                    (light, dark)
+                };
+                if let Some(band) = part(0.0, 0.5) {
+                    fill_ring(self, &band, outside);
+                }
+                if let Some(band) = part(0.5, 1.0) {
+                    fill_ring(self, &band, inside);
+                }
+            }
+            BorderStyle::Inset | BorderStyle::Outset => {
+                let is_dark = (side.style == BorderStyle::Inset) == lit;
+                fill_ring(self, ring, if is_dark { dark } else { light });
+            }
+            BorderStyle::Dotted | BorderStyle::Dashed => {
+                self.dashed_side(side, outer, widths);
+            }
+            BorderStyle::Solid | BorderStyle::None | BorderStyle::Hidden => {
+                fill_ring(self, ring, side.color);
+            }
+        }
+    }
+
+    /// A dotted or dashed side: its centre line stroked with dashes spaced to fit the line a
+    /// whole number of times. Dots are round once a side is 3px or wider, as Chrome draws
+    /// them, and square below; dashes are three widths long with two between.
+    fn dashed_side(
+        &mut self,
+        side: &crate::domain::border::BorderSide,
+        outer: &RoundedRect,
+        widths: [f32; 4],
+    ) {
+        let width = side.width.get();
+        let centre = inset(outer, widths.map(|w| w / 2.0));
+        let Some(line) = shapes::rounded_rect(&centre) else {
+            return;
+        };
+        let (cw, ch) = (centre.rect.size.width.get(), centre.rect.size.height.get());
+        let perimeter = 2.0 * (cw + ch);
+        let dotted = side.style == BorderStyle::Dotted;
+        let round = dotted && width >= 3.0;
+        let (on, off) = if dotted {
+            (width, width)
+        } else {
+            (3.0 * width, 2.0 * width)
+        };
+        let period = on + off;
+        let count = (perimeter / period).round().max(1.0);
+        let fitted = perimeter / count;
+        let scale = fitted / period;
+        // A round dot is a zero-length dash whose round caps make the circle.
+        let dash = if round {
+            StrokeDash::new(vec![0.0001, fitted - 0.0001], 0.0)
+        } else {
+            StrokeDash::new(vec![on * scale, off * scale], 0.0)
+        };
+        let stroke = SkStroke {
+            width,
+            line_cap: if round { SkCap::Round } else { SkCap::Butt },
+            dash,
+            ..SkStroke::default()
+        };
+        let Some(shader) = shader::shader(&Fill::Solid(side.color), outer.rect) else {
+            return;
+        };
+        let paint = Paint {
+            shader,
+            anti_alias: true,
+            ..Paint::default()
+        };
+        let (transform, mask) = (self.transform, self.mask.take());
+        if let Some(target) = self.target() {
+            target.stroke_path(&line, &paint, &stroke, transform, mask.as_ref());
+        }
+        self.mask = mask;
     }
 
     fn path(&mut self, item: &PathItem) {
@@ -929,6 +1040,12 @@ fn full_mask(width: u32, height: u32) -> Option<Mask> {
 /// The border area: the border box less the padding box, whose corner radii shrink by the
 /// adjoining widths (CSS Backgrounds 3, 5.2).
 fn ring(outer: &RoundedRect, top: f32, right: f32, bottom: f32, left: f32) -> Option<SkPath> {
+    ring_between(outer, &inset(outer, [top, right, bottom, left]))
+}
+
+/// `outer` moved in by `[top, right, bottom, left]`, its radii shrunk by the same amounts, as
+/// CSS shrinks a border box's radii to the padding box's.
+fn inset(outer: &RoundedRect, [top, right, bottom, left]: [f32; 4]) -> RoundedRect {
     let rect = outer.rect;
     let inner_rect = Rect::from_xywh(
         rect.origin.x.get() + left,
@@ -941,7 +1058,7 @@ fn ring(outer: &RoundedRect, top: f32, right: f32, bottom: f32, left: f32) -> Op
         y: Px((r.y.get() - dy).max(0.0)),
     };
     let r = outer.radii;
-    let inner = RoundedRect::new(
+    RoundedRect::new(
         inner_rect,
         CornerRadii {
             top_left: shrink(r.top_left, left, top),
@@ -949,12 +1066,80 @@ fn ring(outer: &RoundedRect, top: f32, right: f32, bottom: f32, left: f32) -> Op
             bottom_right: shrink(r.bottom_right, right, bottom),
             bottom_left: shrink(r.bottom_left, left, bottom),
         },
-    );
+    )
+}
+
+/// The area between two nested rounded rectangles, for the even-odd rule.
+fn ring_between(outer: &RoundedRect, inner: &RoundedRect) -> Option<SkPath> {
     let mut builder = tiny_skia::PathBuilder::new();
     builder.push_path(&shapes::rounded_rect(outer)?);
     // Borders wider than the box leave no hole.
-    if let Some(hole) = shapes::rounded_rect(&inner) {
+    if let Some(hole) = shapes::rounded_rect(inner) {
         builder.push_path(&hole);
     }
     builder.finish()
+}
+
+/// Which way a side of a 3D border style is shaded.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shade {
+    Dark,
+    Light,
+}
+
+/// The colour a side of a 3D border style is drawn in, as Chrome computes it: the brightest
+/// channel moved a third down (dark) or up (light), the others scaled with it. `#888` gives
+/// `#343434` and `#dddddd`.
+fn shaded(color: Rgba, shade: Shade) -> Rgba {
+    let c = color.gamut_mapped_srgb();
+    let v = c.r.max(c.g).max(c.b);
+    if v <= 0.0 {
+        // Black has nothing to scale: it lightens to a fixed grey and does not darken.
+        return match shade {
+            Shade::Dark => Rgba::srgb(0.0, 0.0, 0.0, c.a),
+            Shade::Light => Rgba::srgb(84.0 / 255.0, 84.0 / 255.0, 84.0 / 255.0, c.a),
+        };
+    }
+    let multiplier = match shade {
+        Shade::Dark => ((v - 0.33) / v).max(0.0),
+        Shade::Light => (v + 0.33).min(1.0) / v,
+    };
+    // Chrome truncates channels scaled to just under 256.
+    let channel = |x: f32| (x * multiplier * 255.99).floor() / 255.0;
+    Rgba::srgb(channel(c.r), channel(c.g), channel(c.b), c.a)
+}
+
+/// The four mitred regions of a border box with widths `[top, right, bottom, left]`: each side
+/// runs from the outer corners of the box to the inner corners of the padding box, as CSS
+/// divides the corners between neighbouring sides.
+fn side_regions(rect: Rect, [top, right, bottom, left]: [f32; 4]) -> [[Point; 4]; 4] {
+    let (x0, y0) = (rect.origin.x.get(), rect.origin.y.get());
+    let (x1, y1) = (rect.right().get(), rect.bottom().get());
+    let p = |x: f32, y: f32| Point::new(Px(x), Px(y));
+    [
+        [
+            p(x0, y0),
+            p(x1, y0),
+            p(x1 - right, y0 + top),
+            p(x0 + left, y0 + top),
+        ],
+        [
+            p(x1, y0),
+            p(x1, y1),
+            p(x1 - right, y1 - bottom),
+            p(x1 - right, y0 + top),
+        ],
+        [
+            p(x1, y1),
+            p(x0, y1),
+            p(x0 + left, y1 - bottom),
+            p(x1 - right, y1 - bottom),
+        ],
+        [
+            p(x0, y1),
+            p(x0, y0),
+            p(x0 + left, y0 + top),
+            p(x0 + left, y1 - bottom),
+        ],
+    ]
 }

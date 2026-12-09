@@ -97,7 +97,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `wpt/css/css-borders/border-bottom-width-medium.html` | pass |
 | `wpt/css/css-borders/border-image-007.html` | fail: 38400 pixels differ, by up to 255 |
 | `wpt/css/css-borders/border-image-image-type-001.htm` | pass |
-| `wpt/css/css-borders/border-image-repeat-002.htm` | fail: 22720 pixels differ, by up to 255 |
+| `wpt/css/css-borders/border-image-repeat-002.htm` | fail: 22400 pixels differ, by up to 255 |
 | `wpt/css/css-borders/border-image-repeat-space-011.html` | fail: 163034 pixels differ, by up to 255 |
 | `wpt/css/css-borders/border-image-repeat-space-6.html` | fail: 5360 pixels differ, by up to 255 |
 | `wpt/css/css-borders/border-image-shorthand-002.htm` | fail: 19200 pixels differ, by up to 255 |
@@ -253,7 +253,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `chrome/effects/backdrop-filter-root.html` | pass |
 | `chrome/effects/backdrop-filter.html` | fail: 76996 pixels differ, by up to 151 |
 | `chrome/effects/blend-modes.html` | fail: 435 pixels differ, by up to 9 |
-| `chrome/effects/borders.html` | fail: 8220 pixels differ, by up to 255 |
+| `chrome/effects/borders.html` | fail: 2109 pixels differ, by up to 255 |
 | `chrome/effects/box-shadows.html` | fail: 5664 pixels differ, by up to 18 |
 | `chrome/effects/clips.html` | fail: 5399 pixels differ, by up to 221 |
 | `chrome/effects/fills.html` | fail: 477 pixels differ, by up to 75 |
@@ -299,7 +299,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 
 | Fixture | Raster route | Native route |
 |---|---|---|
-| `paint/borders.json` | pass | fail: 500 pixels differ, by up to 255 |
+| `paint/borders.json` | pass | fail: 3760 pixels differ, by up to 255 |
 | `paint/clips-opacity.json` | pass | fail: 13305 pixels differ, by up to 255 |
 | `paint/effects.json` | pass | fail: 9996 pixels differ, by up to 235 |
 | `paint/fills.json` | pass | fail: 8904 pixels differ, by up to 147 |
