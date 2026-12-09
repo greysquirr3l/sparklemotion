@@ -120,9 +120,9 @@ Outside the generated table, these are known and not being chased:
 ## Matrix
 
 <!-- matrix:start -->
-Totals with the shim: 44 supported, 4 parsed-but-ignored, 6 unsupported, 2 unknown.
+Totals with the shim: 46 supported, 4 parsed-but-ignored, 6 unsupported, 2 unknown.
 
-Totals for the engine alone: 27 supported, 12 parsed-but-ignored, 15 unsupported, 2 unknown.
+Totals for the engine alone: 28 supported, 13 parsed-but-ignored, 15 unsupported, 2 unknown.
 
 | Feature | Engine | With the shim | `@supports` probe | Engine answer | Answer with the shim | Gap owner | Evidence |
 |---|---|---|---|---|---|---|---|
@@ -170,6 +170,8 @@ Totals for the engine alone: 27 supported, 12 parsed-but-ignored, 15 unsupported
 | `filter` | supported | supported | `(filter: blur(2px))` | true; honest | true; honest | - | computed value reaches the style |
 | CSS counters | parsed-but-ignored | parsed-but-ignored | `(counter-increment: c)` | true; DEFECT: claims support | false; honest | T08 | `counter(c)` in `::before` gives the span a width |
 | `aspect-ratio` | supported | supported | `(aspect-ratio: 2 / 1)` | true; honest | true; honest | - | 100px wide at 2/1 is 50px high |
+| `font-variation-settings` | supported | supported | `(font-variation-settings: "wght" 700)` | true; honest | true; honest | - | the computed `font-variation-settings` carries the axis (with the shim, after the automatic `opsz`) |
+| `font-optical-sizing` | parsed-but-ignored | supported | `(font-optical-sizing: none)` | true; DEFECT: claims support | true; honest | - | `none` takes the automatic `opsz` out of the computed `font-variation-settings`; the engine alone parses it and never applies it |
 | `text-wrap` | unsupported | unsupported | `(text-wrap: balance)` | false; honest | false; honest | T08 | computed value reaches the style; balancing is not measured |
 | `::before` and `::after` generated content | supported | supported | `selector(::before)` | true; honest | true; honest | - | `content: "abc"` gives an empty span a width |
 | `attr()` | supported | supported | `(content: attr(data-x))` | true; honest | true; honest | - | `content: attr(data-x)` gives the span a width |
@@ -200,6 +202,7 @@ None.
 - view() timeline is parsed-but-ignored but `@supports (animation-timeline: view())` is true. Fix: T14 (animations).
 - `display` transition is parsed-but-ignored but `@supports (transition: display 1s allow-discrete)` is true. Fix: T14 (animations).
 - CSS counters is parsed-but-ignored but `@supports (counter-increment: c)` is true. Fix: T08.
+- `font-optical-sizing` is parsed-but-ignored but `@supports (font-optical-sizing: none)` is true. Fix: css-parity (variable fonts).
 <!-- matrix:end -->
 
 ## SVG: drawn by ohmy

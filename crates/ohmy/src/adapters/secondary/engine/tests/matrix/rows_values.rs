@@ -414,6 +414,28 @@ pub fn rows() -> Vec<Row> {
             },
         ),
         row(
+            "`font-variation-settings`",
+            "(font-variation-settings: \"wght\" 700)",
+            "css-parity (variable fonts)",
+            "the computed `font-variation-settings` carries the axis (with the shim, after the \
+             automatic `opsz`)",
+            || {
+                computed_changes(
+                    "font-variation-settings",
+                    "\"wght\" 700",
+                    "font-variation-settings",
+                )
+            },
+        ),
+        row(
+            "`font-optical-sizing`",
+            "(font-optical-sizing: none)",
+            "css-parity (variable fonts)",
+            "`none` takes the automatic `opsz` out of the computed `font-variation-settings`; the \
+             engine alone parses it and never applies it",
+            || computed_changes("font-optical-sizing", "none", "font-variation-settings"),
+        ),
+        row(
             "`text-wrap`",
             "(text-wrap: balance)",
             "T08",
