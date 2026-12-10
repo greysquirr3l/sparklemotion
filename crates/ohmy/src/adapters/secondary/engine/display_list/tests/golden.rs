@@ -148,6 +148,24 @@ pub(super) fn serialise(build: &DisplayListBuild) -> String {
     text
 }
 
+/// Equal structure, with numbers allowed to differ by float noise: colour conversions give
+/// results that differ in the seventh digit between platforms, far below a channel step.
+fn close(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => match (x.as_f64(), y.as_f64()) {
+            (Some(x), Some(y)) => (x - y).abs() <= 1e-5,
+            _ => x == y,
+        },
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(a, b)| close(a, b))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| close(v, w)))
+        }
+        _ => a == b,
+    }
+}
+
 fn check(name: &str) {
     let (_, build) = load(name);
     let got = serialise(&build);
@@ -158,7 +176,14 @@ fn check(name: &str) {
     }
     let want = std::fs::read_to_string(&path)
         .unwrap_or_else(|_| panic!("{} is missing; run with OHMY_BLESS=1", path.display()));
-    if got != want {
+    let same = match (
+        serde_json::from_str::<Value>(&got),
+        serde_json::from_str::<Value>(&want),
+    ) {
+        (Ok(a), Ok(b)) => close(&a, &b),
+        _ => got == want,
+    };
+    if !same {
         let line = got
             .lines()
             .zip(want.lines())

@@ -460,5 +460,17 @@ pub(super) fn check_size(url: &str, size: u64, max_bytes: Option<usize>) -> Resu
     }
 }
 
+/// A canonical test directory as a path a `file:` URL can hold: Windows canonicalises to the
+/// verbatim `\\?\C:\` form, which `Url::from_file_path` rejects, so the prefix is dropped.
+#[cfg(test)]
+pub(super) fn canonical_scratch(dir: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    let path = std::fs::canonicalize(dir)?;
+    let text = path.to_string_lossy();
+    Ok(match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.chars().nth(1) == Some(':') => std::path::PathBuf::from(rest),
+        _ => path,
+    })
+}
+
 #[cfg(test)]
 mod tests;

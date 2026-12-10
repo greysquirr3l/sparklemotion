@@ -14,7 +14,7 @@ impl Scratch {
     fn new(name: &str) -> Result<Self, Box<dyn std::error::Error>> {
         let dir = std::env::temp_dir().join(format!("ohmy-loader-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
-        Ok(Self(std::fs::canonicalize(dir)?))
+        Ok(Self(super::canonical_scratch(&dir)?))
     }
 }
 

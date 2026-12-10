@@ -32,7 +32,7 @@ impl Fixture {
         let dir =
             std::env::temp_dir().join(format!("ohmy-hardening-{name}-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("site/sub"))?;
-        let scratch = std::fs::canonicalize(dir)?;
+        let scratch = crate::adapters::secondary::engine::loader::canonical_scratch(&dir)?;
         std::fs::write(scratch.join("secret.txt"), SECRET)?;
         std::fs::write(scratch.join("site/inside.txt"), INSIDE)?;
         std::fs::write(scratch.join("site/sub/inside.txt"), INSIDE)?;

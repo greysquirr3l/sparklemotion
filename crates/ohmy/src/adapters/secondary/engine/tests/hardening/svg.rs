@@ -29,7 +29,10 @@ impl Drop for Scratch {
 fn scratch(name: &str) -> Scratch {
     let dir = std::env::temp_dir().join(format!("ohmy-svg-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("scratch directory");
-    Scratch(std::fs::canonicalize(dir).expect("canonical scratch directory"))
+    Scratch(
+        crate::adapters::secondary::engine::loader::canonical_scratch(&dir)
+            .expect("canonical scratch directory"),
+    )
 }
 
 fn mkfifo(path: &Path) {
