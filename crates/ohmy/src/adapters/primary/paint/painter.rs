@@ -18,7 +18,7 @@ use super::convert::{self, Place};
 use super::fonts::FontRegistry;
 use super::images::{self, ImageCache};
 use super::item::{self, Scope};
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 use super::rasters::Budget;
 use super::rasters::{self, RasterCache};
 use super::report::{Degraded, DegradedKind, Report};
@@ -107,7 +107,7 @@ impl Painter {
     }
 
     /// A painter whose raster cache keeps at most `budget`, for tests that make it evict.
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
     pub(super) fn with_raster_budget(port: Box<dyn RasterPort>, budget: Budget) -> Self {
         Self {
             raster: Some(port),
@@ -117,7 +117,7 @@ impl Painter {
     }
 
     /// The rasters held now, for tests that look them up in GPUI's atlas.
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
     pub(super) fn raster_images(&self) -> Vec<Arc<RenderImage>> {
         self.rasters.images()
     }

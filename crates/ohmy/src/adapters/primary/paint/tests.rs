@@ -4,13 +4,13 @@
 //! Metal renderer, so they check real pixels. Both exist on macOS only; the other platforms
 //! compile the backend and run the unit tests next to each module.
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod harness;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod pixels;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod raster_cache;
-#[cfg(all(target_os = "macos", feature = "document"))]
+#[cfg(all(any(target_os = "macos", target_os = "linux"), feature = "document"))]
 mod text;
 
 /// Builds the element on every platform, so the type is used where the window tests above

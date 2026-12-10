@@ -12,7 +12,9 @@ use crate::adapters::primary::paint::DegradedKind;
 use crate::adapters::primary::paint::fonts::{FontRegistry, Instance};
 use crate::adapters::secondary::engine::{EngineDocument, EngineOptions};
 use crate::domain::build_report::DisplayListBuild;
-use crate::domain::font::{FontStyle, FontTag};
+use crate::domain::font::FontStyle;
+#[cfg(target_os = "macos")]
+use crate::domain::font::FontTag;
 use crate::domain::item::DisplayItem;
 use crate::domain::text::GlyphRunItem;
 
@@ -162,6 +164,7 @@ fn paint_parley_glyphs_match_gpui_for_system_fonts() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
 fn paint_parley_glyphs_match_gpui_for_weights_and_styles() {
     let text = "Bold and italic faces";
     let bold = single_run_agrees("Helvetica", "font-weight:700", text);
@@ -240,6 +243,7 @@ fn paint_text_renders_through_registered_faces() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
 fn paint_emoji_are_drawn_in_colour() {
     let built = build(&paragraph("Apple Color Emoji", "", "😀🎉"));
     let found = runs(&built);
@@ -265,6 +269,7 @@ fn paint_emoji_are_drawn_in_colour() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
 fn paint_synthetic_bold_and_variable_axes_are_reported() {
     // Chalkduster has one regular face, so bold is synthesised; Skia is a variable font, so a
     // bold weight is an axis value. GPUI can apply neither when it paints a glyph by id.
@@ -307,6 +312,7 @@ fn paint_synthetic_bold_and_variable_axes_are_reported() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
 fn paint_bold_system_ui_draws_the_bold_instance() {
     // San Francisco is one variable face; Parley shapes bold as `wght` 700. GPUI cannot set an
     // axis, but the system family lists its weights as faces, and asking for 700 finds the one

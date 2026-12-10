@@ -180,7 +180,7 @@ impl RasterCache {
     }
 
     /// Every image kept now, for tests that look the images up in GPUI's atlas.
-    #[cfg(all(test, target_os = "macos"))]
+    #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
     pub(super) fn images(&self) -> Vec<Arc<RenderImage>> {
         self.entries
             .values()

@@ -3955,6 +3955,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-apple",
  "gpui-pre-platform",
+ "gpui-pre-wgpu",
  "harfrust 0.12.0",
  "image",
  "libc",

@@ -52,7 +52,7 @@ impl Scene {
         h: f32,
     ) -> Self {
         let list = DisplayList::new(items).expect("balanced list");
-        let text: Arc<dyn gpui::PlatformTextSystem> = Arc::new(gpui_apple::AppleTextSystem::new());
+        let text = text_system();
         let mut cx = HeadlessAppContext::with_platform(
             text,
             Arc::new(()),
@@ -209,4 +209,16 @@ pub(super) fn near(pixel: [u8; 4], expected: [u8; 3], tolerance: u8) -> bool {
 /// True for pixels that are clearly not the white page.
 pub(super) fn inked(pixel: Rgba<u8>) -> bool {
     pixel.0.iter().take(3).any(|c| *c < 200)
+}
+
+/// The platform's own text system, as the shipped app would shape with.
+pub(super) fn text_system() -> Arc<dyn gpui::PlatformTextSystem> {
+    #[cfg(target_os = "macos")]
+    {
+        Arc::new(gpui_apple::AppleTextSystem::new())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Arc::new(gpui_wgpu::CosmicTextSystem::new("IBM Plex Sans"))
+    }
 }

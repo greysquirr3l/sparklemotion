@@ -2,7 +2,7 @@
 //!
 //! These use GPUI's `HeadlessAppContext` with CoreText and the headless Metal renderer, so they
 //! read real pixels; both exist on macOS only.
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 #![expect(
     clippy::literal_string_with_formatting_args,
     reason = "CSS braces in test pages look like format arguments"
@@ -57,7 +57,7 @@ const BODY: &str = "html,body{margin:0}";
 
 impl Harness {
     fn new(html: &str, css: &str, sizing: Sizing) -> Self {
-        let text: Arc<dyn gpui::PlatformTextSystem> = Arc::new(gpui_apple::AppleTextSystem::new());
+        let text = text_system();
         let mut cx = HeadlessAppContext::with_platform(
             text,
             Arc::new(()),
@@ -337,9 +337,10 @@ fn slots_a_view_paints_under_content_stacked_above_it_and_takes_group_opacity() 
 }
 
 #[test]
+#[cfg(target_os = "macos")]
 fn window_bundled_fonts_are_registered_with_gpui() {
     const FAMILY: &str = "Ohmy Window CoreText";
-    let text: Arc<dyn gpui::PlatformTextSystem> = Arc::new(gpui_apple::AppleTextSystem::new());
+    let text = text_system();
     let mut cx = HeadlessAppContext::with_platform(
         text,
         Arc::new(()),
@@ -350,4 +351,16 @@ fn window_bundled_fonts_are_registered_with_gpui() {
         .expect("registers");
     let names = cx.update(|cx| cx.text_system().all_font_names());
     assert!(names.iter().any(|name| name == FAMILY), "{names:?}");
+}
+
+/// The platform's own text system, as the shipped app would shape with.
+fn text_system() -> Arc<dyn gpui::PlatformTextSystem> {
+    #[cfg(target_os = "macos")]
+    {
+        Arc::new(gpui_apple::AppleTextSystem::new())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Arc::new(gpui_wgpu::CosmicTextSystem::new("IBM Plex Sans"))
+    }
 }
