@@ -339,18 +339,30 @@ impl ResourceLoader for FileLoader {
 
 /// True when `path`, with `.` and `..` resolved by text alone, is under `root`.
 fn lexically_inside(root: &Path, path: &Path) -> bool {
-    use std::path::Component;
-    let mut resolved = PathBuf::new();
+    use std::ffi::OsString;
+    use std::path::{Component, Prefix};
+    // `C:` and the verbatim `\\?\C:` that canonicalising gives name the same drive.
+    let key = |part: Component<'_>| match part {
+        Component::Prefix(p) => match p.kind() {
+            Prefix::Disk(d) | Prefix::VerbatimDisk(d) => {
+                OsString::from(format!("{}:", char::from(d.to_ascii_uppercase())))
+            }
+            _ => p.as_os_str().to_owned(),
+        },
+        other => other.as_os_str().to_owned(),
+    };
+    let mut resolved: Vec<OsString> = Vec::new();
     for part in path.components() {
         match part {
             Component::ParentDir => {
                 resolved.pop();
             }
             Component::CurDir => {}
-            other => resolved.push(other.as_os_str()),
+            other => resolved.push(key(other)),
         }
     }
-    resolved.starts_with(root)
+    let root: Vec<OsString> = root.components().map(key).collect();
+    resolved.starts_with(&root)
 }
 
 /// Opens a file for reading without ever blocking on it and without following a symlink in the
