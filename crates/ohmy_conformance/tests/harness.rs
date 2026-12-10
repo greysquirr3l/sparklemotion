@@ -5,7 +5,9 @@
 
 use std::path::Path;
 
-use ohmy_conformance::fixture::{paint_fixture, wpt_fixture};
+#[cfg(target_os = "macos")]
+use ohmy_conformance::fixture::paint_fixture;
+use ohmy_conformance::fixture::wpt_fixture;
 use ohmy_conformance::fixtures_dir;
 use ohmy_conformance::render::Renderer;
 use ohmy_conformance::run::{Settings, Verdict, run};
@@ -67,6 +69,7 @@ fn a_display_list_renders_alone_and_a_changed_fill_colour_fails() -> anyhow::Res
 }
 
 /// The colour of the first `Solid` fill in a serialised display list.
+#[cfg(target_os = "macos")]
 fn find_solid(value: &mut serde_json::Value) -> Option<&mut serde_json::Value> {
     match value {
         serde_json::Value::Object(map) => {

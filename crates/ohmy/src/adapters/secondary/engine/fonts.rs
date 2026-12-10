@@ -31,6 +31,11 @@
 //!   matches Chrome exactly at 16px and at most sizes from 9px to 48px, and is 1px short at the
 //!   others (see [`TALLER`]).
 //! - Chrome's `monospace` is Menlo; fontique's is Courier.
+//!
+//! Windows and Linux need none of this. fontique's `DirectWrite` backend defaults the generics to
+//! the families Chrome on Windows uses (Times New Roman, Arial, Consolas, Segoe UI), and its
+//! fontconfig backend asks the same service Chrome on Linux asks. The Helvetica, Times and
+//! Courier height quirk is Apple's, so it stays macOS-only.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -483,6 +488,48 @@ mod tests {
         for _ in 0..3 {
             let len = first_regular().and_then(|l| u64::try_from(l).ok());
             assert_eq!(len, Some(text_len), "the registered text face comes first");
+        }
+    }
+
+    /// Chrome on Windows resolves the generic families to these, and fontique's `DirectWrite`
+    /// backend defaults to the same, so Windows needs no remapping like macOS does.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn the_generic_families_are_the_ones_chrome_uses_on_windows() {
+        let mut context = font_context();
+        for (generic, want) in [
+            (GenericFamily::Serif, "Times New Roman"),
+            (GenericFamily::SansSerif, "Arial"),
+            (GenericFamily::Monospace, "Consolas"),
+            (GenericFamily::SystemUi, "Segoe UI"),
+        ] {
+            let first = context
+                .collection
+                .generic_families(generic)
+                .next()
+                .and_then(|id| context.collection.family_name(id).map(str::to_owned));
+            assert_eq!(first.as_deref(), Some(want), "{generic:?}");
+        }
+    }
+
+    /// On Linux fontique asks fontconfig, as Chrome does, so every generic has a family.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn every_generic_family_resolves_through_fontconfig() {
+        let mut context = font_context();
+        for generic in [
+            GenericFamily::Serif,
+            GenericFamily::SansSerif,
+            GenericFamily::Monospace,
+        ] {
+            assert!(
+                context
+                    .collection
+                    .generic_families(generic)
+                    .next()
+                    .is_some(),
+                "{generic:?}"
+            );
         }
     }
 }

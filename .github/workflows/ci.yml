@@ -200,7 +200,7 @@ jobs:
             target
           key: cargo-${{ runner.os }}-check-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: cargo-${{ runner.os }}-check-
-      - run: cargo check --workspace --all-targets --all-features --locked
+      - run: cargo l --locked
       - name: Fetch WPT fonts
         run: cargo run -p ohmy_conformance --bin fetch_wpt_fonts --locked
       # Software Vulkan (lavapipe) for the headless renderer once Linux pixel

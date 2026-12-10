@@ -158,6 +158,13 @@ mod portable {
     #[derive(Debug)]
     pub(in super::super) struct SurfaceLayer;
 
+    #[expect(
+        clippy::unused_self,
+        clippy::unnecessary_wraps,
+        clippy::needless_pass_by_ref_mut,
+        clippy::missing_const_for_fn,
+        reason = "the placeholder keeps the signatures of the macOS layer the gallery calls"
+    )]
     impl SurfaceLayer {
         pub(in super::super) fn new() -> Result<Self, SpikeError> {
             Err(SpikeError(
