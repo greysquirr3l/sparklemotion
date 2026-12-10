@@ -53,6 +53,8 @@ impl Canvas {
         self.blur();
     }
 
+    // Only the macOS surface reads the pixels back; elsewhere the example draws nothing.
+    #[cfg(target_os = "macos")]
     pub(super) fn pixels(&self) -> &[[u8; 4]] {
         &self.pixels
     }

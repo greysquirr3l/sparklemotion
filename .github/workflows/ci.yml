@@ -82,6 +82,16 @@ jobs:
             target
           key: cargo-${{ runner.os }}-test-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: cargo-${{ runner.os }}-test-
+      # The WPT fonts the conformance fixtures load stay out of git; fetch them once per
+      # pinned list and reuse them.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: wpt-fonts
+        with:
+          path: crates/ohmy_conformance/fixtures/wpt/fonts
+          key: wpt-fonts-${{ hashFiles('crates/ohmy_conformance/fixtures/wpt/FONT-FILES', 'crates/ohmy_conformance/fixtures/wpt/MANIFEST') }}
+      - name: Fetch WPT fonts
+        if: steps.wpt-fonts.outputs.cache-hit != 'true'
+        run: cargo run -p ohmy_conformance --bin fetch_wpt_fonts --locked
       - run: cargo test --workspace --all-features --locked
 
   # The benchmarks must build. Their numbers move on every machine and every

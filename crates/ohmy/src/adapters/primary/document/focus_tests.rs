@@ -175,10 +175,7 @@ fn a_click_focuses_without_focus_visible_and_enter_activates() {
     // Below the 20px native bar: #link and #first, the 18px line of #plain, then #skip and
     // #last. Buttons are 24px tall here (`button` box-sizing is a known gap; Chrome makes them
     // 20px), so #last spans 86 to 110, and 78 to 98 once they are fixed. 92 is in both.
-    vcx.simulate_click(
-        point(px(10.0), px(20.0 + 92.0)),
-        Modifiers::default(),
-    );
+    vcx.simulate_click(point(px(10.0), px(20.0 + 92.0)), Modifiers::default());
     let last = node(&shell, vcx, "last");
     assert_eq!(focused(&shell, vcx), Some(last));
     assert!(state(&shell, vcx, "last", ElementState::Focus));

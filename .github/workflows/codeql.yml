@@ -15,7 +15,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Only this job writes security events; the rest of CI stays read-only.
+    # actions: read lets the analysis read its own workflow run, which a private repository
+    # does not grant by default.
     permissions:
+      actions: read
       contents: read
       security-events: write
     steps:
