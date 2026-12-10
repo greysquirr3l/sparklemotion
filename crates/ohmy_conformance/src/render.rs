@@ -1,6 +1,6 @@
 //! Rendering a fixture offscreen and reading the pixels back.
 //!
-//! GPUI's `HeadlessAppContext` with CoreText and the headless Metal renderer draws a real frame
+//! GPUI's `HeadlessAppContext` with the platform text system and the headless renderer draws a real frame
 //! without a window on screen, at scale 1 so one CSS pixel is one image pixel, as in WPT and
 //! the Chrome references. The view's clock is GPUI's test clock, which stays at its start unless
 //! a test advances it, so anything animated is drawn at a fixed time.
@@ -52,14 +52,14 @@ pub fn file_url(path: &Path) -> String {
     url
 }
 
-#[cfg(target_os = "macos")]
-pub use metal::Renderer;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub use headless::Renderer;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub use unsupported::Renderer;
 
-#[cfg(target_os = "macos")]
-mod metal {
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod headless {
     use std::cell::RefCell;
     use std::path::Path;
     use std::rc::Rc;
@@ -130,14 +130,18 @@ mod metal {
     }
 
     impl Renderer {
-        /// A headless app with CoreText and the Metal renderer.
+        /// A headless app with the platform text system and renderer.
         ///
         /// # Errors
         ///
         /// Returns an error when no headless renderer is available.
         pub fn new() -> Result<Self> {
+            #[cfg(target_os = "macos")]
             let text: Arc<dyn gpui::PlatformTextSystem> =
                 Arc::new(gpui_apple::AppleTextSystem::new());
+            #[cfg(target_os = "linux")]
+            let text: Arc<dyn gpui::PlatformTextSystem> =
+                Arc::new(gpui_wgpu::CosmicTextSystem::new("IBM Plex Sans"));
             if gpui_platform::current_headless_renderer()?.is_none() {
                 return Err(anyhow!("no headless renderer on this machine"));
             }
@@ -261,7 +265,7 @@ mod metal {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod unsupported {
     use std::path::Path;
 

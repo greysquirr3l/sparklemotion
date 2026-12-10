@@ -1,7 +1,7 @@
 //! The harness itself: a trivial fixture passes, a broken one fails, a display list renders
 //! through the paint backend alone, and the same fixture renders the same way twice.
 
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 use std::path::Path;
 
@@ -35,7 +35,9 @@ fn a_trivial_fixture_passes_and_a_broken_one_fails() -> anyhow::Result<()> {
     Ok(())
 }
 
+// The paint references are macOS renders; Linux gets its own once they are blessed per platform.
 #[test]
+#[cfg(target_os = "macos")]
 fn a_display_list_renders_alone_and_a_changed_fill_colour_fails() -> anyhow::Result<()> {
     let root = fixtures_dir();
     let mut renderer = Renderer::new()?;
