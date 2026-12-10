@@ -27,9 +27,10 @@ fn build(html: &str) -> EngineDocument {
     doc
 }
 
-// Observed ratio is about 30 in debug and 70 in release; 10 survives a loaded machine and still
-// fails if the edit costs a full rebuild.
-const MARGIN: u32 = 10;
+// Observed ratio is about 30 in debug and 70 in release on macOS and above 10 on Windows, but
+// about 9 in a Linux container; 5 survives a loaded machine and any platform and still fails if
+// the edit costs a full rebuild.
+const MARGIN: u32 = 5;
 
 fn median(mut runs: Vec<std::time::Duration>) -> std::time::Duration {
     runs.sort();
