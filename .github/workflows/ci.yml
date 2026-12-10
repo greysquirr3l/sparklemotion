@@ -201,6 +201,12 @@ jobs:
           key: cargo-${{ runner.os }}-check-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: cargo-${{ runner.os }}-check-
       - run: cargo check --workspace --all-targets --all-features --locked
+      - name: Fetch WPT fonts
+        run: cargo run -p ohmy_conformance --bin fetch_wpt_fonts --locked
+      # Software Vulkan (lavapipe) for the headless renderer once Linux pixel
+      # tests land; the CPU-side tests run now.
+      - run: sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
+      - run: cargo test --workspace --all-features --locked
 
   check-windows:
     runs-on: windows-latest
@@ -224,3 +230,8 @@ jobs:
           key: cargo-${{ runner.os }}-check-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: cargo-${{ runner.os }}-check-
       - run: cargo check --workspace --all-targets --all-features --locked --target x86_64-pc-windows-msvc
+      - name: Fetch WPT fonts
+        run: cargo run -p ohmy_conformance --bin fetch_wpt_fonts --locked --target x86_64-pc-windows-msvc
+      # Windows has no headless GPUI renderer yet, so the pixel tests stay
+      # macOS-only; every CPU-side test runs here.
+      - run: cargo test --workspace --all-features --locked --target x86_64-pc-windows-msvc
