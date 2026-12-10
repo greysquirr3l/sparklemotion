@@ -37,7 +37,6 @@ path = "src/tools/survey.rs"
 ohmy = { path = "../ohmy", features = ["document", "raster-effects", "serde"] }
 # HeadlessAppContext and the headless renderers live behind GPUI's test support.
 gpui = { workspace = true, features = ["test-support"] }
-gpui_platform = { workspace = true, features = ["test-support"] }
 anyhow = "1.0.105"
 # All three are already in Cargo.lock through gpui-pre, so they add no crate to the graph.
 image = { version = "0.25.10", default-features = false, features = ["png"] }
@@ -50,6 +49,8 @@ toml = "1.2.3"
 sha2 = "0.10.9"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# The headless Metal renderer the conformance renders with exists on macOS only.
+gpui_platform = { workspace = true, features = ["test-support"] }
 # Real CoreText shaping, as the paint tests use. Already in Cargo.lock through gpui-pre-platform.
 gpui_apple = { package = "gpui-pre-apple", version = "=0.3.15", features = ["font-kit"] }
 

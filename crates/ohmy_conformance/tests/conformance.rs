@@ -74,7 +74,18 @@ fn conformance() -> anyhow::Result<()> {
         );
     }
     let current = std::fs::read_to_string(&doc_path).unwrap_or_default();
-    if current != doc || expected != passing {
+    let stale = current != doc || expected != passing;
+    // The report records exact pixel counts, which move with the machine's macOS, GPU and
+    // fonts. CI runs on another machine than the one the report was blessed on, so there only
+    // the regression check above is a gate.
+    if stale && std::env::var_os("CI").is_some() {
+        eprintln!(
+            "docs/conformance.md differs on this machine (no fixture that passed fails); \
+             bless on a development Mac, not from CI"
+        );
+        return Ok(());
+    }
+    if stale {
         bail!(
             "docs/conformance.md or expected-passes.txt is stale (new passes or changed \
              results); run with OHMY_BLESS=1 and review the diff"

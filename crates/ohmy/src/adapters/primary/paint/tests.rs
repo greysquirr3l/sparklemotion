@@ -12,3 +12,24 @@ mod pixels;
 mod raster_cache;
 #[cfg(all(target_os = "macos", feature = "document"))]
 mod text;
+
+/// Builds the element on every platform, so the type is used where the window tests above
+/// are not compiled.
+#[test]
+fn a_display_list_element_holds_the_painter_it_is_given() {
+    use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+    use super::{DisplayListElement, Painter};
+    use crate::domain::display_list::DisplayList;
+    use crate::domain::resources::ResourceTable;
+
+    let painter = Rc::new(RefCell::new(Painter::new()));
+    let element = DisplayListElement::new(
+        Arc::new(DisplayList::default()),
+        Arc::new(ResourceTable::new()),
+        Rc::clone(&painter),
+    );
+    assert_eq!(Rc::strong_count(&painter), 2);
+    drop(element);
+    assert_eq!(Rc::strong_count(&painter), 1);
+}
