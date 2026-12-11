@@ -199,6 +199,7 @@ fn paint_a_family_tied_across_files_picks_the_same_face_every_build() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
 fn paint_parley_glyphs_match_gpui_for_arabic() {
     let text = "مرحبا بالعالم";
     let built = build(&paragraph("Geeza Pro", "direction:rtl", text));
