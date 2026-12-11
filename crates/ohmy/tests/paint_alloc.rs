@@ -6,7 +6,7 @@
 //! once (256 KiB, swapped to BGRA in place) and registers no font (Helvetica is installed).
 //! Every later frame must allocate less than one copy of the image, and five of them must leave
 //! the live heap within 16 KiB of where they found it.
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -29,6 +29,19 @@ use ohmy::domain::item::DisplayItem;
 use ohmy::domain::resources::{FontData, ImageData, Resource, ResourceTable};
 use ohmy::domain::text::{GlyphRunItem, PositionedGlyph};
 use read_fonts::{FontRef, TableProvider as _};
+
+/// The platform's own text system, as the shipped app would shape with.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
+    #[cfg(target_os = "macos")]
+    {
+        std::sync::Arc::new(gpui_apple::AppleTextSystem::new())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::sync::Arc::new(gpui_wgpu::CosmicTextSystem::new("IBM Plex Sans"))
+    }
+}
 
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
@@ -62,6 +75,23 @@ mod paint {
         }
     }
 
+    /// A system face with Latin glyphs: Helvetica on macOS, a Latin face from the usual Linux font directories.
+    fn system_font() -> (String, Vec<u8>) {
+        const CANDIDATES: [(&str, &str); 4] = [
+            ("Helvetica", "/System/Library/Fonts/Helvetica.ttc"),
+            (
+                "DejaVu Sans",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            ),
+            ("DejaVu Sans", "/usr/share/fonts/TTF/DejaVuSans.ttf"),
+            ("DejaVu Sans", "/usr/share/fonts/dejavu/DejaVuSans.ttf"),
+        ];
+        CANDIDATES
+            .iter()
+            .find_map(|(family, path)| Some(((*family).to_owned(), std::fs::read(path).ok()?)))
+            .expect("a system font with Latin glyphs")
+    }
+
     fn scene() -> (DisplayList, ResourceTable) {
         let mut table = ResourceTable::new();
         let pixels: Vec<u8> = (0..SIDE * SIDE)
@@ -70,7 +100,7 @@ mod paint {
         let image = table.insert(Resource::Image(
             ImageData::rgba8(SIDE, SIDE, pixels.into()).unwrap(),
         ));
-        let bytes = std::fs::read("/System/Library/Fonts/Helvetica.ttc").unwrap();
+        let (family, bytes) = system_font();
         let glyph_of = |c: char| {
             let font = FontRef::from_index(&bytes, 0).unwrap();
             font.cmap().unwrap().map_codepoint(c).unwrap().to_u32()
@@ -85,7 +115,7 @@ mod paint {
             })
             .collect();
         let metadata = FontMetadata {
-            family_name: Some("Helvetica".to_owned()),
+            family_name: Some(family),
             ..FontMetadata::default()
         };
         let font = table.insert(Resource::Font(
@@ -161,7 +191,7 @@ mod paint {
     #[test]
     fn paint_unchanged_frames_allocate_no_new_resources() {
         let _profiler = dhat::Profiler::builder().testing().build();
-        let text: Arc<dyn gpui::PlatformTextSystem> = Arc::new(gpui_apple::AppleTextSystem::new());
+        let text = text_system();
         let mut cx = HeadlessAppContext::with_platform(
             text,
             Arc::new(()),

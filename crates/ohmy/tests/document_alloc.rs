@@ -11,7 +11,7 @@
 //! without bound, a work list that is rebuilt every frame, or an intermediate that is kept
 //! alive. The budgets are generous enough to survive a change in the engine's internals and
 //! tight enough to catch a runaway.
-#![cfg(all(target_os = "macos", feature = "document"))]
+#![cfg(all(any(target_os = "macos", target_os = "linux"), feature = "document"))]
 
 use std::sync::Arc;
 
@@ -20,6 +20,19 @@ use ohmy::adapters::primary::document::{DocumentHandle, HtmlDocument};
 use ohmy::domain::element_state::ElementState;
 use ohmy::domain::geometry::{Point, Px, Scale};
 use ohmy::domain::viewport::{MediaFeatures, Viewport};
+
+/// The platform's own text system, as the shipped app would shape with.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
+    #[cfg(target_os = "macos")]
+    {
+        std::sync::Arc::new(gpui_apple::AppleTextSystem::new())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::sync::Arc::new(gpui_wgpu::CosmicTextSystem::new("IBM Plex Sans"))
+    }
+}
 
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
@@ -109,7 +122,7 @@ mod alloc {
     fn the_frames_that_do_work_allocate_a_bounded_amount() {
         // dhat allows one profiler per process, so both measurements run under it.
         let _profiler = dhat::Profiler::builder().testing().build();
-        let text: Arc<dyn gpui::PlatformTextSystem> = Arc::new(gpui_apple::AppleTextSystem::new());
+        let text = text_system();
         let mut cx = HeadlessAppContext::with_platform(
             text,
             Arc::new(()),

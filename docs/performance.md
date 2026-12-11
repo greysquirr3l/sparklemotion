@@ -46,6 +46,26 @@ Criterion reports a confidence interval; the middle figure is the estimate.
 | `layers/resolve` | ~71 µs | One resolve of the 2,000-node page |
 | `layers/build_display_list` | ~1.4 ms | One display list build of the same page |
 
+### On Linux
+
+Measured on an x86_64 Linux machine (AMD Ryzen AI 9 HX 370, 24 threads, CachyOS) with the same command, release build. The engine work runs about 1.5 to 2 times slower than on the M-series Mac, so read the Mac table as the budget to hold and this one as the headroom:
+
+| Benchmark | Time |
+|---|---|
+| `initial_load/2000_nodes` | ~56 ms |
+| `hover/restyle_a_row` | ~525 µs |
+| `scroll/a_page` | ~2.15 ms |
+| `animation/transform_scale` | ~7.4 µs |
+| `pattern_lab/periodic_table_build` | ~296 µs |
+| `pattern_lab/periodic_table_hover` | ~1.0 ms |
+| `scroll_timeline_lab/across_the_whole_range` | ~3.4 ms |
+| `layers/resolve` | ~133 µs |
+| `layers/build_display_list` | ~2.9 ms |
+
+The CPU rasteriser, from `tests/raster_budget.rs` in release: a plain fill ~0.25 ms at 1x and ~1.0 ms at 2x; a clipped hexagon ~0.77 ms and ~3.1 ms; a blurred group ~4.4 ms and ~15 ms; a blurred backdrop ~6.4 ms and ~24 ms. The conclusions match the Mac: blur is the only effect near the budget, and it is over it at 2x. The dashed and dotted border rasters in `benches/raster.rs` cost 0.28 to 0.50 ms at 1x and 1.1 to 1.5 ms at 2x.
+
+The allocation gates (`document_idle`, `document_alloc`, `paint_alloc`) run on Linux with cosmic-text and pass within the same budgets.
+
 ### Reading the table
 
 - **A scroll is cheap.** The scroll path moves the offset in the spatial table and rebuilds

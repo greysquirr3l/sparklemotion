@@ -121,7 +121,7 @@ jobs:
       - run: cargo bench --workspace --all-features --no-run --locked
 
   # The allocation gates: a frame that allocates more than its budget fails the
-  # build. They are macOS-only, because dhat is.
+  # build. The Linux job runs them too, inside its full test run.
   alloc:
     runs-on: macos-latest
     timeout-minutes: 45
@@ -190,7 +190,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev \
-            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libssl-dev
+            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libssl-dev \
+            fonts-dejavu-core
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -207,6 +208,7 @@ jobs:
       # tests land; the CPU-side tests run now.
       - run: sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
       - run: cargo test --workspace --all-features --locked
+      - run: cargo bench --workspace --all-features --no-run --locked
 
   check-windows:
     runs-on: windows-latest

@@ -12,7 +12,10 @@
 //!
 //! The measurements are printed as well as asserted: the numbers move with the machine, so the
 //! assertions are generous and the printed values are what `docs/performance.md` quotes.
-#![cfg(all(target_os = "macos", feature = "raster-effects"))]
+#![cfg(all(
+    any(target_os = "macos", target_os = "linux"),
+    feature = "raster-effects"
+))]
 
 use std::time::Instant;
 

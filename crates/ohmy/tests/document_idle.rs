@@ -3,7 +3,7 @@
 //! dhat replaces the global allocator here, so this binary holds one test and nothing else
 //! allocates while it measures. The window part checks that idle frames run no resolve; the
 //! measured part checks that presenting an unchanged document allocates no byte.
-#![cfg(all(target_os = "macos", feature = "document"))]
+#![cfg(all(any(target_os = "macos", target_os = "linux"), feature = "document"))]
 
 use std::sync::Arc;
 
@@ -11,6 +11,19 @@ use gpui::{AnyWindowHandle, AppContext as _, HeadlessAppContext, px, size};
 use ohmy::adapters::primary::document::HtmlDocument;
 use ohmy::domain::geometry::{Px, Scale};
 use ohmy::domain::viewport::{MediaFeatures, Viewport};
+
+/// The platform's own text system, as the shipped app would shape with.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
+    #[cfg(target_os = "macos")]
+    {
+        std::sync::Arc::new(gpui_apple::AppleTextSystem::new())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::sync::Arc::new(gpui_wgpu::CosmicTextSystem::new("IBM Plex Sans"))
+    }
+}
 
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
@@ -27,7 +40,7 @@ mod idle {
     #[test]
     fn an_idle_frame_does_no_style_or_layout_work_and_allocates_nothing() {
         let _profiler = dhat::Profiler::builder().testing().build();
-        let text: Arc<dyn gpui::PlatformTextSystem> = Arc::new(gpui_apple::AppleTextSystem::new());
+        let text = text_system();
         let mut cx = HeadlessAppContext::with_platform(
             text,
             Arc::new(()),
