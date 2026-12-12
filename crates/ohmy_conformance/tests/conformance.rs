@@ -3,7 +3,7 @@
 //! With `OHMY_BLESS=1` it rewrites the paint fixtures' reference images, the document, and
 //! `expected-passes.txt` from this run instead; read the diff before committing it.
 
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 use std::path::PathBuf;
 
@@ -31,7 +31,11 @@ fn conformance() -> anyhow::Result<()> {
     let root = fixtures_dir();
     let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let doc_path = crate_dir.join("../../docs/conformance.md");
-    let expected_path = crate_dir.join("expected-passes.txt");
+    let expected_path = crate_dir.join(if cfg!(target_os = "macos") {
+        "expected-passes.txt".to_owned()
+    } else {
+        format!("expected-passes.{}.txt", std::env::consts::OS)
+    });
     let diffs = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("conformance");
     if diffs.exists() {
         std::fs::remove_dir_all(&diffs)?;
@@ -50,8 +54,12 @@ fn conformance() -> anyhow::Result<()> {
         .collect();
     let doc = markdown(&outcomes, &wpt_source(&root))?;
     let passing = passing_list(&outcomes);
+    // docs/conformance.md is the macOS report; other platforms keep only their pass list.
+    let reports_doc = cfg!(target_os = "macos");
     if bless {
-        std::fs::write(&doc_path, &doc)?;
+        if reports_doc {
+            std::fs::write(&doc_path, &doc)?;
+        }
         std::fs::write(&expected_path, &passing)?;
         return Ok(());
     }
@@ -74,7 +82,7 @@ fn conformance() -> anyhow::Result<()> {
         );
     }
     let current = std::fs::read_to_string(&doc_path).unwrap_or_default();
-    let stale = current != doc || expected != passing;
+    let stale = (reports_doc && current != doc) || expected != passing;
     // The report records exact pixel counts, which move with the machine's macOS, GPU and
     // fonts. CI runs on another machine than the one the report was blessed on, so there only
     // the regression check above is a gate.

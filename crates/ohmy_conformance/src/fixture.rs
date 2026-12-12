@@ -9,6 +9,10 @@
 //!   `chrome_refs` took in headless Chrome.
 //! - `paint/<name>.json`: a serialised display list, painted by the paint backend alone and
 //!   compared with `<name>.png`. Its area is `paint`.
+//!
+//! References are per platform: `<name>.png` is macOS (Metal, CoreText, Chrome on macOS) and
+//! `<name>.linux.png` is Linux (wgpu, cosmic-text, Chrome on Linux), because each platform draws
+//! text and gradients its own way.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -328,7 +332,7 @@ pub fn chrome_fixture(root: &Path, page: &Path) -> Result<Fixture> {
         area,
         path: page.to_path_buf(),
         kind: Kind::Chrome {
-            png: page.with_extension("png"),
+            png: reference_png(page),
         },
         tolerance: page_tolerance(&html)?,
         size: page_size(&html)?,
@@ -362,11 +366,30 @@ pub fn paint_fixture(root: &Path, path: &Path) -> Result<Fixture> {
         area: "paint".to_owned(),
         path: path.to_path_buf(),
         kind: Kind::Paint {
-            png: path.with_extension("png"),
+            png: reference_png(path),
         },
         tolerance: scene.tolerance()?,
         size: (scene.width, scene.height),
     })
+}
+
+/// The reference image beside `source` for this platform: `<name>.png` on macOS, and
+/// `<name>.<os>.png` elsewhere, since each platform draws text and gradients its own way.
+///
+/// ```
+/// use std::path::Path;
+/// use ohmy_conformance::fixture::reference_png;
+///
+/// let png = reference_png(Path::new("paint/fills.json"));
+/// assert!(png.to_string_lossy().ends_with(".png"));
+/// ```
+#[must_use]
+pub fn reference_png(source: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        source.with_extension("png")
+    } else {
+        source.with_extension(format!("{}.png", std::env::consts::OS))
+    }
 }
 
 #[cfg(test)]

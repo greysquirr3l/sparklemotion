@@ -5,9 +5,7 @@
 
 use std::path::Path;
 
-#[cfg(target_os = "macos")]
-use ohmy_conformance::fixture::paint_fixture;
-use ohmy_conformance::fixture::wpt_fixture;
+use ohmy_conformance::fixture::{paint_fixture, reference_png, wpt_fixture};
 use ohmy_conformance::fixtures_dir;
 use ohmy_conformance::render::Renderer;
 use ohmy_conformance::run::{Settings, Verdict, run};
@@ -37,9 +35,7 @@ fn a_trivial_fixture_passes_and_a_broken_one_fails() -> anyhow::Result<()> {
     Ok(())
 }
 
-// The paint references are macOS renders; Linux gets its own once they are blessed per platform.
 #[test]
-#[cfg(target_os = "macos")]
 fn a_display_list_renders_alone_and_a_changed_fill_colour_fails() -> anyhow::Result<()> {
     let root = fixtures_dir();
     let mut renderer = Renderer::new()?;
@@ -57,7 +53,10 @@ fn a_display_list_renders_alone_and_a_changed_fill_colour_fails() -> anyhow::Res
     *solid = serde_json::json!({ "r": 0.0, "g": 0.0, "b": 1.0, "a": 1.0, "space": solid["space"] });
     let mutated = scratch.join("fills.json");
     std::fs::write(&mutated, serde_json::to_string(&scene)?)?;
-    std::fs::copy(root.join("paint/fills.png"), scratch.join("fills.png"))?;
+    std::fs::copy(
+        reference_png(&root.join("paint/fills.json")),
+        reference_png(&mutated),
+    )?;
     let changed = paint_fixture(&root, &mutated)?;
     let outcome = run(&mut renderer, &changed, &settings(&root));
     std::fs::remove_dir_all(&scratch)?;
@@ -69,7 +68,6 @@ fn a_display_list_renders_alone_and_a_changed_fill_colour_fails() -> anyhow::Res
 }
 
 /// The colour of the first `Solid` fill in a serialised display list.
-#[cfg(target_os = "macos")]
 fn find_solid(value: &mut serde_json::Value) -> Option<&mut serde_json::Value> {
     match value {
         serde_json::Value::Object(map) => {
