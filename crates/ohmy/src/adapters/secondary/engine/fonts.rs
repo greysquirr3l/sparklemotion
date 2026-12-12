@@ -503,11 +503,9 @@ mod tests {
             (GenericFamily::Monospace, "Consolas"),
             (GenericFamily::SystemUi, "Segoe UI"),
         ] {
-            let first = context
-                .collection
-                .generic_families(generic)
-                .next()
-                .and_then(|id| context.collection.family_name(id).map(str::to_owned));
+            // The id is taken first: naming it borrows the collection again.
+            let id = context.collection.generic_families(generic).next();
+            let first = id.and_then(|id| context.collection.family_name(id).map(str::to_owned));
             assert_eq!(first.as_deref(), Some(want), "{generic:?}");
         }
     }
