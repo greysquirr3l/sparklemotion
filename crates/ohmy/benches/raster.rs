@@ -10,6 +10,12 @@
 //! ```text
 //! cargo bench -p ohmy --features raster-effects --bench raster
 //! ```
+//!
+//! The second group, `raster_effects_600x400`, is the effects the painter has no GPUI primitive for
+//! (a path clip, a blur, a backdrop blur) over a dialog-sized area, at 1x and 2x. A blurred
+//! element whose blur or content changes every frame cannot be cached, so each frame of such an
+//! animation costs one of these rasters. `tests/raster_budget.rs` holds the same workloads to the
+//! frame budget.
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use ohmy::adapters::primary::paint::{RasterKey, RasterPort as _, RasterRequest};
@@ -22,6 +28,9 @@ use ohmy::domain::geometry::{CornerRadii, Px, Radius, Rect, RoundedRect, Scale};
 use ohmy::domain::ids::NodeId;
 use ohmy::domain::item::DisplayItem;
 use ohmy::domain::resources::ResourceTable;
+
+#[path = "../tests/support/raster_workloads.rs"]
+pub mod raster_workloads;
 
 /// A 320 by 200 box with a border of `style` and `width` on every side.
 const fn border(style: BorderStyle, width: f32, radius: f32) -> DisplayItem {
@@ -87,5 +96,43 @@ fn rasterize(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, rasterize);
+/// The effect workloads, one raster each, uncached.
+fn effects(c: &mut Criterion) {
+    let resources = ResourceTable::new();
+    let mut group = c.benchmark_group("raster_effects_600x400");
+    for (name, items, reason) in raster_workloads::workloads() {
+        let Ok(list) = DisplayList::new(items) else {
+            eprintln!("the {name} workload does not make a display list");
+            std::process::exit(1);
+        };
+        for scale in [1.0_f32, 2.0] {
+            let Ok(scale_value) = Scale::new(scale) else {
+                continue;
+            };
+            let key = RasterKey::new(
+                list.items(),
+                &resources,
+                raster_workloads::BOUNDS.origin,
+                scale_value,
+                reason,
+            );
+            let request = RasterRequest {
+                items: &list,
+                resources: &resources,
+                reason,
+                bounds: raster_workloads::BOUNDS,
+                scale: scale_value,
+                key,
+            };
+            let slug = name.replace(' ', "_");
+            group.bench_function(format!("{slug}_at_{scale}x"), |b| {
+                let mut rasterizer = TinySkiaRasterizer::new();
+                b.iter(|| rasterizer.rasterize(&request));
+            });
+        }
+    }
+    group.finish();
+}
+
+criterion_group!(benches, rasterize, effects);
 criterion_main!(benches);

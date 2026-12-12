@@ -22,106 +22,19 @@ use std::time::Instant;
 use ohmy::adapters::primary::paint::{RasterKey, RasterPort, RasterRequest};
 use ohmy::adapters::secondary::raster::TinySkiaRasterizer;
 use ohmy::domain::classifier::RasterReason;
-use ohmy::domain::clip::{ClipShape, PopClipItem, PushClipItem};
-use ohmy::domain::color::Rgba;
 use ohmy::domain::display_list::DisplayList;
-use ohmy::domain::fill::{Fill, FillItem};
-use ohmy::domain::geometry::{Point, Px, Rect, RoundedRect, Scale, Size};
-use ohmy::domain::ids::NodeId;
+use ohmy::domain::geometry::Scale;
 use ohmy::domain::item::DisplayItem;
-use ohmy::domain::path::{Path, PathCommand};
 use ohmy::domain::resources::ResourceTable;
-use ohmy::domain::stacking::{
-    BlendMode, Filter, Isolation, Opacity, PopStackingContextItem, PushStackingContextItem,
-    Transform,
-};
+
+#[path = "support/raster_workloads.rs"]
+pub mod raster_workloads;
+use raster_workloads::{BOUNDS, workloads};
 
 /// Inside a test module so the test-only allowances (`unwrap`, `expect`) cover the helpers too.
 #[cfg(test)]
 mod raster {
     use super::*;
-
-    /// The node every item in the test belongs to.
-    const N: NodeId = NodeId(1);
-
-    /// The area the workloads cover, in CSS pixels: a panel of the size a dialog has.
-    const BOUNDS: Rect = Rect {
-        origin: Point {
-            x: Px(0.0),
-            y: Px(0.0),
-        },
-        size: Size {
-            width: Px(600.0),
-            height: Px(400.0),
-        },
-    };
-
-    /// A solid fill over the whole area.
-    fn fill() -> DisplayItem {
-        DisplayItem::Fill(FillItem {
-            node: N,
-            shape: RoundedRect::square(BOUNDS),
-            fill: Fill::Solid(Rgba::srgb(0.2, 0.4, 0.8, 1.0)),
-        })
-    }
-
-    /// A hexagon covering the area, as a `clip-path: polygon()` does.
-    fn hexagon() -> Path {
-        let (w, h) = (600.0_f32, 400.0_f32);
-        let points = [
-            (w * 0.5, 0.0),
-            (w, h * 0.25),
-            (w, h * 0.75),
-            (w * 0.5, h),
-            (0.0, h * 0.75),
-            (0.0, h * 0.25),
-        ];
-        let mut commands = vec![PathCommand::MoveTo(Point::new(
-            Px(points[0].0),
-            Px(points[0].1),
-        ))];
-        for (x, y) in &points[1..] {
-            commands.push(PathCommand::LineTo(Point::new(Px(*x), Px(*y))));
-        }
-        commands.push(PathCommand::Close);
-        Path { commands }
-    }
-
-    /// A stacking context over the area, with the filters given.
-    fn context(filters: Vec<Filter>, backdrop_filters: Vec<Filter>) -> Vec<DisplayItem> {
-        let mut item = PushStackingContextItem::plain(N, BOUNDS);
-        item.opacity = Opacity::OPAQUE;
-        item.transform = Transform::Identity;
-        item.filters = filters;
-        item.backdrop_filters = backdrop_filters;
-        item.blend_mode = BlendMode::Normal;
-        item.isolation = Isolation::Auto;
-        vec![
-            DisplayItem::PushStackingContext(item),
-            fill(),
-            DisplayItem::PopStackingContext(PopStackingContextItem { node: N }),
-        ]
-    }
-
-    /// A stacking context with a backdrop filter, over the content it filters.
-    ///
-    /// The backdrop filter has to sit inside a backdrop root: a context that bounds what the
-    /// filter reads, which the rasteriser finds by looking for an enclosing context that is not
-    /// simply opaque. The root here is a group at 99% opacity, which is a backdrop root.
-    fn backdrop_context() -> Vec<DisplayItem> {
-        let mut root = PushStackingContextItem::plain(N, BOUNDS);
-        root.opacity = Opacity::new(0.99);
-        let mut inner = PushStackingContextItem::plain(N, BOUNDS);
-        inner.backdrop_filters = vec![Filter::Blur(Px(16.0))];
-        vec![
-            DisplayItem::PushStackingContext(root),
-            fill(),
-            DisplayItem::PushStackingContext(inner),
-            fill(),
-            DisplayItem::PopStackingContext(PopStackingContextItem { node: N }),
-            DisplayItem::PopStackingContext(PopStackingContextItem { node: N }),
-        ]
-    }
 
     /// How long the rasteriser takes for `items`, over `rounds` runs.
     fn measure(
@@ -151,32 +64,6 @@ mod raster {
             assert!(output.is_some(), "the rasteriser draws this part");
         }
         started.elapsed() / rounds
-    }
-
-    /// The raster workloads, each with the part it rasterizes and why.
-    fn workloads() -> Vec<(&'static str, Vec<DisplayItem>, RasterReason)> {
-        let clipped = vec![
-            DisplayItem::PushClip(PushClipItem {
-                node: N,
-                shape: ClipShape::Path(hexagon()),
-            }),
-            fill(),
-            DisplayItem::PopClip(PopClipItem { node: N }),
-        ];
-        vec![
-            ("a plain fill", vec![fill()], RasterReason::Filter),
-            ("a clipped hexagon", clipped, RasterReason::PathClip),
-            (
-                "a blurred group",
-                context(vec![Filter::Blur(Px(16.0))], Vec::new()),
-                RasterReason::Filter,
-            ),
-            (
-                "a blurred backdrop",
-                backdrop_context(),
-                RasterReason::BackdropFilter,
-            ),
-        ]
     }
 
     /// Reports what each raster workload costs, and fails if one of them misses the frame budget

@@ -167,6 +167,8 @@ a 600 × 400 CSS-pixel area — the size of a dialog — at a 16-pixel blur:
 | A `filter: blur(16px)` group | ~4.5-6.9 ms (was ~10.3-11.7 ms) | ~18 ms | At 2x |
 | A `backdrop-filter: blur(16px)` panel | ~6.8-9.4 ms (was ~14.5-17.4 ms) | ~38 ms | Borderline at 1x, yes at 2x |
 
+The same four workloads are a criterion benchmark, `raster_effects_600x400` in `benches/raster.rs`, so a change can be compared against a saved baseline (`cargo bench -p ohmy --features raster-effects --bench raster -- raster_effects`). `tests/raster_budget.rs` and the benchmark build their display lists from one file, `tests/support/raster_workloads.rs`. A blurred element whose blur or content changes every frame cannot be cached, so each frame of such an animation costs one "blurred group" raster, and of a backdrop blur one "blurred backdrop" raster. On the M-series Mac, release: a plain fill 0.22 ms at 1x and 0.85 ms at 2x, a clipped hexagon 0.95 ms and 3.5 ms, a blurred group 4.0 ms and 14.5 ms, a blurred backdrop 7.1 ms and 25 ms. These move with the machine's load by 10 to 20 percent from run to run.
+
 **Blur is the effect closest to the budget.** It was over it until the blur was reworked
 (2026-12-08): the box passes divide by a multiply and a shift, the passes down the columns move
 every column's running sum one row at a time in memory order, and the rows are cut into bands
