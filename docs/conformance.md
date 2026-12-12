@@ -20,13 +20,13 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | css-borders | 8 | 25 | 32% | 0 |
 | css-flexbox | 21 | 25 | 84% | 0 |
 | css-grid | 8 | 25 | 32% | 0 |
-| css-text | 11 | 25 | 44% | 0 |
+| css-text | 12 | 25 | 48% | 0 |
 | css-transforms | 14 | 25 | 56% | 0 |
 | css-transitions | 1 | 1 | 100% | 0 |
 | effects | 4 | 14 | 28% | 0 |
 | filter-effects | 14 | 25 | 56% | 0 |
 | paint | 5 | 5 | 100% | 0 |
-| **all** | 104 | 220 | 47% | 0 |
+| **all** | 105 | 220 | 47% | 0 |
 
 ## Results
 
@@ -194,7 +194,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `wpt/css/css-text/line-breaking/line-breaking-atomic-005.html` | fail: 10302 pixels differ, by up to 255 |
 | `wpt/css/css-text/line-breaking/segment-break-transformation-rules-010.html` | fail: 553 pixels differ, by up to 255 |
 | `wpt/css/css-text/overflow-wrap/overflow-wrap-anywhere-005.html` | fail: 402 pixels differ, by up to 110 |
-| `wpt/css/css-text/shaping/reference/shaping-014-ref.html` | fail: renders the same as its mismatch reference |
+| `wpt/css/css-text/shaping/reference/shaping-014-ref.html` | pass |
 | `wpt/css/css-text/text-align/text-align-justify-tabs-003.html` | fail: 9385 pixels differ, by up to 255 |
 | `wpt/css/css-text/text-autospace/text-autospace-elements-005b.html` | pass |
 | `wpt/css/css-text/text-indent/text-indent-percentage-004.html` | pass |
