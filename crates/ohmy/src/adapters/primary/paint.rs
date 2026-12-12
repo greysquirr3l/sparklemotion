@@ -15,6 +15,7 @@ mod element;
 mod fonts;
 mod images;
 mod item;
+mod outlines;
 mod painter;
 mod rasters;
 mod report;

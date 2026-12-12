@@ -231,6 +231,36 @@ fn paint_parley_glyphs_match_gpui_for_arabic() {
     assert_agree("Geeza Pro", &ours, &theirs, 1.0);
 }
 
+/// Arabic set in whichever installed face the engine picks. Many Arabic faces have no Latin `m`,
+/// so GPUI's text system cannot load them by name; the run is then drawn from the face's
+/// outlines. Either way the glyphs must draw, so the text is never left out.
+#[test]
+fn paint_arabic_draws_in_whichever_face_the_engine_picks() {
+    let built = build(&paragraph("Geeza Pro", "color:black", "مرحبا بالعالم"));
+    let covered = runs(&built)
+        .iter()
+        .all(|run| run.glyphs.iter().all(|g| g.id.0 != 0));
+    if !covered {
+        // No installed face covers Arabic on this machine; there is nothing to draw.
+        return;
+    }
+    let mut scene = Scene::new(built.list.items().to_vec(), built.resources, 160.0, 40.0);
+    let shot = scene.shot();
+    assert!(
+        shot.count(0.0, 0.0, 160.0, 40.0, inked) > 40,
+        "the Arabic glyphs drew ink: {:?}",
+        shot.report
+    );
+    assert!(
+        !shot
+            .report
+            .iter()
+            .any(|d| d.kind == DegradedKind::UnresolvedFont),
+        "no run was left out: {:?}",
+        shot.report
+    );
+}
+
 #[test]
 fn paint_text_renders_through_registered_faces() {
     let built = build(&paragraph("Helvetica", "color:black", "Hello"));

@@ -15,7 +15,7 @@ use crate::domain::fill::{Fill, FillItem};
 use crate::domain::geometry::{Point as DomainPoint, Px, Rect, Size};
 use crate::domain::image::ImageItem;
 use crate::domain::path::{FillRule, LineCap, LineJoin, PathCommand, PathItem, PathPaint};
-use crate::domain::resources::ResourceTable;
+use crate::domain::resources::{FontData, ResourceTable};
 use crate::domain::shadow::{BoxShadowItem, ShadowKind, ShadowLayer};
 use crate::domain::split;
 use crate::domain::text::{DecorationLine, DecorationStyle, GlyphRunItem, TextDecoration};
@@ -23,6 +23,7 @@ use crate::domain::text::{DecorationLine, DecorationStyle, GlyphRunItem, TextDec
 use super::convert::{self, Place};
 use super::fonts::{FontRegistry, Instance, Resolved};
 use super::images::ImageCache;
+use super::outlines;
 use super::report::{DegradedKind, Report};
 
 /// What painting one item needs.
@@ -164,7 +165,8 @@ pub(super) fn box_shadow(window: &mut Window, scope: &Scope<'_>, item: &BoxShado
 /// A glyph run, in CSS order: shadows, underline and overline, the glyphs, then line-through.
 /// Blurred shadows need a rasteriser and are left out here.
 pub(super) fn glyph_run(window: &mut Window, scope: &mut Scope<'_>, run: &GlyphRunItem) {
-    let Some(face) = scope.resources.font(run.font) else {
+    let resources = scope.resources;
+    let Some(face) = resources.font(run.font) else {
         scope.report.note(run.node, DegradedKind::MissingResource);
         return;
     };
@@ -172,28 +174,35 @@ pub(super) fn glyph_run(window: &mut Window, scope: &mut Scope<'_>, run: &GlyphR
         variations: &run.variations,
         size: run.size.get(),
     };
-    let Some(font) = scope.fonts.resolve(window, face, instance) else {
-        scope.report.note(run.node, DegradedKind::UnresolvedFont);
-        return;
-    };
+    // `None` draws the face's outlines: GPUI cannot load it by name, but the glyphs are known.
+    let font = scope.fonts.resolve(window, face, instance);
+    if font.is_none() {
+        if face.is_color {
+            scope.report.note(run.node, DegradedKind::UnresolvedFont);
+            return;
+        }
+        scope
+            .report
+            .note(run.node, DegradedKind::FontDrawnAsOutlines);
+    }
     if !run.synthesis.is_none() {
         scope
             .report
             .note(run.node, DegradedKind::FontSynthesisDropped);
     }
-    if !font.variations_applied {
+    if font.is_some_and(|f| !f.variations_applied) {
         scope
             .report
             .note(run.node, DegradedKind::FontVariationsDropped);
     }
-    if !font.is_color {
+    if !font.is_some_and(|f| f.is_color) {
         for shadow in run.shadows.iter().rev().filter(|s| s.blur.is_zero()) {
             let offset = DomainPoint::new(
                 Px(run.origin.x.get() + shadow.offset_x.get()),
                 Px(run.origin.y.get() + shadow.offset_y.get()),
             );
             let color = convert::hsla(shadow.color, scope.alpha);
-            glyphs(window, scope, run, font, offset, color);
+            glyphs(window, scope, (run, face), font, offset, color);
         }
     }
     let over = |d: &&TextDecoration| d.line != DecorationLine::LineThrough;
@@ -201,21 +210,29 @@ pub(super) fn glyph_run(window: &mut Window, scope: &mut Scope<'_>, run: &GlyphR
         decorate(window, scope, run, decoration);
     }
     let color = convert::hsla(run.color, scope.alpha);
-    glyphs(window, scope, run, font, run.origin, color);
+    glyphs(window, scope, (run, face), font, run.origin, color);
     let through = |d: &&TextDecoration| d.line == DecorationLine::LineThrough;
     for decoration in run.decorations.iter().filter(through) {
         decorate(window, scope, run, decoration);
     }
 }
 
+/// Paints the run's glyphs with GPUI's glyph painting, or, when GPUI has no font for the face
+/// (`font` is `None`), as outlines.
 fn glyphs(
     window: &mut Window,
     scope: &mut Scope<'_>,
-    run: &GlyphRunItem,
-    font: Resolved,
+    (run, face): (&GlyphRunItem, &FontData),
+    font: Option<Resolved>,
     origin: DomainPoint,
     color: gpui::Hsla,
 ) {
+    let Some(font) = font else {
+        if !outlines::paint(window, scope.place, face, run, origin, color) {
+            scope.report.note(run.node, DegradedKind::UnresolvedFont);
+        }
+        return;
+    };
     let size = px(run.size.get());
     for glyph in &run.glyphs {
         let at = scope.place.point(DomainPoint::new(

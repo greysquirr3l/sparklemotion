@@ -729,10 +729,11 @@ fn paint_holds_at_scale_one_and_two() {
 /// Hoefler Text Ornaments declares the typographic family "Hoefler Text", but GPUI's Hoefler
 /// Text is the text face, with other glyph ids. The engine's font selection has been seen to
 /// pick the ornaments face for `font-family: Hoefler Text`; drawing its glyph ids in GPUI's face
-/// would draw the wrong glyphs, so the run is left out and reported.
+/// would draw the wrong glyphs, so the run is drawn from the ornaments face's own outlines and
+/// the fallback is reported.
 #[test]
 #[cfg(target_os = "macos")]
-fn paint_a_face_gpui_cannot_match_is_reported_not_drawn_wrong() {
+fn paint_a_face_gpui_cannot_match_is_drawn_from_its_outlines() {
     let path = "/System/Library/Fonts/Supplemental/Hoefler Text Ornaments.ttf";
     let bytes = std::fs::read(path).expect("a macOS system font");
     // What the engine reads from this file: typographic family, regular, upright.
@@ -762,10 +763,60 @@ fn paint_a_face_gpui_cannot_match_is_reported_not_drawn_wrong() {
         shadows: std::sync::Arc::from([]),
     });
     let shot = Scene::new(vec![run], table, 80.0, 40.0).shot();
-    assert_eq!(kinds(&shot.report), vec![DegradedKind::UnresolvedFont]);
-    assert_eq!(
-        shot.count(0.0, 0.0, 80.0, 40.0, inked),
-        0,
-        "no wrong glyphs drawn"
+    assert_eq!(kinds(&shot.report), vec![DegradedKind::FontDrawnAsOutlines]);
+    assert!(
+        shot.count(0.0, 0.0, 80.0, 40.0, inked) > 0,
+        "the ornaments are drawn"
     );
+}
+
+/// A face GPUI has no font for (its metadata names a family the registered bytes do not carry)
+/// is drawn from its outlines, at the engine's glyph ids and positions.
+#[test]
+fn paint_a_face_gpui_cannot_load_is_drawn_from_its_outlines() {
+    use read_fonts::{FontRef, TableProvider as _};
+    let bytes = crate::adapters::secondary::test_font::ttf_boxes("Ohmy Outline Box");
+    let glyph_of = |c: char| {
+        let font = FontRef::from_index(&bytes, 0).expect("parses");
+        font.cmap()
+            .expect("cmap")
+            .map_codepoint(c)
+            .expect("mapped")
+            .to_u32()
+    };
+    let (h, i) = (glyph_of('H'), glyph_of('i'));
+    let metadata = crate::domain::font::FontMetadata {
+        family_name: Some("A Family GPUI Never Heard Of".to_owned()),
+        ..crate::domain::font::FontMetadata::default()
+    };
+    let face = crate::domain::resources::FontData::with_metadata(bytes.into(), 0, metadata)
+        .expect("non-empty");
+    let mut table = ResourceTable::new();
+    let font = table.insert(Resource::Font(face));
+    let glyph = |id: u32, x: f32| crate::domain::text::PositionedGlyph {
+        id: crate::domain::ids::GlyphId(id),
+        x: Px(x),
+        y: Px(0.0),
+    };
+    let run = DisplayItem::GlyphRun(GlyphRunItem {
+        node: N,
+        font,
+        synthesis: crate::domain::font::FontSynthesis::NONE,
+        variations: std::sync::Arc::from([]),
+        size: Px(24.0),
+        origin: Point::new(Px(4.0), Px(28.0)),
+        glyphs: vec![glyph(h, 0.0), glyph(i, 20.0)],
+        color: Rgba::BLACK,
+        decorations: Vec::new(),
+        shadows: std::sync::Arc::from([]),
+    });
+    let shot = Scene::new(vec![run], table, 80.0, 40.0).shot();
+    assert_eq!(kinds(&shot.report), vec![DegradedKind::FontDrawnAsOutlines]);
+    assert!(
+        shot.count(0.0, 0.0, 80.0, 40.0, inked) > 0,
+        "the outlines are drawn"
+    );
+    // Nothing is drawn left of the origin or below the baseline by more than the box outline.
+    assert_eq!(shot.count(0.0, 0.0, 3.0, 40.0, inked), 0, "left of the run");
+    assert_eq!(shot.count(0.0, 36.0, 80.0, 4.0, inked), 0, "below the run");
 }

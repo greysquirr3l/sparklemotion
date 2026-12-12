@@ -20,6 +20,10 @@ pub enum DegradedKind {
     /// A font could not be found in GPUI's text system under the family name the face declares,
     /// even after registering its bytes. The run was not drawn.
     UnresolvedFont,
+    /// GPUI's text system could not load the face (a face with no Latin `m`, such as an Arabic
+    /// one, is skipped as a primary font), so the run was drawn from the face's outlines as
+    /// vector paths: the same glyphs, without hinting or subpixel glyph variants.
+    FontDrawnAsOutlines,
     /// GPUI refused to draw a glyph or an image (a glyph id the font does not have, an atlas
     /// allocation that failed). That glyph or image was not drawn.
     PaintFailed,
@@ -41,6 +45,7 @@ impl DegradedKind {
             Self::MissingResource => "missing-resource",
             Self::UndecodableImage => "undecodable-image",
             Self::UnresolvedFont => "unresolved-font",
+            Self::FontDrawnAsOutlines => "font-drawn-as-outlines",
             Self::PaintFailed => "paint-failed",
             Self::FontSynthesisDropped => "font-synthesis-dropped",
             Self::FontVariationsDropped => "font-variations-dropped",

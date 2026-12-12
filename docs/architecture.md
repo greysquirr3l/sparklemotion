@@ -371,8 +371,13 @@ digits, Hebrew, kana, Han, emoji, whichever the face maps) to the glyph id the f
 gives (`read-fonts`, now a regular dependency). The registry tries the face's own weight and style,
 then the family's other weights and styles, then the face GPUI's font fallback draws the probes
 with, looks the family up in place before copying any bytes, and registers the bytes only when the
-family is unknown. A face that matches nowhere is `UnresolvedFont` and its runs are not drawn,
-because ids of one face drawn in another are the wrong glyphs. Synthetic bold and oblique
+family is unknown. A face that matches nowhere is drawn from its own outlines (`FontDrawnAsOutlines`): the painter
+has the face's bytes and the engine's glyph ids and positions, so it fills one GPUI path per run with
+the non-zero rule, because ids of one face drawn in another are the wrong glyphs. That covers the
+Arabic, Devanagari and emoji-only faces the text systems skip as primary fonts (on Linux,
+cosmic-text skips them and its fallback picks another face than the engine did). It gives up
+hinting, subpixel glyph variants and synthetic bold. A colour face has no outlines to draw and stays
+`UnresolvedFont`, not drawn. Synthetic bold and oblique
 (`FontSynthesisDropped`) and variable-font axis values (`FontVariationsDropped`) cannot be applied
 when GPUI paints a glyph by id, so the glyphs are drawn without them and reported.
 
