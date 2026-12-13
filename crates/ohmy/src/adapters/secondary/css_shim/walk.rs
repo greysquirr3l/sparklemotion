@@ -340,6 +340,11 @@ impl Walker<'_> {
                 self.edit(Edit::fixed(end, end, ";animation-duration:0s"));
             }
         }
+        if super::properties::declaration_capability(&lower, value)
+            == Some(super::Capability::ScrollSnap)
+        {
+            self.walked.features.insert(ShimFeature::ScrollSnap);
+        }
         if matches!(lower.as_str(), "transition" | "transition-behavior")
             && value.to_ascii_lowercase().contains("allow-discrete")
         {

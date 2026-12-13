@@ -164,6 +164,9 @@ pub enum ShimFeature {
     /// A declaration clips a background to text (`background-clip: text`), which the display
     /// list builder paints through the glyphs.
     BackgroundClipText,
+    /// A declaration sets `scroll-snap-type`, `scroll-snap-align` or `scroll-snap-stop`, so
+    /// the engine looks for the snap areas of the document when it builds.
+    ScrollSnap,
 }
 
 impl ShimFeature {
@@ -174,6 +177,7 @@ impl ShimFeature {
             Self::Bindable => 1 << 2,
             Self::OpticalSizing => 1 << 3,
             Self::BackgroundClipText => 1 << 4,
+            Self::ScrollSnap => 1 << 5,
         }
     }
 }

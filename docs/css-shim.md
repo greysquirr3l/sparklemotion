@@ -87,6 +87,7 @@ with `computed_style(node, "--ohmy-<property>")`.
 | `accent-color` | yes | T13 |
 | `field-sizing` | no | T13 |
 | `scroll-padding` and its 10 longhands, `scroll-margin` and its 10 longhands | no | T12 |
+| `scroll-snap-type`, `scroll-snap-align`, `scroll-snap-stop` | no | T31 (scroll-snap) |
 | `scroll-timeline`, `scroll-timeline-name`, `scroll-timeline-axis`, `view-timeline`, `view-timeline-name`, `view-timeline-axis`, `view-timeline-inset`, `timeline-scope`, `animation-range` | no | T14 |
 | `anchor-name`, `anchor-scope`, `position-anchor`, `position-try`, `position-try-order`, `position-visibility` | no | T19 |
 | `text-wrap`, `text-wrap-style` | yes | T08 (known gap) |
@@ -296,6 +297,7 @@ document takes it from `EngineOptions::capabilities`, and `css_capabilities()` r
 | `StartingStyle` | `@starting-style` | true | T14 |
 | `PositionSticky` | `position: sticky` | true in `HtmlDocument` | T12 (document-input) |
 | `ScrollPadding` | `scroll-padding*`, `scroll-margin*` | true in `HtmlDocument` (`scroll-padding-top` of the document) | T12 |
+| `ScrollSnap` | `scroll-snap-type`, `scroll-snap-align`, `scroll-snap-stop` | true | T31 (scroll-snap) |
 | `AccentColor` | `accent-color` | true | T13 |
 | `FieldSizing` | `field-sizing` (`content`: the engine sets the field's `height` from its text after the cascade, clamped by `min-height` and `max-height`) | true | T13 |
 | `Counters` | `counter-increment`, `counter-reset`, `counter-set`, `content: counter()` | false | known gap: generated counter content is not implemented |

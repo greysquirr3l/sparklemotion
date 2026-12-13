@@ -606,6 +606,13 @@ impl EngineDocument {
         self.wants(ShimFeature::ScrollDriven)
     }
 
+    /// True when some CSS the document was given sets `scroll-snap-type`, `scroll-snap-align`
+    /// or `scroll-snap-stop`, so the engine looks for the snap areas of the document when it
+    /// builds.
+    pub(super) fn wants_scroll_snap(&self) -> bool {
+        self.wants(ShimFeature::ScrollSnap)
+    }
+
     /// True when the document's own CSS or a sheet a loader returned asks for `feature`.
     fn wants(&self, feature: ShimFeature) -> bool {
         self.shim.as_ref().is_some_and(|state| {

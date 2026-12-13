@@ -66,6 +66,7 @@ pub(super) use placeholder::Contexts as PlaceholderContexts;
 mod replaced;
 mod resources;
 mod selection;
+mod snap;
 mod text;
 mod walk;
 
@@ -340,7 +341,10 @@ impl EngineDocument {
         } else {
             clip_text::Source::None
         };
-        let (parts, refusal, resources, diag) = self.guard("build_display_list", |doc| {
+        // The snap areas of the document, when it asks for any: the shim moves the three
+        // scroll-snap properties to custom properties, and the builder reads them back.
+        let wants_snap = self.wants_scroll_snap();
+        let (parts, refusal, resources, diag, snap) = self.guard("build_display_list", |doc| {
             let mut ctx = Ctx {
                 doc,
                 svgs: &self.svgs,
@@ -378,13 +382,24 @@ impl EngineDocument {
                 selection: selection::ranges(doc),
             };
             walk::run(&mut ctx);
+            let snap = if wants_snap {
+                snap::collect(&ctx)
+            } else {
+                Vec::new()
+            };
             let parts = Parts {
                 items: ctx.items,
                 places: ctx.places,
                 spatial: ctx.spatial,
                 clips: ctx.clips,
             };
-            (parts, ctx.refusal, ctx.resources.into_table(), ctx.diag)
+            (
+                parts,
+                ctx.refusal,
+                ctx.resources.into_table(),
+                ctx.diag,
+                snap,
+            )
         })?;
         if let Some(refusal) = refusal {
             return Err(EngineError::LimitExceeded {
@@ -402,6 +417,7 @@ impl EngineDocument {
             resources,
             diagnostics: diag.into_vec(),
             bindings: self.running_bindings(),
+            snap,
         })
     }
 }

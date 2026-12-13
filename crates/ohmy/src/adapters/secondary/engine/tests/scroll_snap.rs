@@ -1,0 +1,167 @@
+//! Scroll snapping: the areas a scroll container snaps to.
+//!
+//! The shim moves the three scroll-snap properties to custom properties, and the builder
+//! reads them back: a container that sets `scroll-snap-type` collects the areas under it,
+//! and a box that sets the type captures the areas below it.
+
+use super::support::styled;
+use crate::application::present_frame::{FrameInput, Presenter};
+use crate::domain::geometry::{Point, Px};
+use crate::domain::ids::NodeId;
+use crate::domain::snap::{Axis, SnapAlign, SnapType};
+use crate::domain::spatial::SpatialKind;
+use crate::domain::viewport::MediaFeatures;
+
+/// A box that scrolls sideways with two items in it.
+const STRIP_HTML: &str =
+    "<div id=strip><div id=one class=item></div><div id=two class=item></div></div>";
+
+const STRIP_CSS: &str = "html,body{margin:0}#strip{display:flex;width:200px;height:200px;\
+    overflow:auto;scroll-snap-type:x mandatory}.item{flex:none;width:200px;height:100px;\
+    background:#c0d8f0;scroll-snap-align:start}";
+
+#[test]
+fn a_container_that_snaps_collects_its_areas() {
+    let doc = styled(STRIP_HTML, STRIP_CSS);
+    let build = doc.build_display_list().expect("builds");
+    let container = build.snap.first().expect("a snapping container");
+    assert_eq!(
+        container.x,
+        SnapType::Mandatory,
+        "the horizontal axis is mandatory"
+    );
+    assert_eq!(
+        container.y,
+        SnapType::None,
+        "the vertical axis does not snap"
+    );
+    assert_eq!(container.targets.len(), 2, "both items are areas");
+    let positions = container.positions(Axis::X);
+    assert_eq!(positions.len(), 2);
+    assert_eq!(
+        positions[0].0,
+        Px(0.0),
+        "the first item is at the scrollport's start"
+    );
+    assert_eq!(positions[1].0, Px(200.0), "and the second 200px along");
+}
+
+#[test]
+fn a_document_that_does_not_snap_collects_nothing() {
+    let doc = styled(
+        STRIP_HTML,
+        "html,body{margin:0}#strip{width:200px;height:200px;overflow:auto}",
+    );
+    let build = doc.build_display_list().expect("builds");
+    assert!(build.snap.is_empty(), "no container asks to snap");
+}
+
+#[test]
+fn a_box_that_sets_the_type_captures_the_areas_below_it() {
+    let doc = styled(
+        "<div id=scroller><div id=item><div id=sub></div></div><div id=snapped></div></div>",
+        "html,body{margin:0}#scroller{width:100px;height:100px;overflow:auto;\
+         scroll-snap-type:y mandatory}#item{height:100px;scroll-snap-type:y mandatory}\
+         #sub{height:100px;scroll-snap-align:center}#snapped{height:100px;\
+         scroll-snap-align:center}",
+    );
+    let build = doc.build_display_list().expect("builds");
+    let container = build.snap.first().expect("a snapping container");
+    assert_eq!(
+        container.targets.len(),
+        1,
+        "only the area outside the capturing box"
+    );
+    assert_eq!(
+        container.targets[0].node,
+        doc.element_by_id("snapped").expect("exists")
+    );
+    assert_eq!(container.targets[0].y, SnapAlign::Center);
+    let positions = container.positions(Axis::Y);
+    assert_eq!(positions.len(), 1);
+    assert_eq!(
+        positions[0].0,
+        Px(100.0),
+        "the area is 100 to 200, so its centre is 150, and the snapport centre is 50"
+    );
+}
+/// The frame input the presenter takes.
+fn input() -> FrameInput {
+    FrameInput {
+        media: MediaFeatures::default(),
+        now_seconds: 0.0,
+        revision: 0,
+    }
+}
+
+/// The offset the scroll frame of `node` is at.
+fn offset_of(presenter: &Presenter, node: NodeId) -> Point {
+    let frame = presenter.current().expect("a frame");
+    frame
+        .placed
+        .spatial()
+        .iter()
+        .find_map(|entry| {
+            if entry.node != node {
+                return None;
+            }
+            match entry.kind {
+                SpatialKind::Scroll { offset, .. } => Some(offset),
+                _ => None,
+            }
+        })
+        .expect("a scroll frame")
+}
+
+#[test]
+fn a_mandatory_container_advances_one_position_per_scroll() {
+    let mut doc = styled(STRIP_HTML, STRIP_CSS);
+    let mut presenter = Presenter::default();
+    presenter.present(&mut doc, input()).expect("presents");
+    let strip = doc.element_by_id("strip").expect("exists");
+    assert_eq!(
+        offset_of(&presenter, strip),
+        Point::default(),
+        "it starts at the top"
+    );
+    // A small scroll still advances one position, because a mandatory container never rests
+    // between two.
+    presenter
+        .scroll(
+            Point::new(Px(10.0), Px(10.0)),
+            Point::new(Px(10.0), Px(0.0)),
+        )
+        .expect("scrolls");
+    assert_eq!(
+        offset_of(&presenter, strip).x,
+        Px(200.0),
+        "the second item is where it comes to rest"
+    );
+}
+
+#[test]
+fn a_proximity_container_comes_to_rest_on_the_nearest_position() {
+    // The same strip, but the container snaps only when it is near a position.
+    let css = STRIP_CSS.replace(
+        "scroll-snap-type:x mandatory",
+        "scroll-snap-type:x proximity",
+    );
+    let mut doc = styled(STRIP_HTML, &css);
+    let mut presenter = Presenter::default();
+    presenter.present(&mut doc, input()).expect("presents");
+    let strip = doc.element_by_id("strip").expect("exists");
+    presenter
+        .scroll(
+            Point::new(Px(10.0), Px(10.0)),
+            Point::new(Px(10.0), Px(0.0)),
+        )
+        .expect("scrolls");
+    assert_eq!(
+        offset_of(&presenter, strip).x,
+        Px(10.0),
+        "a proximity container moves freely while the scroll runs"
+    );
+    let (node, to) = presenter.settle(0.0).expect("comes to rest");
+    assert_eq!(node, strip);
+    assert_eq!(to.x, Px(0.0), "it comes back to where it came from");
+}

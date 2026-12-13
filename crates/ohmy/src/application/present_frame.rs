@@ -10,11 +10,12 @@ use std::sync::Arc;
 use crate::application::build_display_list::BuildListError;
 use crate::domain::binding::Binding;
 use crate::domain::display_list::DisplayList;
-use crate::domain::geometry::Point;
+use crate::domain::geometry::{Point, Px};
 use crate::domain::ids::NodeId;
 use crate::domain::resources::ResourceTable;
 use crate::domain::scroll::{Scrolled, scroll_target};
-use crate::domain::spatial::SpatialId;
+use crate::domain::snap::{Axis, ScrollKind, SnapContainer, clamp_to_snap, settle as snap_settle};
+use crate::domain::spatial::{SpatialId, SpatialKind, SpatialNode};
 use crate::domain::viewport::MediaFeatures;
 
 /// The engine side of presenting frames.
@@ -47,6 +48,9 @@ pub trait FrameEngine {
         &self,
     ) -> Result<crate::domain::build_report::DisplayListBuild, Self::Error>;
 }
+
+/// How long a scroll takes to reach a snap position, in seconds.
+const SNAP_DURATION: f64 = 0.25;
 
 /// What the caller knows about the frame it is about to paint.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -111,6 +115,7 @@ pub struct PresentStats {
 ///             resources: ResourceTable::new(),
 ///             diagnostics: Vec::new(),
 ///             bindings: Vec::new(),
+///             snap: Vec::new(),
 ///         })
 ///     }
 /// }
@@ -130,7 +135,61 @@ pub struct Presenter {
     current: Option<Arc<Frame>>,
     /// The opacity and transform transitions of the last build that are still running.
     bindings: Vec<Binding>,
+    /// The containers of the last build that snap, with the areas they snap to. A scroll of
+    /// one of them is clamped to the positions its areas align at.
+    snap: Vec<SnapContainer>,
+    /// The frame that scrolled last, the element that owns it, and the offset it came from.
+    last_scroll: Option<(SpatialId, NodeId, Point)>,
+    /// A scroll that is moving to a snap position.
+    settling: Option<Settling>,
     stats: PresentStats,
+}
+
+/// A scroll that is moving to a snap position.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Settling {
+    /// The frame that scrolls.
+    frame: SpatialId,
+    /// The element that owns it.
+    node: NodeId,
+    /// Where it came from.
+    from: Point,
+    /// Where it is going.
+    to: Point,
+    /// When it started, on the caller's clock.
+    start: f64,
+    /// How long it takes, in seconds.
+    duration: f64,
+}
+
+impl Settling {
+    /// How far along the scroll is at `now`, from 0 to 1.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the progress is a fraction, and the offsets it builds are f32"
+    )]
+    fn progress(&self, now: f64) -> f32 {
+        if self.duration <= 0.0 {
+            return 1.0;
+        }
+        let t = ((now - self.start) / self.duration).clamp(0.0, 1.0) as f32;
+        // The scroll eases out, so it slows as it arrives.
+        1.0 - (1.0 - t).powi(3)
+    }
+
+    /// True while the scroll is still moving at `now`.
+    fn is_running(&self, now: f64) -> bool {
+        now < self.start + self.duration
+    }
+
+    /// The offset at `now`.
+    fn offset_at(&self, now: f64) -> Point {
+        let t = self.progress(now);
+        Point::new(
+            Px((self.to.x.0 - self.from.x.0).mul_add(t, self.from.x.0)),
+            Px((self.to.y.0 - self.from.y.0).mul_add(t, self.from.y.0)),
+        )
+    }
 }
 
 impl Presenter {
@@ -155,7 +214,7 @@ impl Presenter {
             && let Some(frame) = &self.current
         {
             let frame = Arc::clone(frame);
-            if self.bindings.is_empty() {
+            if self.bindings.is_empty() && self.settling.is_none() {
                 return Ok(frame);
             }
             let next = self.rebind(input.now_seconds, true).unwrap_or(frame);
@@ -179,6 +238,7 @@ impl Presenter {
             .build_display_list()
             .map_err(BuildListError::Source)?;
         self.bindings = std::mem::take(&mut build.bindings);
+        self.snap = std::mem::take(&mut build.snap);
         build
             .list
             .validate_resources(&build.resources)
@@ -233,6 +293,16 @@ impl Presenter {
         if ended && stale_after {
             self.revision = None;
         }
+        // The scroll that is settling into a snap position moves the frame it scrolls in.
+        if let Some(settling) = self.settling {
+            let offset = settling.offset_at(now);
+            if placed.set_scroll_offset(settling.frame, offset).is_none() {
+                // The frame is gone, so the scroll has nowhere to go.
+                self.settling = None;
+            } else if !settling.is_running(now) {
+                self.settling = None;
+            }
+        }
         let flat = placed.resolved().into_owned();
         let frame = Arc::new(Frame {
             placed,
@@ -248,7 +318,10 @@ impl Presenter {
     fn apply_scroll(&mut self, moved: Scrolled) -> Option<(Scrolled, NodeId)> {
         let current = self.current.as_ref()?;
         let mut placed = current.placed.clone();
-        let to = placed.set_scroll_offset(moved.frame, moved.to)?;
+        // A container that snaps does not rest between its positions, so the offset the
+        // scroll asks for is pulled onto one.
+        let wanted = self.snapped(moved.frame, moved.to);
+        let to = placed.set_scroll_offset(moved.frame, wanted)?;
         let node = usize::try_from(moved.frame.0)
             .ok()
             .and_then(|i| placed.spatial().get(i))?
@@ -261,7 +334,68 @@ impl Presenter {
             revision: current.revision,
         }));
         self.stats.scrolls = self.stats.scrolls.saturating_add(1);
+        // A scroll of the user's own cancels the scroll that was settling into a position.
+        self.settling = None;
+        self.last_scroll = Some((moved.frame, node, moved.from));
         Some((Scrolled { to, ..moved }, node))
+    }
+
+    /// The offset the frame may reach: the offset the scroll asked for, pulled onto a snap
+    /// position when the container snaps.
+    fn snapped(&self, frame: SpatialId, wanted: Point) -> Point {
+        let Some(current) = self.current.as_ref() else {
+            return wanted;
+        };
+        let Some(container) = self.snap.iter().find(|c| c.frame == frame) else {
+            return wanted;
+        };
+        let Some(offset) = offset_of(current.placed.spatial(), frame) else {
+            return wanted;
+        };
+        Point::new(
+            clamp_to_snap(container, Axis::X, offset.x, wanted.x, ScrollKind::Relative),
+            clamp_to_snap(container, Axis::Y, offset.y, wanted.y, ScrollKind::Relative),
+        )
+    }
+
+    /// The offset the container that scrolled last comes to rest at, and the scroll that
+    /// takes it there.
+    ///
+    /// `None` when the container does not snap, or already rests on a position.
+    pub fn settle(&mut self, now: f64) -> Option<(NodeId, Point)> {
+        let (frame, node, from) = self.last_scroll?;
+        let container = self.snap.iter().find(|c| c.frame == frame)?;
+        let offset = offset_of(self.current.as_ref()?.placed.spatial(), frame)?;
+        let x = snap_settle(container, Axis::X, from.x, offset.x);
+        let y = snap_settle(container, Axis::Y, from.y, offset.y);
+        let to = Point::new(x.unwrap_or(offset.x), y.unwrap_or(offset.y));
+        if to == offset {
+            return None;
+        }
+        self.settling = Some(Settling {
+            frame,
+            node,
+            from: offset,
+            to,
+            start: now,
+            duration: SNAP_DURATION,
+        });
+        Some((node, to))
+    }
+
+    /// The offset the scroll that is settling into a snap position is at, and the element
+    /// that scrolls, so the engine can keep its own offset in step.
+    #[must_use]
+    pub fn settling_offset(&self, now: f64) -> Option<(NodeId, Point)> {
+        let settling = self.settling?;
+        Some((settling.node, settling.offset_at(now)))
+    }
+
+    /// True when the last build had a container that snaps, so a scroll of it may have to
+    /// come to rest on a position.
+    #[must_use]
+    pub const fn snaps(&self) -> bool {
+        !self.snap.is_empty()
     }
 
     /// True when the last resolve asked for another, so the caller should schedule a frame.
@@ -269,6 +403,7 @@ impl Presenter {
     pub const fn wants_frame(&self) -> bool {
         self.busy
             || !self.bindings.is_empty()
+            || self.settling.is_some()
             || (self.current.is_some() && self.revision.is_none())
     }
 
@@ -286,12 +421,24 @@ impl Presenter {
         self.busy = false;
         self.current = None;
         self.bindings.clear();
+        self.snap.clear();
+        self.last_scroll = None;
+        self.settling = None;
     }
 
     /// Work counters.
     #[must_use]
     pub const fn stats(&self) -> PresentStats {
         self.stats
+    }
+}
+
+/// The offset a scroll frame is at.
+fn offset_of(spatial: &[SpatialNode], frame: SpatialId) -> Option<Point> {
+    let node = spatial.get(usize::try_from(frame.0).ok()?)?;
+    match node.kind {
+        SpatialKind::Scroll { offset, .. } => Some(offset),
+        _ => None,
     }
 }
 
@@ -329,6 +476,7 @@ mod tests {
                 resources: ResourceTable::new(),
                 diagnostics: Vec::new(),
                 bindings: Vec::new(),
+                snap: Vec::new(),
             })
         }
     }
@@ -437,6 +585,7 @@ mod scroll_tests {
                 resources: ResourceTable::new(),
                 diagnostics: Vec::new(),
                 bindings: Vec::new(),
+                snap: Vec::new(),
             })
         }
     }

@@ -518,6 +518,27 @@ pub fn rows() -> Vec<Row> {
                 )
             },
         ),
+        row(
+            "`scroll-snap-type`",
+            "(scroll-snap-type: y mandatory)",
+            "T31 (scroll-snap)",
+            "the engine drops the declaration; the shim moves it to `--ohmy-scroll-snap-type`, which the display list builder reads to collect the snap areas of the container",
+            || moved_changes("scroll-snap-type", "y mandatory", "--ohmy-scroll-snap-type"),
+        ),
+        row(
+            "`scroll-snap-align`",
+            "(scroll-snap-align: center)",
+            "T31 (scroll-snap)",
+            "the shim moves the declaration to `--ohmy-scroll-snap-align`, which says how each area sits in the snapport",
+            || moved_changes("scroll-snap-align", "center", "--ohmy-scroll-snap-align"),
+        ),
+        row(
+            "`scroll-snap-stop: always`",
+            "(scroll-snap-stop: always)",
+            "T31 (scroll-snap)",
+            "the shim moves the declaration to `--ohmy-scroll-snap-stop`, which stops a scroll at the area it names",
+            || moved_changes("scroll-snap-stop", "always", "--ohmy-scroll-snap-stop"),
+        ),
     ]);
     rows
 }

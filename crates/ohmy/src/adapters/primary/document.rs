@@ -62,6 +62,8 @@ mod mount;
 mod observe_tests;
 #[cfg(test)]
 mod portable_tests;
+#[cfg(test)]
+mod scroll_snap_tests;
 mod scrollbars;
 mod slots;
 #[cfg(test)]

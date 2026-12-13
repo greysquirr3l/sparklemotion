@@ -74,4 +74,7 @@ pub struct DisplayListBuild {
     /// they animate has a stacking context, whatever its value now, so a frame can bind
     /// their values ([`DisplayList::bind`]) without a new list.
     pub bindings: Vec<crate::domain::binding::Binding>,
+    /// The containers of the document that snap, with the areas they snap to. A scroll of one
+    /// of them is clamped to the positions its areas align at.
+    pub snap: Vec<crate::domain::snap::SnapContainer>,
 }

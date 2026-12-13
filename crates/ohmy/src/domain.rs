@@ -50,6 +50,7 @@ pub mod scroll;
 pub mod scrollbar;
 pub mod shadow;
 pub mod slot;
+pub mod snap;
 pub mod spatial;
 pub mod split;
 pub mod stacking;

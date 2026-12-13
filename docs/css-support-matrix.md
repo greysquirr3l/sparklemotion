@@ -79,9 +79,9 @@ table names the task that carries each one.
   beta.6, so container queries cannot work through the engine whatever Stylo parses.
 - **`@starting-style`**: it parses once a preference is set, but Stylo only resolves the
   starting style under its `gecko` feature, so in the servo build it has no effect.
-- **`accent-color`, `field-sizing`, `scroll-padding-*`, `scroll-timeline-name`,
-  `view-timeline-name`, `timeline-scope`, the `animation-range` shorthand**: gecko-only in
-  Stylo 0.22 through 0.25, so the servo build drops them.
+- **`accent-color`, `field-sizing`, `scroll-padding-*`, `scroll-snap-*`,
+  `scroll-timeline-name`, `view-timeline-name`, `timeline-scope`, the `animation-range`
+  shorthand**: gecko-only in Stylo 0.22 through 0.25, so the servo build drops them.
 - **`:focus-within`, `:focus-visible`, `:placeholder-shown`, `:user-valid`, `:user-invalid`,
   `:popover-open`**: hard-coded to never match in Blitz beta.4. Beta.5 and beta.6 add a real
   `:focus-within` (the `FOCUS_WITHIN` state bit); the other five stay false.
@@ -121,9 +121,9 @@ Outside the generated table, these are known and not being chased:
 ## Matrix
 
 <!-- matrix:start -->
-Totals with the shim: 46 supported, 4 parsed-but-ignored, 6 unsupported, 2 unknown.
+Totals with the shim: 49 supported, 4 parsed-but-ignored, 6 unsupported, 2 unknown.
 
-Totals for the engine alone: 28 supported, 13 parsed-but-ignored, 15 unsupported, 2 unknown.
+Totals for the engine alone: 28 supported, 13 parsed-but-ignored, 18 unsupported, 2 unknown.
 
 | Feature | Engine | With the shim | `@supports` probe | Engine answer | Answer with the shim | Gap owner | Evidence |
 |---|---|---|---|---|---|---|---|
@@ -178,6 +178,9 @@ Totals for the engine alone: 28 supported, 13 parsed-but-ignored, 15 unsupported
 | `attr()` | supported | supported | `(content: attr(data-x))` | true; honest | true; honest | - | `content: attr(data-x)` gives the span a width |
 | `clamp()`/`min()`/`max()`/`calc()` with units | supported | supported | `(width: clamp(10px, 50vw, 300px))` | true; honest | true; honest | - | four widths resolve to 300, 100, 100 and 180 |
 | `<video>` with a poster | unknown (only the box size is observable; poster painting is a T08/T09 concern) | unknown (only the box size is observable; poster painting is a T08/T09 concern) | - | n/a | n/a | T08 | a 100x50 box is laid out; the poster image is not observable through the API |
+| `scroll-snap-type` | unsupported | supported | `(scroll-snap-type: y mandatory)` | false; honest | true; honest | - | the engine drops the declaration; the shim moves it to `--ohmy-scroll-snap-type`, which the display list builder reads to collect the snap areas of the container |
+| `scroll-snap-align` | unsupported | supported | `(scroll-snap-align: center)` | false; honest | true; honest | - | the shim moves the declaration to `--ohmy-scroll-snap-align`, which says how each area sits in the snapport |
+| `scroll-snap-stop: always` | unsupported | supported | `(scroll-snap-stop: always)` | false; honest | true; honest | - | the shim moves the declaration to `--ohmy-scroll-snap-stop`, which stops a scroll at the area it names |
 | CSS nesting | supported | supported | `selector(&)` | true; honest | true; honest | - | `&.n` nested in `#t` raises the box |
 | `@starting-style` | unsupported | supported | - | n/a | n/a | - | opacity transitions from the starting value, half way at 0.5s |
 | nested `@starting-style` | unsupported | supported | - | n/a | n/a | - | same, with the rule nested inside `#t` |

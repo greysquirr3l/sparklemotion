@@ -11,6 +11,7 @@ use crate::application::build_display_list::BuildListError;
 use crate::application::present_frame::{Frame, FrameInput, PresentStats, Presenter};
 use crate::domain::geometry::Point;
 use crate::domain::viewport::MediaFeatures;
+use std::time::Duration;
 
 use super::DocumentEvent;
 use super::events::{DomEventKind, Handler, Handlers};
@@ -35,6 +36,10 @@ pub(super) use observe::Observers;
 pub use observe::{IntersectionEntry, IntersectionOptions, ObserverId};
 pub(super) use pointer::Pointer;
 
+/// How long a scroll has to be still before the container it is in comes to rest on a snap
+/// position.
+const SCROLL_IDLE: Duration = Duration::from_millis(120);
+
 /// The engine document behind an [`HtmlDocument`](super::HtmlDocument), in its own entity so a
 /// [`DocumentHandle`](super::DocumentHandle) can read and edit it without the view.
 pub struct DocumentModel {
@@ -48,6 +53,9 @@ pub struct DocumentModel {
     revision: u64,
     /// When the first frame was asked for, on GPUI's clock (which tests advance by hand).
     epoch: Option<Instant>,
+    /// When the last scroll has been still long enough for the container it is in to come to
+    /// rest on a snap position.
+    settle_at: Option<Instant>,
     pointer: Pointer,
     focus: Focus,
     drag: Drag,
@@ -125,6 +133,7 @@ impl DocumentModel {
             presenter: Presenter::default(),
             revision: 0,
             epoch: None,
+            settle_at: None,
             pointer: Pointer::default(),
             focus: Focus::default(),
             drag: Drag::default(),
@@ -229,6 +238,18 @@ impl DocumentModel {
         let before = self.presenter.stats().builds;
         let result = self.presenter.present(&mut self.engine, input);
         let built = self.presenter.stats().builds != before;
+        // A container that snaps comes to rest once the scroll has been still long enough.
+        // The scroll that takes it there is animated, so the engine's offset follows the
+        // animation and not the position it is heading for.
+        if self.settle_at.is_some_and(|at| now >= at) {
+            self.settle_at = None;
+            if self.presenter.settle(input.now_seconds).is_some() {
+                cx.notify();
+            }
+        }
+        if let Some((node, offset)) = self.presenter.settling_offset(input.now_seconds) {
+            self.sync_offset(node, offset, cx);
+        }
         // The engine counts what its resolve and build cost; the paint layers are counted by
         // the painter, which owns them.
         self.present_cost = self.engine.take_layer_cost();
@@ -277,13 +298,11 @@ impl DocumentModel {
         node: crate::domain::ids::NodeId,
         cx: &mut Context<'_, Self>,
     ) {
-        let synced = if self.engine.root() == Some(node) {
-            self.engine.scroll_viewport_to(moved.to).map(drop)
-        } else {
-            self.engine.scroll_to(node, moved.to).map(drop)
-        };
-        if let Err(error) = synced {
-            cx.emit(DocumentEvent::Failed(error.to_string()));
+        self.sync_offset(node, moved.to, cx);
+        // The scroll has to be still before the container comes to rest on a snap position. A
+        // document that does not snap needs no timer, and asks for no extra frames.
+        if self.presenter.snaps() {
+            self.settle_at = Some(cx.background_executor().now() + SCROLL_IDLE);
         }
         // Scroll-linked animations and elements placed against an anchor follow the offset, so
         // the moved frame is not enough.
@@ -292,6 +311,23 @@ impl DocumentModel {
         }
         self.observe();
         cx.notify();
+    }
+
+    /// Tells the engine where a frame is scrolled to, so its layout follows the offset.
+    fn sync_offset(
+        &mut self,
+        node: crate::domain::ids::NodeId,
+        to: Point,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let synced = if self.engine.root() == Some(node) {
+            self.engine.scroll_viewport_to(to).map(drop)
+        } else {
+            self.engine.scroll_to(node, to).map(drop)
+        };
+        if let Err(error) = synced {
+            cx.emit(DocumentEvent::Failed(error.to_string()));
+        }
     }
 
     /// The height of the document laid out for `media`, in CSS pixels.
@@ -376,7 +412,7 @@ impl DocumentModel {
 
     /// True while an animation runs or a resource is still to be taken in.
     pub(super) const fn wants_frame(&self) -> bool {
-        self.presenter.wants_frame()
+        self.presenter.wants_frame() || self.settle_at.is_some()
     }
 
     /// Work done so far.

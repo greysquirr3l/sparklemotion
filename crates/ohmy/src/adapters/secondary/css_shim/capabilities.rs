@@ -89,7 +89,7 @@ impl Capability {
             }
             Self::ScrollDrivenAnimations | Self::StartingStyle => "T14 (css-animations)",
             Self::PositionSticky | Self::ScrollPadding => "T12 (document-input)",
-            Self::ScrollSnap => "T12 (document-input), known gap",
+            Self::ScrollSnap => "T31 (scroll-snap)",
             Self::Counters | Self::TextWrap => "T08 (display-list builder), known gap",
             Self::ContainerQueries => "an optional container-query polyfill, known gap",
         }
@@ -132,6 +132,7 @@ impl Default for Capabilities {
             .with(Capability::FieldSizing, true)
             .with(Capability::ScrollDrivenAnimations, true)
             .with(Capability::StartingStyle, true)
+            .with(Capability::ScrollSnap, true)
     }
 }
 

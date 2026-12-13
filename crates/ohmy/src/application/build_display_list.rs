@@ -50,6 +50,7 @@ pub enum BuildListError<E> {
 ///             resources: ResourceTable::new(),
 ///             diagnostics: Vec::new(),
 ///             bindings: Vec::new(),
+///             snap: Vec::new(),
 ///         })
 ///     }
 /// }
@@ -101,6 +102,7 @@ mod tests {
             resources: ResourceTable::new(),
             diagnostics: Vec::new(),
             bindings: Vec::new(),
+            snap: Vec::new(),
         }
     }
 
