@@ -296,7 +296,7 @@ document takes it from `EngineOptions::capabilities`, and `css_capabilities()` r
 | `ScrollDrivenAnimations` | `scroll-timeline-*`, `view-timeline-*`, `timeline-scope`, `animation-range*`, `animation-timeline: scroll()` / `view()` / a named timeline | true | T14 (css-animations) |
 | `StartingStyle` | `@starting-style` | true | T14 |
 | `PositionSticky` | `position: sticky` | true in `HtmlDocument` | T12 (document-input) |
-| `ScrollPadding` | `scroll-padding*`, `scroll-margin*` | true in `HtmlDocument` (`scroll-padding-top` of the document) | T12 |
+| `ScrollPadding` | `scroll-padding*`, `scroll-margin*` | true in `HtmlDocument` (`scroll-padding-top` of the document, and the snapport of a snapping container) | T12 |
 | `ScrollSnap` | `scroll-snap-type`, `scroll-snap-align`, `scroll-snap-stop` | true | T31 (scroll-snap) |
 | `AccentColor` | `accent-color` | true | T13 |
 | `FieldSizing` | `field-sizing` (`content`: the engine sets the field's `height` from its text after the cascade, clamped by `min-height` and `max-height`) | true | T13 |

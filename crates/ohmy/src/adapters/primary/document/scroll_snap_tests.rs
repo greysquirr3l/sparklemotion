@@ -197,6 +197,24 @@ fn a_programmatic_scroll_takes_the_position_nearest_to_it() {
 }
 
 #[test]
+fn a_container_with_scroll_padding_rests_with_the_padding_clear() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(
+        &mut cx,
+        LONG_STRIP,
+        "#strip{height:100px;overflow-y:auto;scroll-snap-type:y mandatory;\
+         scroll-padding-top:20px}\
+         #one,#two,#three{height:100px;background:#c0d8f0;scroll-snap-align:start}",
+    );
+    wheel(vcx, 50.0, 50.0, 10.0);
+    assert_eq!(
+        top_of(&page, vcx, "two"),
+        20.0,
+        "the item comes to rest below the scroll padding"
+    );
+}
+
+#[test]
 fn a_container_that_does_not_snap_asks_for_no_frames_after_a_scroll() {
     let mut cx = TestAppContext::single();
     let (page, vcx) = open(

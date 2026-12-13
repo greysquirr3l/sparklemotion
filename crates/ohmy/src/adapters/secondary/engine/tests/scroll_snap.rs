@@ -47,6 +47,74 @@ fn a_container_that_snaps_collects_its_areas() {
 }
 
 #[test]
+fn a_container_with_scroll_padding_has_a_smaller_snapport() {
+    let doc = styled(
+        STRIP_HTML,
+        "html,body{margin:0}#strip{display:flex;width:200px;height:200px;\
+         overflow:auto;scroll-snap-type:x mandatory;scroll-padding-left:30px}\
+         .item{flex:none;width:200px;height:100px;background:#c0d8f0;scroll-snap-align:start}",
+    );
+    let build = doc.build_display_list().expect("builds");
+    let container = build.snap.first().expect("a snapping container");
+    assert_eq!(
+        container.snapport.origin.x,
+        Px(30.0),
+        "the snapport starts after the padding"
+    );
+    assert_eq!(
+        container.snapport.size.width,
+        Px(170.0),
+        "and is that much narrower"
+    );
+    let positions = container.positions(Axis::X);
+    assert_eq!(
+        positions.len(),
+        1,
+        "the first item cannot reach the start of the snapport"
+    );
+    assert_eq!(
+        positions[0].0,
+        Px(170.0),
+        "and the second sits at the start of the snapport"
+    );
+}
+
+#[test]
+fn a_container_reads_the_scroll_padding_shorthand() {
+    let doc = styled(
+        STRIP_HTML,
+        "html,body{margin:0}#strip{display:flex;width:200px;height:200px;\
+         overflow:auto;scroll-snap-type:x mandatory;scroll-padding:10px 20px}\
+         .item{flex:none;width:200px;height:100px;background:#c0d8f0;scroll-snap-align:start}",
+    );
+    let build = doc.build_display_list().expect("builds");
+    let container = build.snap.first().expect("a snapping container");
+    assert_eq!(container.snapport.origin.x, Px(20.0), "left and right");
+    assert_eq!(container.snapport.origin.y, Px(10.0), "top and bottom");
+    assert_eq!(container.snapport.size.width, Px(160.0));
+    assert_eq!(container.snapport.size.height, Px(180.0));
+}
+
+#[test]
+fn a_longhand_overrides_the_scroll_padding_shorthand() {
+    let doc = styled(
+        STRIP_HTML,
+        "html,body{margin:0}#strip{display:flex;width:200px;height:200px;\
+         overflow:auto;scroll-snap-type:x mandatory;scroll-padding:10px;\
+         scroll-padding-left:40px}\
+         .item{flex:none;width:200px;height:100px;background:#c0d8f0;scroll-snap-align:start}",
+    );
+    let build = doc.build_display_list().expect("builds");
+    let container = build.snap.first().expect("a snapping container");
+    assert_eq!(container.snapport.origin.x, Px(40.0), "the longhand wins");
+    assert_eq!(
+        container.snapport.origin.y,
+        Px(10.0),
+        "the shorthand still gives the top"
+    );
+}
+
+#[test]
 fn a_document_that_does_not_snap_collects_nothing() {
     let doc = styled(
         STRIP_HTML,

@@ -19,7 +19,7 @@ fn container(strictness: SnapType, targets: Vec<SnapTarget>) -> SnapContainer {
     SnapContainer {
         node: NodeId(1),
         frame: SpatialId(1),
-        size: Size::new(Px(100.0), Px(100.0)),
+        snapport: Rect::from_xywh(0.0, 0.0, 100.0, 100.0),
         max: Size::new(Px(1000.0), Px(1000.0)),
         x: SnapType::None,
         y: strictness,
@@ -210,6 +210,44 @@ fn the_two_axes_snap_independently() {
     assert_eq!(
         clamp_to_snap(&c, Axis::Y, Px(0.0), Px(10.0), ScrollKind::Relative),
         Px(100.0)
+    );
+}
+
+#[test]
+fn a_padded_snapport_moves_the_positions() {
+    let mut c = container(
+        SnapType::Mandatory,
+        vec![
+            target(2, 0.0, SnapAlign::Start, SnapStop::Normal),
+            target(3, 100.0, SnapAlign::Start, SnapStop::Normal),
+        ],
+    );
+    // The snapport starts 20px down and is 80px tall.
+    c.snapport = Rect::from_xywh(0.0, 20.0, 100.0, 80.0);
+    let positions = c.positions(Axis::Y);
+    assert_eq!(
+        positions.len(),
+        1,
+        "the first area cannot reach the start of the snapport"
+    );
+    assert_eq!(
+        positions[0].0,
+        Px(80.0),
+        "and the second sits at the start of the snapport"
+    );
+}
+
+#[test]
+fn a_centred_area_sits_in_the_middle_of_a_padded_snapport() {
+    let mut c = container(
+        SnapType::Mandatory,
+        vec![target(2, 200.0, SnapAlign::Center, SnapStop::Normal)],
+    );
+    c.snapport = Rect::from_xywh(0.0, 20.0, 100.0, 80.0);
+    // The area spans 200 to 300, its centre is 250, and the snapport's centre is 20 + 40.
+    assert_eq!(
+        clamp_to_snap(&c, Axis::Y, Px(0.0), Px(0.0), ScrollKind::Absolute),
+        Px(190.0)
     );
 }
 

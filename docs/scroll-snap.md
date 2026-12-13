@@ -50,6 +50,9 @@ See [the CSS shim](css-shim.md) for how that works, and
 - A position the container **cannot reach** is ignored. A position outside the scroll range
   is not a position, and a mandatory container with no reachable position behaves as if it
   had `scroll-snap-type: none`.
+- The **snapport** is the scrollport less the `scroll-padding` on each side, so an area
+  comes to rest with the padding clear. The shorthand gives top, right, bottom and left,
+  and a longhand overrides the side it names.
 
 ## How a scroll comes to rest
 
@@ -58,7 +61,8 @@ See [the CSS shim](css-shim.md) for how that works, and
 2. **The display list builder** (`engine/display_list/snap.rs`) reads them back from the
    computed style, finds the scroll containers of the document, and collects the areas under
    each of them. It knows the geometry of every box and the scroll range of every frame, so
-   it can work out where each area sits when the container is scrolled to it.
+   it can work out where each area sits when the container is scrolled to it. It reads the
+   `scroll-padding` of each container too, and insets its snapport by it.
 3. **The presenter** (`application/present_frame.rs`) holds the containers and clamps every
    scroll. A scroll that moves — a wheel, a key, a trackpad — is relative: a mandatory
    container is pulled onto its next position as the scroll happens, and a proximity
@@ -86,12 +90,13 @@ scroll always snaps the same way and a test can say what it will do without a wi
   a position when the scroll ends close enough to one, roughly within half the gap between
   two positions. ohmy always rests on the nearest one, so a scroll that ends in the middle of
   a long stretch still moves.
-- **The snapport is the scrollport.** Chrome reduces the snapport by `scroll-padding`, which
-  ohmy reads for the document's own scroll but not yet for snapping.
 - **The WPT scroll-snap tests are not in the conformance harness.** They are script-driven
   (`scrollBy`, `scrollTo`, and a check of `scrollTop`), and the harness compares rendered
   pixels, so the folder cannot be imported as it stands. The numbers those tests expect are
   written out as Rust tests instead.
+- **The logical `scroll-padding` names are not read.** `scroll-padding-block` and
+  `scroll-padding-inline` are ignored; the physical names and the shorthand are read. A
+  padding in a unit other than pixels is read as no padding.
 
 ## Where the code is
 
@@ -107,13 +112,16 @@ scroll always snaps the same way and a test can say what it will do without a wi
 ## Tests
 
 - `crates/ohmy/src/domain/snap/tests.rs` — the rules: one position per scroll, the barrier,
-  the nearest position, the axes apart, and the positions a container cannot reach.
+  the nearest position, the axes apart, the positions a container cannot reach, and the
+  snapport a padded container uses.
 - `crates/ohmy/src/adapters/secondary/engine/tests/scroll_snap.rs` — the collector: which
-  areas belong to which container, a carousel that advances one item per scroll, and a scroll
-  to a place that takes the nearest position and passes over the barrier.
+  areas belong to which container, a carousel that advances one item per scroll, a scroll
+  to a place that takes the nearest position and passes over the barrier, and the snapport
+  a container with `scroll-padding` gets.
 - `crates/ohmy/src/adapters/primary/document/scroll_snap_tests.rs` — the same in a window: the
-  End key takes the container to its last position, and `scroll_to` takes the position
-  nearest to the place it was given.
+  End key takes the container to its last position, `scroll_to` takes the position
+  nearest to the place it was given, and a container with `scroll-padding` comes to rest
+  with the padding clear.
 - `crates/ohmy/src/adapters/secondary/engine/tests/matrix/rows_values.rs` — the three
   properties reach the computed style through the shim, and `@supports` answers for them
   truthfully.

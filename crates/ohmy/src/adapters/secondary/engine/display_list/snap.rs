@@ -28,6 +28,16 @@ const TYPE: &str = "--ohmy-scroll-snap-type";
 const ALIGN: &str = "--ohmy-scroll-snap-align";
 /// The custom property the shim moved `scroll-snap-stop` to.
 const STOP: &str = "--ohmy-scroll-snap-stop";
+/// The custom property the shim moved the `scroll-padding` shorthand to.
+const PADDING: &str = "--ohmy-scroll-padding";
+/// The custom property the shim moved `scroll-padding-top` to.
+const PADDING_TOP: &str = "--ohmy-scroll-padding-top";
+/// The custom property the shim moved `scroll-padding-right` to.
+const PADDING_RIGHT: &str = "--ohmy-scroll-padding-right";
+/// The custom property the shim moved `scroll-padding-bottom` to.
+const PADDING_BOTTOM: &str = "--ohmy-scroll-padding-bottom";
+/// The custom property the shim moved `scroll-padding-left` to.
+const PADDING_LEFT: &str = "--ohmy-scroll-padding-left";
 
 /// How a container snaps on each axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,6 +116,84 @@ fn declared_type(doc: &BaseDocument, node: NodeId) -> Snapping {
     parse_type(&doc.resolved_style_value(node, TYPE))
 }
 
+/// How much of a scrollport the snapport keeps clear on each side: the `scroll-padding` of a
+/// scroll container.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Padding {
+    /// Above the snapport.
+    top: f32,
+    /// Right of the snapport.
+    right: f32,
+    /// Below the snapport.
+    bottom: f32,
+    /// Left of the snapport.
+    left: f32,
+}
+
+/// A computed length such as `12px`, in CSS pixels; anything else is 0.
+fn px(value: &str) -> f32 {
+    value
+        .trim()
+        .strip_suffix("px")
+        .and_then(|v| v.trim().parse::<f32>().ok())
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0)
+}
+
+/// The lengths of a computed length value, in CSS pixels.
+fn lengths(value: &str) -> Vec<f32> {
+    value.split_whitespace().map(px).collect()
+}
+
+/// The `scroll-padding` of a scroll container.
+///
+/// The shim moves the shorthand and the longhands to custom properties, so a container that
+/// sets the shorthand and one that overrides a side of it are both read. The shorthand gives
+/// one, two, three or four lengths: top, right, bottom and left.
+fn padding(doc: &BaseDocument, node: NodeId) -> Padding {
+    let shorthand = lengths(&doc.resolved_style_value(node, PADDING));
+    let side = |index: usize| -> Option<f32> {
+        match shorthand.len() {
+            0 => None,
+            1 => shorthand.first().copied(),
+            2 => match index {
+                0 | 2 => shorthand.first().copied(),
+                _ => shorthand.get(1).copied(),
+            },
+            3 => match index {
+                0 => shorthand.first().copied(),
+                2 => shorthand.get(2).copied(),
+                _ => shorthand.get(1).copied(),
+            },
+            _ => shorthand.get(index).copied(),
+        }
+    };
+    let longhand = |name: &str| -> Option<f32> {
+        let value = doc.resolved_style_value(node, name);
+        (!value.trim().is_empty()).then(|| px(&value))
+    };
+    Padding {
+        top: longhand(PADDING_TOP).or_else(|| side(0)).unwrap_or(0.0),
+        right: longhand(PADDING_RIGHT).or_else(|| side(1)).unwrap_or(0.0),
+        bottom: longhand(PADDING_BOTTOM).or_else(|| side(2)).unwrap_or(0.0),
+        left: longhand(PADDING_LEFT).or_else(|| side(3)).unwrap_or(0.0),
+    }
+}
+
+/// The snapport of a container: its scrollport less the `scroll-padding` on each side.
+///
+/// The snapport is in the coordinates of the container's content, so its origin says how far
+/// it sits from the start of the scrollport.
+fn snapport(scrollport: Rect, padding: Padding) -> Rect {
+    Rect::new(
+        Point::new(Px(padding.left), Px(padding.top)),
+        Size::new(
+            Px((scrollport.size.width.0 - padding.left - padding.right).max(0.0)),
+            Px((scrollport.size.height.0 - padding.top - padding.bottom).max(0.0)),
+        ),
+    )
+}
+
 /// The alignment the element declares: the vertical axis and the horizontal one.
 fn declared_align(doc: &BaseDocument, node: NodeId) -> (SnapAlign, SnapAlign) {
     parse_align(&doc.resolved_style_value(node, ALIGN))
@@ -152,7 +240,7 @@ pub(super) fn collect(ctx: &Ctx<'_>) -> Vec<SnapContainer> {
         containers.push(SnapContainer {
             node: *node,
             frame: *frame,
-            size: scrollport.size,
+            snapport: snapport(*scrollport, padding(ctx.doc, element.id)),
             max: *range,
             x: snapping.x,
             y: snapping.y,

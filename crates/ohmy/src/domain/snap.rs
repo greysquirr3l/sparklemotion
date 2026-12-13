@@ -93,19 +93,33 @@ pub struct SnapTarget {
 }
 
 impl SnapTarget {
-    /// The offset at which the area is aligned in a snapport of `size`, or `None` when it is
-    /// not a snap area on that axis.
+    /// The offset at which the area is aligned in `snapport`, or `None` when it is not a
+    /// snap area on that axis.
+    ///
+    /// The snapport is in the coordinates of the container's content, so its origin says how
+    /// far the snapport sits from the start of the scrollport. That is what `scroll-padding`
+    /// moves it by, and what the area has to clear to be aligned.
     #[must_use]
-    pub fn aligned_offset(&self, axis: Axis, size: Px) -> Option<Px> {
-        let (align, (start, end)) = match axis {
-            Axis::X => (self.x, (self.area.origin.x, self.area.right())),
-            Axis::Y => (self.y, (self.area.origin.y, self.area.bottom())),
+    pub fn aligned_offset(&self, axis: Axis, snapport: Rect) -> Option<Px> {
+        let (align, (start, end), (port_start, port_size)) = match axis {
+            Axis::X => (
+                self.x,
+                (self.area.origin.x, self.area.right()),
+                (snapport.origin.x, snapport.size.width),
+            ),
+            Axis::Y => (
+                self.y,
+                (self.area.origin.y, self.area.bottom()),
+                (snapport.origin.y, snapport.size.height),
+            ),
         };
         match align {
             SnapAlign::None => None,
-            SnapAlign::Start => Some(start),
-            SnapAlign::Center => Some(Px(size.0.mul_add(-0.5, f32::midpoint(start.0, end.0)))),
-            SnapAlign::End => Some(Px(end.0 - size.0)),
+            SnapAlign::Start => Some(Px(start.0 - port_start.0)),
+            SnapAlign::Center => Some(Px(
+                port_size.0.mul_add(-0.5, f32::midpoint(start.0, end.0)) - port_start.0
+            )),
+            SnapAlign::End => Some(Px(end.0 - port_start.0 - port_size.0)),
         }
     }
 }
@@ -117,8 +131,10 @@ pub struct SnapContainer {
     pub node: NodeId,
     /// The scroll frame the container scrolls in.
     pub frame: SpatialId,
-    /// The size of its snapport on each axis.
-    pub size: Size,
+    /// Its snapport, in the coordinates of the container's content: the scrollport less the
+    /// `scroll-padding` on each side. Its origin says how far the snapport sits from the
+    /// start of the scrollport.
+    pub snapport: Rect,
     /// The largest offset it can scroll to on each axis. A snap position outside the range is
     /// unreachable, and the container ignores it.
     pub max: Size,
@@ -144,8 +160,8 @@ impl SnapContainer {
     #[must_use]
     pub const fn size_on(&self, axis: Axis) -> Px {
         match axis {
-            Axis::X => self.size.width,
-            Axis::Y => self.size.height,
+            Axis::X => self.snapport.size.width,
+            Axis::Y => self.snapport.size.height,
         }
     }
 
@@ -162,14 +178,13 @@ impl SnapContainer {
     /// belongs to.
     #[must_use]
     pub fn positions(&self, axis: Axis) -> Vec<(Px, NodeId)> {
-        let size = self.size_on(axis);
         let max = self.max_on(axis);
         let mut positions: Vec<(Px, NodeId)> = self
             .targets
             .iter()
             .filter_map(|target| {
                 target
-                    .aligned_offset(axis, size)
+                    .aligned_offset(axis, self.snapport)
                     .map(|offset| (offset, target.node))
             })
             // A position the container cannot scroll to is unreachable, and it ignores it.
@@ -182,12 +197,11 @@ impl SnapContainer {
     /// The offsets of the areas a scroll may not pass over, smallest first.
     #[must_use]
     pub fn barriers(&self, axis: Axis) -> Vec<Px> {
-        let size = self.size_on(axis);
         let mut barriers: Vec<Px> = self
             .targets
             .iter()
             .filter(|target| target.stop == SnapStop::Always)
-            .filter_map(|target| target.aligned_offset(axis, size))
+            .filter_map(|target| target.aligned_offset(axis, self.snapport))
             .collect();
         barriers.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         barriers
@@ -271,7 +285,7 @@ fn barrier_between(
 /// let container = SnapContainer {
 ///     node: NodeId(1),
 ///     frame: SpatialId(1),
-///     size: ohmy::domain::geometry::Size::new(Px(100.0), Px(100.0)),
+///     snapport: Rect::from_xywh(0.0, 0.0, 100.0, 100.0),
 ///     max: ohmy::domain::geometry::Size::new(Px(1000.0), Px(1000.0)),
 ///     x: SnapType::None,
 ///     y: SnapType::Mandatory,
@@ -357,7 +371,7 @@ pub fn clamp_to_snap(
 /// direction of travel when the container ended where it started.
 ///
 /// ```
-/// use ohmy::domain::geometry::{Px, Rect, Size};
+/// use ohmy::domain::geometry::{Px, Rect};
 /// use ohmy::domain::ids::NodeId;
 /// use ohmy::domain::snap::{Axis, SnapAlign, SnapContainer, SnapStop, SnapTarget, SnapType};
 /// use ohmy::domain::spatial::SpatialId;
@@ -365,8 +379,8 @@ pub fn clamp_to_snap(
 /// let container = SnapContainer {
 ///     node: NodeId(1),
 ///     frame: SpatialId(1),
-///     size: Size::new(Px(100.0), Px(100.0)),
-///     max: Size::new(Px(1000.0), Px(1000.0)),
+///     snapport: Rect::from_xywh(0.0, 0.0, 100.0, 100.0),
+///     max: ohmy::domain::geometry::Size::new(Px(1000.0), Px(1000.0)),
 ///     x: SnapType::None,
 ///     y: SnapType::Proximity,
 ///     targets: vec![
