@@ -2,22 +2,13 @@
 
 use gpui::Context;
 
+use crate::adapters::secondary::engine::computed::scroll_padding;
 use crate::domain::geometry::{Point, Px, Rect};
 use crate::domain::ids::NodeId;
 use crate::domain::scroll::{ScrollState, scroll_state};
 use crate::domain::spatial::SpatialKind;
 
 use super::DocumentModel;
-
-/// A computed length such as `12px`, in CSS pixels; anything else is 0.
-fn px(value: &str) -> f32 {
-    value
-        .trim()
-        .strip_suffix("px")
-        .and_then(|v| v.trim().parse::<f32>().ok())
-        .filter(|v| v.is_finite())
-        .unwrap_or(0.0)
-}
 
 impl DocumentModel {
     /// The viewport of the last frame, in CSS pixels.
@@ -38,19 +29,10 @@ impl DocumentModel {
         scroll_state(frame.placed.spatial(), node)
     }
 
-    /// The document's `scroll-padding-top`. The engine does not keep `scroll-padding`, so the CSS
-    /// shim moves it to `--ohmy-scroll-padding-top` (or the shorthand's first value).
+    /// The document's `scroll-padding-top`. The engine does not keep `scroll-padding`, so the
+    /// CSS shim moves it to a custom property, and the engine reads the padding from those.
     fn scroll_padding_top(&self, root: NodeId) -> f32 {
-        let read = |name: &str| {
-            self.engine
-                .computed_style(root, name)
-                .ok()
-                .and_then(|v| v.split_whitespace().next().map(px))
-        };
-        read("--ohmy-scroll-padding-top")
-            .filter(|v| *v > 0.0)
-            .or_else(|| read("--ohmy-scroll-padding"))
-            .unwrap_or(0.0)
+        scroll_padding(|name| self.engine.computed_style(root, name).unwrap_or_default()).top
     }
 
     /// Scrolls the document so `node` is in view, keeping `scroll-padding-top` clear above it,
@@ -88,16 +70,5 @@ impl DocumentModel {
         {
             self.scrolled(moved, owner, cx);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::px;
-
-    #[test]
-    fn lengths_parse_from_computed_px() {
-        assert!((px("12px") - 12.0).abs() < f32::EPSILON);
-        assert!(px("auto").abs() < f32::EPSILON);
     }
 }

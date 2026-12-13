@@ -115,6 +115,52 @@ fn a_longhand_overrides_the_scroll_padding_shorthand() {
 }
 
 #[test]
+fn a_container_reads_the_logical_scroll_padding_names() {
+    let doc = styled(
+        STRIP_HTML,
+        "html,body{margin:0}#strip{display:flex;width:200px;height:200px;\
+         overflow:auto;scroll-snap-type:x mandatory;scroll-padding-inline-start:30px;\
+         scroll-padding-block:7px 9px}\
+         .item{flex:none;width:200px;height:100px;background:#c0d8f0;scroll-snap-align:start}",
+    );
+    let build = doc.build_display_list().expect("builds");
+    let container = build.snap.first().expect("a snapping container");
+    assert_eq!(
+        container.snapport.origin.x,
+        Px(30.0),
+        "the inline start is the left in a horizontal writing mode"
+    );
+    assert_eq!(
+        container.snapport.origin.y,
+        Px(7.0),
+        "the block start is the top"
+    );
+    assert_eq!(
+        container.snapport.size.height,
+        Px(184.0),
+        "and the block end takes 9 more off the bottom"
+    );
+}
+
+#[test]
+fn a_physical_longhand_wins_over_a_logical_one() {
+    let doc = styled(
+        STRIP_HTML,
+        "html,body{margin:0}#strip{display:flex;width:200px;height:200px;\
+         overflow:auto;scroll-snap-type:x mandatory;scroll-padding-top:5px;\
+         scroll-padding-block-start:9px}\
+         .item{flex:none;width:200px;height:100px;background:#c0d8f0;scroll-snap-align:start}",
+    );
+    let build = doc.build_display_list().expect("builds");
+    let container = build.snap.first().expect("a snapping container");
+    assert_eq!(
+        container.snapport.origin.y,
+        Px(5.0),
+        "the physical longhand wins, because which was written last is lost"
+    );
+}
+
+#[test]
 fn a_document_that_does_not_snap_collects_nothing() {
     let doc = styled(
         STRIP_HTML,

@@ -308,8 +308,9 @@ When an owning task lands its behaviour, it flips the default in `Capabilities::
 adds a test that the `@supports` answer is now true and the behaviour works. A capability that
 only the document view provides (sticky positioning resolves when the view paints, focus
 scrolling is the view's) is flipped in `HtmlDocument::capabilities()` instead, so a bare
-`EngineDocument`, whose own geometry does not include it, keeps answering false. The view reads
-`scroll-padding-top` from the property the shim moves it to, `--ohmy-scroll-padding-top`.
+`EngineDocument`, whose own geometry does not include it, keeps answering false. The view reads the
+document's `scroll-padding-top` from the custom properties the shim moves the padding to,
+so the shorthand and the logical names are read as well as the longhand.
 `engine::tests::matrix` renders the support matrix for the engine alone and with the shim, and
 fails on any `@supports` answer that claims support the engine and ohmy lack.
 

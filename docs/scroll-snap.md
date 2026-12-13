@@ -52,7 +52,8 @@ See [the CSS shim](css-shim.md) for how that works, and
   had `scroll-snap-type: none`.
 - The **snapport** is the scrollport less the `scroll-padding` on each side, so an area
   comes to rest with the padding clear. The shorthand gives top, right, bottom and left,
-  and a longhand overrides the side it names.
+  a longhand overrides the side it names, and the logical names are read as the physical
+  ones they map to in a horizontal writing mode.
 
 ## How a scroll comes to rest
 
@@ -94,15 +95,19 @@ scroll always snaps the same way and a test can say what it will do without a wi
   (`scrollBy`, `scrollTo`, and a check of `scrollTop`), and the harness compares rendered
   pixels, so the folder cannot be imported as it stands. The numbers those tests expect are
   written out as Rust tests instead.
-- **The logical `scroll-padding` names are not read.** `scroll-padding-block` and
-  `scroll-padding-inline` are ignored; the physical names and the shorthand are read. A
-  padding in a unit other than pixels is read as no padding.
+- **A padding in a unit other than pixels is read as no padding.** The shim moves the
+  declaration to a custom property, which keeps the value as it was written, so a padding
+  in a percentage, a `rem` or a `calc()` cannot be resolved without a length resolver the
+  engine does not have for custom properties.
+- **A physical longhand wins over a logical one.** Each name becomes its own custom
+  property, so which of the two was written last is lost, and the physical one is taken.
 
 ## Where the code is
 
 | Piece | Where |
 | --- | --- |
 | The rules | `crates/ohmy/src/domain/snap.rs` |
+| Reading the padding | `crates/ohmy/src/adapters/secondary/engine/computed.rs` |
 | Collecting the areas | `crates/ohmy/src/adapters/secondary/engine/display_list/snap.rs` |
 | The scroll to a place | `crates/ohmy/src/domain/scroll.rs` (`scroll_to`, `frame_at`) |
 | Clamping the scroll and the settle | `crates/ohmy/src/application/present_frame.rs` |
@@ -114,6 +119,8 @@ scroll always snaps the same way and a test can say what it will do without a wi
 - `crates/ohmy/src/domain/snap/tests.rs` — the rules: one position per scroll, the barrier,
   the nearest position, the axes apart, the positions a container cannot reach, and the
   snapport a padded container uses.
+- `crates/ohmy/src/adapters/secondary/engine/computed.rs` — the padding: the shorthand's
+  sides, a longhand over the shorthand, and the logical names.
 - `crates/ohmy/src/adapters/secondary/engine/tests/scroll_snap.rs` — the collector: which
   areas belong to which container, a carousel that advances one item per scroll, a scroll
   to a place that takes the nearest position and passes over the barrier, and the snapport
