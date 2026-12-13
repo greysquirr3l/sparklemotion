@@ -139,6 +139,50 @@ fn a_mandatory_container_advances_one_position_per_scroll() {
     );
 }
 
+/// Three items in a strip, the middle one marked scroll-snap-stop: always.
+const BARRIER_HTML: &str = "<div id=strip><div id=one class=item></div><div id=two class=item></div>\
+     <div id=three class=item></div></div>";
+
+const BARRIER_CSS: &str = "html,body{margin:0}#strip{display:flex;width:200px;height:200px;\
+    overflow:auto;scroll-snap-type:x mandatory}.item{flex:none;width:200px;height:100px;\
+    background:#c0d8f0;scroll-snap-align:start}#two{scroll-snap-stop:always}";
+
+#[test]
+fn an_absolute_scroll_takes_the_nearest_position_and_passes_over_the_barrier() {
+    let mut doc = styled(BARRIER_HTML, BARRIER_CSS);
+    let mut presenter = Presenter::default();
+    presenter.present(&mut doc, input()).expect("presents");
+    let strip = doc.element_by_id("strip").expect("exists");
+    // The items are at 0, 200 and 400, and the middle one is a barrier.
+    presenter
+        .scroll_to(strip, Point::new(Px(500.0), Px(0.0)))
+        .expect("scrolls");
+    assert_eq!(
+        offset_of(&presenter, strip).x,
+        Px(400.0),
+        "a scroll to a place takes the position nearest to it"
+    );
+}
+
+#[test]
+fn a_relative_scroll_stops_at_the_barrier() {
+    let mut doc = styled(BARRIER_HTML, BARRIER_CSS);
+    let mut presenter = Presenter::default();
+    presenter.present(&mut doc, input()).expect("presents");
+    let strip = doc.element_by_id("strip").expect("exists");
+    presenter
+        .scroll(
+            Point::new(Px(10.0), Px(10.0)),
+            Point::new(Px(500.0), Px(0.0)),
+        )
+        .expect("scrolls");
+    assert_eq!(
+        offset_of(&presenter, strip).x,
+        Px(200.0),
+        "a scroll that moves stops at the area it may not pass over"
+    );
+}
+
 #[test]
 fn a_proximity_container_comes_to_rest_on_the_nearest_position() {
     // The same strip, but the container snaps only when it is near a position.

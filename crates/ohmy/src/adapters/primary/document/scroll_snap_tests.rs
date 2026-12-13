@@ -10,6 +10,8 @@ use gpui::{
 };
 
 use super::{HtmlDocument, Sizing};
+use crate::domain::geometry::{Point, Px};
+use crate::domain::ids::NodeId;
 use crate::domain::item::DisplayItem;
 
 struct Shell {
@@ -84,12 +86,35 @@ fn top_of(page: &Entity<HtmlDocument>, vcx: &mut VisualTestContext, id: &str) ->
 /// A scroller with two items in it, one screen tall.
 const STRIP: &str = "<div id=strip><div id=one></div><div id=two></div></div>";
 
+/// A scroller with three items in it, one screen tall.
+const LONG_STRIP: &str =
+    "<div id=strip><div id=one></div><div id=two></div><div id=three></div></div>";
+
 /// The items of the strip, as a scroller that snaps on the vertical axis.
 fn strip_css(strictness: &str) -> String {
     format!(
         "#strip{{height:100px;overflow-y:auto;scroll-snap-type:y {strictness}}}\
          #one,#two{{height:100px;background:#c0d8f0;scroll-snap-align:start}}"
     )
+}
+
+/// The three items of the longer strip, as a scroller that snaps on the vertical axis.
+fn long_strip_css(strictness: &str) -> String {
+    format!(
+        "#strip{{height:100px;overflow-y:auto;scroll-snap-type:y {strictness}}}\
+         #one,#two,#three{{height:100px;background:#c0d8f0;scroll-snap-align:start}}"
+    )
+}
+
+/// The node with `id` in the document.
+fn node(page: &Entity<HtmlDocument>, vcx: &VisualTestContext, id: &str) -> NodeId {
+    vcx.read(|cx| {
+        page.read(cx)
+            .handle()
+            .query_selector(cx, &format!("#{id}"))
+            .expect("parses")
+            .expect("found")
+    })
 }
 
 #[test]
@@ -127,6 +152,47 @@ fn a_proximity_container_comes_to_rest_where_it_came_from() {
         top_of(&page, vcx, "two"),
         100.0,
         "and it comes back where it came from"
+    );
+}
+
+#[test]
+fn the_end_key_takes_the_container_to_its_last_position() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(&mut cx, LONG_STRIP, &long_strip_css("mandatory"));
+    // The pointer is over the strip, and the click gives the document the focus its keys
+    // need.
+    vcx.simulate_mouse_move(point(px(10.0), px(50.0)), None, Modifiers::default());
+    vcx.simulate_click(point(px(10.0), px(50.0)), Modifiers::default());
+    vcx.run_until_parked();
+    assert_eq!(
+        top_of(&page, vcx, "two"),
+        100.0,
+        "the second item is below the first"
+    );
+    vcx.simulate_keystrokes("end");
+    vcx.run_until_parked();
+    assert_eq!(
+        top_of(&page, vcx, "three"),
+        0.0,
+        "the end key takes the container to the position nearest its end"
+    );
+}
+
+#[test]
+fn a_programmatic_scroll_takes_the_position_nearest_to_it() {
+    let mut cx = TestAppContext::single();
+    let (page, vcx) = open(&mut cx, LONG_STRIP, &long_strip_css("mandatory"));
+    let strip = node(&page, vcx, "strip");
+    vcx.update(|_, cx| {
+        page.update(cx, |doc, cx| {
+            doc.scroll_to(strip, Point::new(Px(0.0), Px(120.0)), cx)
+        })
+    });
+    vcx.run_until_parked();
+    assert_eq!(
+        top_of(&page, vcx, "two"),
+        0.0,
+        "a scroll to a place takes the position nearest to it"
     );
 }
 

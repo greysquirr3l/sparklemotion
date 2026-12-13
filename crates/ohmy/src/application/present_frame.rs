@@ -266,7 +266,7 @@ impl Presenter {
     pub fn scroll(&mut self, point: Point, by: Point) -> Option<(Scrolled, NodeId)> {
         let current = self.current.as_ref()?;
         let moved = scroll_target(current.placed.spatial(), point, by)?;
-        self.apply_scroll(moved)
+        self.apply_scroll(moved, ScrollKind::Relative)
     }
 
     /// Scrolls one frame by `by` in the last frame, as [`scroll`](Self::scroll) does for the
@@ -274,7 +274,39 @@ impl Presenter {
     pub fn scroll_frame(&mut self, frame: SpatialId, by: Point) -> Option<(Scrolled, NodeId)> {
         let current = self.current.as_ref()?;
         let moved = crate::domain::scroll::scroll_frame(current.placed.spatial(), frame, by)?;
-        self.apply_scroll(moved)
+        self.apply_scroll(moved, ScrollKind::Relative)
+    }
+
+    /// Scrolls the frame of `node` to `to`, in CSS pixels from the start of its content.
+    ///
+    /// This is an absolute scroll: it goes to a place rather than moving from one, so a
+    /// container that snaps takes the position nearest to it, whichever way it points, and
+    /// passes over the areas marked `scroll-snap-stop: always`.
+    ///
+    /// `None` when `node` does not scroll, or is already at `to`.
+    pub fn scroll_to(&mut self, node: NodeId, to: Point) -> Option<(Scrolled, NodeId)> {
+        let current = self.current.as_ref()?;
+        let frame = current.placed.scroll_frame(node)?;
+        let moved = crate::domain::scroll::scroll_to(current.placed.spatial(), frame, to)?;
+        self.apply_scroll(moved, ScrollKind::Absolute)
+    }
+
+    /// Scrolls the container under `point` to its start or to its end.
+    ///
+    /// This is an absolute scroll, the way Home and End are: the container goes to the place,
+    /// and a container that snaps takes the position nearest to it.
+    ///
+    /// `None` when no container under `point` scrolls, or is already at that end.
+    pub fn scroll_to_edge(&mut self, point: Point, end: bool) -> Option<(Scrolled, NodeId)> {
+        let current = self.current.as_ref()?;
+        let frame = crate::domain::scroll::frame_at(current.placed.spatial(), point)?;
+        let to = if end {
+            Point::new(Px(f32::MAX / 4.0), Px(f32::MAX / 4.0))
+        } else {
+            Point::default()
+        };
+        let moved = crate::domain::scroll::scroll_to(current.placed.spatial(), frame, to)?;
+        self.apply_scroll(moved, ScrollKind::Absolute)
     }
 
     /// The last frame with its bound opacities and transforms at `now`. A binding that has
@@ -315,12 +347,13 @@ impl Presenter {
         Some(frame)
     }
 
-    fn apply_scroll(&mut self, moved: Scrolled) -> Option<(Scrolled, NodeId)> {
+    fn apply_scroll(&mut self, moved: Scrolled, kind: ScrollKind) -> Option<(Scrolled, NodeId)> {
         let current = self.current.as_ref()?;
         let mut placed = current.placed.clone();
         // A container that snaps does not rest between its positions, so the offset the
-        // scroll asks for is pulled onto one.
-        let wanted = self.snapped(moved.frame, moved.to);
+        // scroll asks for is pulled onto one: the next one in the direction of a scroll that
+        // moves, the nearest one to a scroll that goes to a place.
+        let wanted = self.snapped(moved.frame, moved.to, kind);
         let to = placed.set_scroll_offset(moved.frame, wanted)?;
         let node = usize::try_from(moved.frame.0)
             .ok()
@@ -342,7 +375,7 @@ impl Presenter {
 
     /// The offset the frame may reach: the offset the scroll asked for, pulled onto a snap
     /// position when the container snaps.
-    fn snapped(&self, frame: SpatialId, wanted: Point) -> Point {
+    fn snapped(&self, frame: SpatialId, wanted: Point, kind: ScrollKind) -> Point {
         let Some(current) = self.current.as_ref() else {
             return wanted;
         };
@@ -353,8 +386,8 @@ impl Presenter {
             return wanted;
         };
         Point::new(
-            clamp_to_snap(container, Axis::X, offset.x, wanted.x, ScrollKind::Relative),
-            clamp_to_snap(container, Axis::Y, offset.y, wanted.y, ScrollKind::Relative),
+            clamp_to_snap(container, Axis::X, offset.x, wanted.x, kind),
+            clamp_to_snap(container, Axis::Y, offset.y, wanted.y, kind),
         )
     }
 

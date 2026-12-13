@@ -39,9 +39,9 @@ See [the CSS shim](css-shim.md) for how that works, and
   nearest position when the scroll ends, so a small scroll comes back where it came from and
   a long one advances.
 - An **absolute** scroll takes the nearest position whichever way it points, because it goes
-  to a place rather than moving from one. A scrollbar drag, `scrollTo`, Home and End are
-  absolute scrolls; a wheel, a keyboard scroll and a scroll-to-a-focused-element are
-  relative.
+  to a place rather than moving from one. Home, End and `HtmlDocument::scroll_to` are
+  absolute scrolls; a wheel, a trackpad and the arrow and page keys are relative. (The
+  scrollbar thumbs are painted, not dragged, so there is no drag to classify yet.)
 - A **barrier** is an area marked `scroll-snap-stop: always`. A relative scroll stops at the
   first barrier it would pass over, so it cannot skip past that area. An absolute scroll does
   not: it lands on the nearest position.
@@ -60,8 +60,11 @@ See [the CSS shim](css-shim.md) for how that works, and
    each of them. It knows the geometry of every box and the scroll range of every frame, so
    it can work out where each area sits when the container is scrolled to it.
 3. **The presenter** (`application/present_frame.rs`) holds the containers and clamps every
-   scroll: a mandatory container is pulled onto its next position as the scroll happens, and
-   a proximity container is left where the scroll put it.
+   scroll. A scroll that moves — a wheel, a key, a trackpad — is relative: a mandatory
+   container is pulled onto its next position as the scroll happens, and a proximity
+   container is left where the scroll put it. A scroll to a place — Home, End, or
+   `HtmlDocument::scroll_to` — is absolute: it takes the position nearest to it, whichever
+   way it points, and passes over the areas marked `scroll-snap-stop: always`.
 4. **The document view** (`adapters/primary/document/model.rs`) watches for the scroll to
    stop. GPUI has no scroll-end event, so the view counts the idle time since the last
    scroll: after 120 ms without one, it asks the presenter where the container should come
@@ -83,10 +86,6 @@ scroll always snaps the same way and a test can say what it will do without a wi
   a position when the scroll ends close enough to one, roughly within half the gap between
   two positions. ohmy always rests on the nearest one, so a scroll that ends in the middle of
   a long stretch still moves.
-- **Only relative scrolls reach the snapping code.** The rule for an absolute scroll is
-  implemented (`ScrollKind::Absolute` in the domain) but nothing calls it, because the
-  document handle has no absolute scroll yet. A programmatic scroll therefore behaves like a
-  relative one.
 - **The snapport is the scrollport.** Chrome reduces the snapport by `scroll-padding`, which
   ohmy reads for the document's own scroll but not yet for snapping.
 - **The WPT scroll-snap tests are not in the conformance harness.** They are script-driven
@@ -100,6 +99,7 @@ scroll always snaps the same way and a test can say what it will do without a wi
 | --- | --- |
 | The rules | `crates/ohmy/src/domain/snap.rs` |
 | Collecting the areas | `crates/ohmy/src/adapters/secondary/engine/display_list/snap.rs` |
+| The scroll to a place | `crates/ohmy/src/domain/scroll.rs` (`scroll_to`, `frame_at`) |
 | Clamping the scroll and the settle | `crates/ohmy/src/application/present_frame.rs` |
 | The scroll-end timer | `crates/ohmy/src/adapters/primary/document/model.rs` |
 | The shim | `crates/ohmy/src/adapters/secondary/css_shim/` |
@@ -109,7 +109,11 @@ scroll always snaps the same way and a test can say what it will do without a wi
 - `crates/ohmy/src/domain/snap/tests.rs` — the rules: one position per scroll, the barrier,
   the nearest position, the axes apart, and the positions a container cannot reach.
 - `crates/ohmy/src/adapters/secondary/engine/tests/scroll_snap.rs` — the collector: which
-  areas belong to which container, and a carousel that advances one item per scroll.
+  areas belong to which container, a carousel that advances one item per scroll, and a scroll
+  to a place that takes the nearest position and passes over the barrier.
+- `crates/ohmy/src/adapters/primary/document/scroll_snap_tests.rs` — the same in a window: the
+  End key takes the container to its last position, and `scroll_to` takes the position
+  nearest to the place it was given.
 - `crates/ohmy/src/adapters/secondary/engine/tests/matrix/rows_values.rs` — the three
   properties reach the computed style through the shim, and `@supports` answers for them
   truthfully.

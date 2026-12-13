@@ -144,6 +144,98 @@ pub fn scroll_state(spatial: &[SpatialNode], node: super::ids::NodeId) -> Option
     })
 }
 
+/// The innermost scroll frame under `point`, in root coordinates.
+///
+/// `None` when no frame under the point scrolls. This is the frame a scroll of that point
+/// would move, whether or not it can move that way.
+#[must_use]
+pub fn frame_at(spatial: &[SpatialNode], point: Point) -> Option<SpatialId> {
+    let moved = spatial::offsets(spatial);
+    let at = spatial.iter().rposition(|node| {
+        let SpatialKind::Scroll { scrollport, .. } = node.kind else {
+            return false;
+        };
+        let shift = node
+            .parent
+            .and_then(|p| moved.get(index(p)))
+            .copied()
+            .unwrap_or_default();
+        let port = Rect::new(
+            Point::new(scrollport.origin.x + shift.x, scrollport.origin.y + shift.y),
+            scrollport.size,
+        );
+        port.contains(point)
+    })?;
+    Some(SpatialId(u32::try_from(at).ok()?))
+}
+
+/// Scrolls `frame` to `to`, in CSS pixels from the start of its content, clamped to its
+/// scroll range.
+///
+/// This is an absolute scroll: it goes to a place rather than moving from one, so a container
+/// that snaps takes the position nearest to it, whichever way it points, and passes over the
+/// areas marked `scroll-snap-stop: always`.
+///
+/// `None` when it is not a scroll frame, or when it is already there.
+///
+/// ```
+/// use ohmy::domain::geometry::{Point, Px, Rect, Size};
+/// use ohmy::domain::ids::NodeId;
+/// use ohmy::domain::scroll::scroll_to;
+/// use ohmy::domain::spatial::{SpatialId, SpatialKind, SpatialNode};
+///
+/// let table = [
+///     SpatialNode::root(NodeId(1), Rect::from_xywh(0.0, 0.0, 100.0, 100.0)),
+///     SpatialNode {
+///         parent: Some(SpatialId::ROOT),
+///         node: NodeId(2),
+///         kind: SpatialKind::Scroll {
+///             scrollport: Rect::from_xywh(0.0, 0.0, 100.0, 50.0),
+///             content_size: Size::new(Px(100.0), Px(80.0)),
+///             offset: Point::default(),
+///         },
+///     },
+/// ];
+/// let moved = scroll_to(&table, SpatialId(1), Point::new(Px(0.0), Px(20.0))).expect("scrolls");
+/// assert_eq!(moved.to.y, Px(20.0));
+/// assert!(
+///     scroll_to(&table, SpatialId(1), Point::new(Px(0.0), Px(400.0)))
+///         .expect("scrolls")
+///         .to
+///         .y
+///         == Px(30.0),
+///     "and it stops at the end of the content"
+/// );
+/// ```
+#[must_use]
+pub fn scroll_to(spatial: &[SpatialNode], frame: SpatialId, to: Point) -> Option<Scrolled> {
+    let SpatialKind::Scroll {
+        scrollport,
+        content_size,
+        offset,
+    } = spatial.get(index(frame))?.kind
+    else {
+        return None;
+    };
+    let range = spatial::scroll_range(scrollport, content_size);
+    let axis = |v: f32, max: f32| {
+        if v.is_finite() {
+            v.clamp(0.0, max.max(0.0))
+        } else {
+            0.0
+        }
+    };
+    let to = Point::new(
+        Px(axis(to.x.0, range.width.0)),
+        Px(axis(to.y.0, range.height.0)),
+    );
+    (to != offset).then_some(Scrolled {
+        frame,
+        from: offset,
+        to,
+    })
+}
+
 /// Scrolls `frame` by `by`, clamped to its range. `None` when it is not a scroll frame or
 /// cannot move that way.
 #[must_use]
@@ -228,6 +320,42 @@ mod tests {
             scroll_frame(&t, SpatialId::ROOT, DOWN),
             None,
             "the root does not scroll"
+        );
+    }
+
+    #[test]
+    fn a_frame_scrolls_to_a_position_and_stops_at_the_end() {
+        let t = table(20.0);
+        let moved = scroll_to(&t, SpatialId(2), Point::new(Px(0.0), Px(60.0))).expect("moves");
+        assert_eq!((moved.from.y, moved.to.y), (Px(20.0), Px(60.0)));
+        let end = scroll_to(&t, SpatialId(2), Point::new(Px(0.0), Px(400.0))).expect("moves");
+        assert_eq!(
+            end.to.y,
+            Px(100.0),
+            "the content is 150 tall in a 50 tall port"
+        );
+        assert!(
+            scroll_to(&t, SpatialId(2), Point::new(Px(0.0), Px(20.0))).is_none(),
+            "a frame that is already there does not move"
+        );
+        assert!(
+            scroll_to(&t, SpatialId::ROOT, Point::new(Px(0.0), Px(20.0))).is_none(),
+            "the root does not scroll"
+        );
+    }
+
+    #[test]
+    fn the_innermost_frame_under_the_pointer_is_found() {
+        let t = table(0.0);
+        assert_eq!(
+            frame_at(&t, Point::new(Px(10.0), Px(60.0))),
+            Some(SpatialId(2)),
+            "the inner scroller"
+        );
+        assert_eq!(
+            frame_at(&t, Point::new(Px(10.0), Px(10.0))),
+            Some(SpatialId(1)),
+            "and the outer one where the inner is not"
         );
     }
 

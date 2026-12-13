@@ -94,6 +94,7 @@ use crate::adapters::secondary::css_shim::{Capabilities, Capability};
 use crate::adapters::secondary::engine::{EngineDocument, EngineError, EngineOptions, LoadError};
 use crate::application::patch_template::MountedTemplate;
 use crate::application::present_frame::{Frame, PresentStats};
+use crate::domain::geometry::Point;
 use crate::domain::ids::NodeId;
 use crate::domain::scroll::ScrollState;
 use crate::domain::viewport::MediaFeatures;
@@ -343,6 +344,19 @@ impl HtmlDocument {
     /// Returns the [`EngineError`] of a document the engine refuses; the old one stays.
     pub fn set_html(&mut self, html: &str, cx: &mut Context<'_, Self>) -> Result<(), EngineError> {
         self.model.update(cx, |model, cx| model.set_html(html, cx))
+    }
+
+    /// Scrolls the container of `node` to `to`, in CSS pixels from the start of its content.
+    ///
+    /// This is an absolute scroll, the way `scrollTo` is: the container goes to the place
+    /// rather than moving from where it is, so a container that snaps takes the position
+    /// nearest to it, whichever way it points, and passes over the areas marked
+    /// `scroll-snap-stop: always`.
+    ///
+    /// Returns false when `node` does not scroll, or is already at `to`.
+    pub fn scroll_to(&mut self, node: NodeId, to: Point, cx: &mut Context<'_, Self>) -> bool {
+        self.model
+            .update(cx, |model, cx| model.scroll_to(node, to, cx))
     }
 
     /// Adds an author stylesheet after the others.

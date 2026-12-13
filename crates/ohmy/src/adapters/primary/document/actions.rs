@@ -127,7 +127,8 @@ impl HtmlDocument {
     }
 
     pub(super) fn on_top(&mut self, _: &ScrollToTop, _: &mut Window, cx: &mut Context<'_, Self>) {
-        self.scroll_keys(Point::new(Px(0.0), Px(-f32::MAX / 4.0)), cx);
+        self.model
+            .update(cx, |model, cx| model.scroll_to_edge(false, cx));
     }
 
     pub(super) fn on_bottom(
@@ -136,7 +137,8 @@ impl HtmlDocument {
         _: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        self.scroll_keys(Point::new(Px(0.0), Px(f32::MAX / 4.0)), cx);
+        self.model
+            .update(cx, |model, cx| model.scroll_to_edge(true, cx));
     }
 
     pub(super) fn on_copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<'_, Self>) {

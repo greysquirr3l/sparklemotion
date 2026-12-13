@@ -291,6 +291,35 @@ impl DocumentModel {
         true
     }
 
+    /// Scrolls the container of `node` to `to`, in CSS pixels from the start of its content.
+    ///
+    /// This is an absolute scroll, the way `scrollTo` is: the container goes to the place, and
+    /// a container that snaps takes the position nearest to it.
+    pub(super) fn scroll_to(
+        &mut self,
+        node: crate::domain::ids::NodeId,
+        to: Point,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let Some((moved, owner)) = self.presenter.scroll_to(node, to) else {
+            return false;
+        };
+        self.scrolled(moved, owner, cx);
+        true
+    }
+
+    /// Scrolls the container under the pointer to its start or to its end, as Home and End do.
+    ///
+    /// This is an absolute scroll: the container goes to the place, and a container that snaps
+    /// takes the position nearest to it.
+    pub(super) fn scroll_to_edge(&mut self, end: bool, cx: &mut Context<'_, Self>) -> bool {
+        let Some((moved, owner)) = self.presenter.scroll_to_edge(self.pointer_at(), end) else {
+            return false;
+        };
+        self.scrolled(moved, owner, cx);
+        true
+    }
+
     /// Tells the engine a frame moved, and schedules a repaint and the observers.
     pub(super) fn scrolled(
         &mut self,

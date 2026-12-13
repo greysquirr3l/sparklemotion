@@ -122,6 +122,21 @@ fn an_area_the_container_cannot_reach_is_ignored() {
 }
 
 #[test]
+fn an_absolute_scroll_passes_over_the_barrier() {
+    let c = three(SnapType::Proximity);
+    assert_eq!(
+        clamp_to_snap(&c, Axis::Y, Px(0.0), Px(300.0), ScrollKind::Absolute),
+        Px(300.0),
+        "an absolute scroll goes to the place and does not stop at the barrier"
+    );
+    assert_eq!(
+        clamp_to_snap(&c, Axis::Y, Px(0.0), Px(300.0), ScrollKind::Relative),
+        Px(100.0),
+        "a relative scroll stops at it"
+    );
+}
+
+#[test]
 fn a_proximity_container_moves_freely_and_rests_on_the_nearest_position() {
     let c = container(
         SnapType::Proximity,

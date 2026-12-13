@@ -309,42 +309,43 @@ pub fn clamp_to_snap(
         return wanted;
     }
     let forward = wanted.0 >= current.0;
-    match container.type_on(axis) {
-        SnapType::None => wanted,
-        SnapType::Proximity => {
-            barrier_between(container, axis, current, wanted, forward).unwrap_or(wanted)
-        }
-        SnapType::Mandatory => {
-            let chosen = match kind {
-                ScrollKind::Absolute => nearest(&positions, wanted, forward),
-                ScrollKind::Relative => {
-                    // The next position in the direction of the scroll, so the container
-                    // always makes progress and never rests between positions.
-                    let ahead: Vec<(Px, NodeId)> = positions
-                        .iter()
-                        .copied()
-                        .filter(|(offset, _)| {
-                            if forward {
-                                offset.0 > current.0
-                            } else {
-                                offset.0 < current.0
-                            }
-                        })
-                        .collect();
-                    if ahead.is_empty() {
-                        nearest(&positions, wanted, forward)
-                    } else {
-                        nearest(&ahead, wanted, forward)
-                    }
-                }
-            };
-            let chosen = chosen.unwrap_or(wanted);
-            match kind {
-                ScrollKind::Absolute => chosen,
-                ScrollKind::Relative => {
-                    barrier_between(container, axis, current, chosen, forward).unwrap_or(chosen)
+    let chosen = match container.type_on(axis) {
+        SnapType::None | SnapType::Proximity => wanted,
+        SnapType::Mandatory => match kind {
+            // An absolute scroll goes to a place, so it takes the position nearest to it,
+            // whichever way it points.
+            ScrollKind::Absolute => nearest(&positions, wanted, forward),
+            // A relative scroll moves from where the container is, so it takes the next
+            // position in that direction, and always makes progress.
+            ScrollKind::Relative => {
+                // The next position in the direction of the scroll, so the container
+                // always makes progress and never rests between positions.
+                let ahead: Vec<(Px, NodeId)> = positions
+                    .iter()
+                    .copied()
+                    .filter(|(offset, _)| {
+                        if forward {
+                            offset.0 > current.0
+                        } else {
+                            offset.0 < current.0
+                        }
+                    })
+                    .collect();
+                if ahead.is_empty() {
+                    nearest(&positions, wanted, forward)
+                } else {
+                    nearest(&ahead, wanted, forward)
                 }
             }
+        }
+        .unwrap_or(wanted),
+    };
+    match kind {
+        // An absolute scroll goes to a place, so it passes over whatever is in the way.
+        ScrollKind::Absolute => chosen,
+        // A relative scroll stops at the first area it may not pass over.
+        ScrollKind::Relative => {
+            barrier_between(container, axis, current, chosen, forward).unwrap_or(chosen)
         }
     }
 }

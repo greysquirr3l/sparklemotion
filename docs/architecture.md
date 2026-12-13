@@ -483,6 +483,13 @@ testing and the next build agree. Sticky offsets are computed when the tree is r
 per element for scroll timelines, and overlay scrollbar thumbs (`domain::scrollbar`) are painted
 over each overflowing scroll container.
 
+**Scrolling to a place.** A scroll that goes to a position rather than moving by a delta — Home,
+End, and `HtmlDocument::scroll_to` — takes the innermost scroll frame under the pointer
+(`domain::scroll::frame_at`) and moves it to the place (`domain::scroll::scroll_to`,
+`Presenter::scroll_to`). A container that snaps takes the position nearest to that place, and a
+scroll to a place passes over the areas marked `scroll-snap-stop: always`, which a scroll by a
+delta does not.
+
 **Pointer.** The element inserts a hitbox in prepaint and registers mouse listeners in paint.
 The engine's `node_at_point` finds the element; `:hover` and `:active` are set on it and its
 ancestors (`application::set_environment::move_pointer_state`), and the CSS `cursor` maps to
