@@ -43,50 +43,63 @@ struct Shell {
 
 impl Render for Shell {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let tabs = div()
-            .flex()
-            .gap_2()
-            .p_2()
-            .bg(rgb(0x00f6_f2f8))
-            .children(TABS.iter().enumerate().map(|(index, name)| {
-                let selected = index == self.selected;
-                div()
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .bg(if selected {
-                        rgb(0x0041_5f91)
-                    } else {
-                        rgb(0x00e2_e2e9)
-                    })
-                    .text_color(if selected {
-                        rgb(0x00ff_ffff)
-                    } else {
-                        rgb(0x001a_1c20)
-                    })
-                    .child(*name)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
-                            this.selected = index;
-                            cx.notify();
-                        }),
-                    )
-            }));
+        let tabs =
+            div()
+                .flex()
+                .gap_2()
+                .p_2()
+                .bg(rgb(0x00f6_f2f8))
+                .children(TABS.iter().enumerate().map(|(index, name)| {
+                    let selected = index == self.selected;
+                    div()
+                        .px_3()
+                        .py_1()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .bg(if selected {
+                            rgb(0x0041_5f91)
+                        } else {
+                            rgb(0x00e2_e2e9)
+                        })
+                        .text_color(if selected {
+                            rgb(0x00ff_ffff)
+                        } else {
+                            rgb(0x001a_1c20)
+                        })
+                        .child(*name)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, _, cx| {
+                                this.selected = index;
+                                cx.notify();
+                            }),
+                        )
+                }));
+        // The pages are all there or the window never opens, so the list is never empty
+        // in practice; the empty state is here so the render cannot panic if it ever is.
         let page = self
             .recipes
             .get(self.selected)
-            .cloned()
-            .unwrap_or_else(|| self.recipes.first().cloned().expect("a recipe"));
+            .or_else(|| self.recipes.first())
+            .cloned();
+        // A flex child that holds a document needs `min_h_0` (and `min_w_0`), or a tall
+        // document grows the row instead of being clipped to it.
+        let content = page.map_or_else(
+            || {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .child("No recipe loaded.")
+            },
+            |page| div().flex_1().min_w_0().min_h_0().child(page),
+        );
         div()
             .flex()
             .flex_col()
             .size_full()
             .child(tabs)
-            // A flex child that holds a document needs `min_h_0` (and `min_w_0`), or a tall
-            // document grows the row instead of being clipped to it.
-            .child(div().flex_1().min_w_0().min_h_0().child(page))
+            .child(content)
     }
 }
 

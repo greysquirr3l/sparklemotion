@@ -15,6 +15,8 @@
 //!   rest of the step, so it may hold an `=`,
 //! - `open:<selector>` opens the popover the selector names.
 
+use std::fmt::Write as _;
+
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Entity};
 use ohmy::adapters::primary::document::HtmlDocument;
@@ -113,35 +115,40 @@ impl State {
     #[must_use]
     pub fn script(&self) -> String {
         let mut body = String::new();
+        // Writing to a String cannot fail, so the result of each write is ignored.
         for step in &self.steps {
             match step {
                 Step::Scroll { selector, offset } => {
-                    body.push_str(&format!(
+                    let _ignored = write!(
+                        body,
                         "var el = document.querySelector({});\nif (el) el.scrollTop = {};\n",
                         quote(selector),
                         offset
-                    ));
+                    );
                 }
                 Step::Focus { selector } => {
-                    body.push_str(&format!(
+                    let _ignored = write!(
+                        body,
                         "var el = document.querySelector({});\nif (el) el.focus();\n",
                         quote(selector)
-                    ));
+                    );
                 }
                 Step::Type { selector, text } => {
-                    body.push_str(&format!(
+                    let _ignored = write!(
+                        body,
                         "var el = document.querySelector({});\n\
                          if (el) {{ el.value = {}; el.dispatchEvent(new Event('input')); }}\n",
                         quote(selector),
                         quote(text)
-                    ));
+                    );
                 }
                 Step::Open { selector } => {
-                    body.push_str(&format!(
+                    let _ignored = write!(
+                        body,
                         "var el = document.querySelector({});\n\
                          if (el && el.showPopover) el.showPopover();\n",
                         quote(selector)
-                    ));
+                    );
                 }
             }
         }
@@ -190,20 +197,20 @@ fn quote(text: &str) -> String {
 #[must_use]
 pub fn with_script(html: &str, state: &State) -> String {
     let script = format!("<script>\n{}</script>\n", state.script());
-    match html.rfind("</body>") {
-        Some(at) => {
+    html.rfind("</body>").map_or_else(
+        || {
+            let mut out = html.to_owned();
+            out.push_str(&script);
+            out
+        },
+        |at| {
             let mut out = String::with_capacity(html.len() + script.len());
             out.push_str(&html[..at]);
             out.push_str(&script);
             out.push_str(&html[at..]);
             out
-        }
-        None => {
-            let mut out = html.to_owned();
-            out.push_str(&script);
-            out
-        }
-    }
+        },
+    )
 }
 
 /// Puts a page into the state, as the reader would have.
@@ -262,8 +269,8 @@ mod tests {
 
     #[test]
     fn a_state_reads_the_steps_of_its_meta_tag() {
-        let state = State::parse("scroll:.scroller=50;focus:#username;type:#a=b=c;open:#m")
-            .expect("reads");
+        let state =
+            State::parse("scroll:.scroller=50;focus:#username;type:#a=b=c;open:#m").expect("reads");
         assert_eq!(
             state.steps,
             vec![
@@ -301,8 +308,8 @@ mod tests {
 
     #[test]
     fn the_script_puts_the_page_into_the_same_state() {
-        let state = State::parse("scroll:.scroller=50;focus:#username;type:#a=x;open:#m")
-            .expect("reads");
+        let state =
+            State::parse("scroll:.scroller=50;focus:#username;type:#a=x;open:#m").expect("reads");
         let script = state.script();
         assert!(script.contains("el.scrollTop = 50"), "{script}");
         assert!(script.contains("el.focus()"), "{script}");

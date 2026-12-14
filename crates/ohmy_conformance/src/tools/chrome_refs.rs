@@ -30,9 +30,9 @@ fn main() -> Result<()> {
             _ => continue,
         };
         let named = wanted.is_empty()
-            || wanted
-                .iter()
-                .any(|w| fixture.id == *w || fixture.id.starts_with(w) || fixture.path.ends_with(w));
+            || wanted.iter().any(|w| {
+                fixture.id == *w || fixture.id.starts_with(w) || fixture.path.ends_with(w)
+            });
         if !named {
             continue;
         }

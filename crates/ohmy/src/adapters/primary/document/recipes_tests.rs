@@ -4,11 +4,6 @@
 //! and CSS are here as they are written, so the tests check the pattern and not a rewrite of
 //! it. The pixel comparisons with Chrome live in the conformance crate's `recipes/` fixtures.
 
-#![expect(
-    clippy::literal_string_with_formatting_args,
-    reason = "CSS braces in test pages look like format arguments"
-)]
-
 use std::time::Duration;
 
 use gpui::{
@@ -85,7 +80,12 @@ fn height(page: &Entity<HtmlDocument>, vcx: &VisualTestContext, id: NodeId) -> f
 }
 
 /// A computed style of the element, as the cascade resolved it.
-fn style(page: &Entity<HtmlDocument>, vcx: &VisualTestContext, id: NodeId, property: &str) -> String {
+fn style(
+    page: &Entity<HtmlDocument>,
+    vcx: &VisualTestContext,
+    id: NodeId,
+    property: &str,
+) -> String {
     vcx.read(|cx| {
         page.read(cx)
             .handle()
@@ -162,7 +162,10 @@ fn recipes_the_collapsing_header_collapses_as_the_page_scrolls() {
     let scroller = node(&page, vcx, ".scroller");
     let bar = node(&page, vcx, ".appbar");
     assert_eq!(height(&page, vcx, bar), 152.0, "the tall bar");
-    assert_eq!(style(&page, vcx, bar, "background-color"), "rgb(255, 255, 255)");
+    assert_eq!(
+        style(&page, vcx, bar, "background-color"),
+        "rgb(255, 255, 255)"
+    );
 
     scroll(&page, vcx, scroller, 50.0);
     assert_eq!(
@@ -211,9 +214,7 @@ fn recipes_the_floating_label_rises_when_the_field_has_the_focus() {
         page.update(cx, |page, cx| {
             let handle = page.handle();
             handle
-                .update(cx, |doc| {
-                    doc.set_state(input, ElementState::Focus, true)
-                })
+                .update(cx, |doc| doc.set_state(input, ElementState::Focus, true))
                 .expect("focuses");
         });
     });
@@ -234,9 +235,7 @@ fn recipes_a_typed_field_keeps_its_text_and_floats_its_label() {
         page.update(cx, |page, cx| {
             let handle = page.handle();
             handle
-                .update(cx, |doc| {
-                    doc.set_state(input, ElementState::Focus, true)
-                })
+                .update(cx, |doc| doc.set_state(input, ElementState::Focus, true))
                 .expect("focuses");
             handle
                 .update(cx, |doc| {
@@ -278,11 +277,7 @@ fn recipes_the_floating_label_field_takes_the_keyboard() {
     assert_eq!(value(&page, vcx, input), "nick");
     vcx.simulate_keystrokes("backspace");
     vcx.run_until_parked();
-    assert_eq!(
-        value(&page, vcx, input),
-        "nic",
-        "a key edits the field"
-    );
+    assert_eq!(value(&page, vcx, input), "nic", "a key edits the field");
 }
 
 #[test]
@@ -340,16 +335,17 @@ fn recipes_the_split_button_menu_sits_under_its_anchor() {
         chevron_rect.origin.y.0 + chevron_rect.size.height.0 / 2.0,
     );
     let (split_rect, menu_rect) = vcx.read(|cx| {
-        page.read(cx)
-            .handle()
-            .read(cx, |doc| {
-                (
-                    doc.rect_of(split).expect("laid out"),
-                    doc.rect_of(menu).expect("laid out"),
-                )
-            })
+        page.read(cx).handle().read(cx, |doc| {
+            (
+                doc.rect_of(split).expect("laid out"),
+                doc.rect_of(menu).expect("laid out"),
+            )
+        })
     });
-    assert_eq!(menu_rect.origin.x, split_rect.origin.x, "at the anchor's left");
+    assert_eq!(
+        menu_rect.origin.x, split_rect.origin.x,
+        "at the anchor's left"
+    );
     assert_eq!(
         menu_rect.origin.y.0,
         split_rect.bottom().0 + 4.0,

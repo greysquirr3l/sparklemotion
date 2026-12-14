@@ -220,8 +220,7 @@ mod headless {
                 move |handle, me| {
                     me.settle(handle, &page)?;
                     if !state.steps.is_empty() {
-                        me.cx
-                            .update(|cx| crate::recipe::apply(&page, &state, cx))?;
+                        me.cx.update(|cx| crate::recipe::apply(&page, &state, cx))?;
                         // The state may have started a transition; give it time to run out,
                         // so the frame shows the settled state a reader would see.
                         me.cx.advance_clock(TRANSITION);
