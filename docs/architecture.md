@@ -621,7 +621,12 @@ Three kinds of fixture, each its own area or set of areas:
   crates), at scale 1 in sRGB. Headless Chrome lays out at least 500 px wide whatever the
   window size and crops the screenshot, so the tool refuses narrower viewports. Skia and Metal
   round 8-bit blending differently, so a channel 2 levels off or less does not count
-  (`compare::RENDERER_NOISE`). `effects/` covers what T10 rasterises: fills and gradients,
+  (`compare::RENDERER_NOISE`). Headless Chrome 158 paints a copy of the page's top over the
+  last rows of every screenshot, a band whose height moves from run to run, so the tool paints
+  over it (`chrome::repair` copies the row above the band down over the last 32 rows) and
+  leaves those rows out of the comparison (`compare::compare_above`); the two pages with a
+  backdrop filter are still refused, because Chrome's backdrop blur is not the same picture
+  twice. `effects/` covers what T10 rasterises: fills and gradients,
   borders, clips, opacity, every filter function, masks, blend modes, backdrop filters at the
   page root and inside a backdrop root, Ahem text with shadows, 3D transforms, box shadows
   and images.
