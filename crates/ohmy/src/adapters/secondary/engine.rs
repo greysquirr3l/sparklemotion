@@ -14,8 +14,8 @@
 //! - [`mutation`]: the script-free interaction API (attributes, classes, `data-*`, inline
 //!   style, text, append and remove, style flush)
 //! - [`query`]: selectors, node at point, layout boxes, computed style, `@supports`
-//! - `computed`: the values a computed style holds, and the names the CSS shim moves a
-//!   property to
+//! - `computed`: the values a computed style holds, the names the CSS shim moves a
+//!   property to, and the lengths those names carry
 //! - [`states`]: element states and custom properties supplied by the caller
 //! - [`loader`]: [`ResourceLoader`] and the file, embedded, and chained loaders
 //! - [`limits`]: [`Limits`] and [`LimitKind`], the untrusted-content limits and their defaults

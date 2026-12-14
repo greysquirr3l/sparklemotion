@@ -18,6 +18,7 @@ use crate::domain::ids::NodeId as DomainNodeId;
 use crate::domain::snap::{SnapAlign, SnapContainer, SnapStop, SnapTarget, SnapType};
 use crate::domain::spatial::{SpatialId, SpatialKind};
 
+use super::super::computed::length::{Bases, DEFAULT_FONT_SIZE, px};
 use super::super::computed::{ScrollPadding, scroll_padding};
 use super::super::query::{blitz_id, domain_id};
 use super::Ctx;
@@ -107,6 +108,11 @@ fn declared_type(doc: &BaseDocument, node: NodeId) -> Snapping {
     parse_type(&doc.resolved_style_value(node, TYPE))
 }
 
+/// The font size an element has, in pixels.
+fn font_size(doc: &BaseDocument, node: NodeId) -> f32 {
+    px(&doc.resolved_style_value(node, "font-size")).unwrap_or(DEFAULT_FONT_SIZE)
+}
+
 /// The snapport of a container: its scrollport less the `scroll-padding` on each side.
 ///
 /// The snapport is in the coordinates of the container's content, so its origin says how far
@@ -149,6 +155,20 @@ pub(super) fn collect(ctx: &Ctx<'_>) -> Vec<SnapContainer> {
             frames.insert(node.node, (SpatialId(id), scrollport, range));
         }
     }
+    // The viewport, which a viewport-relative length is a share of.
+    let viewport = ctx
+        .spatial
+        .iter()
+        .find_map(|node| match node.kind {
+            SpatialKind::Root { viewport } => Some(viewport.size),
+            _ => None,
+        })
+        .unwrap_or_default();
+    // The root element's font size, which a `rem` is a share of.
+    let root_font_size = ctx
+        .doc
+        .try_root_element()
+        .map_or(DEFAULT_FONT_SIZE, |root| font_size(ctx.doc, root.id));
     let mut containers: Vec<SnapContainer> = Vec::new();
     for (node, (frame, scrollport, range)) in &frames {
         let Some(element) = ctx.doc.get_node(blitz_id(*node)) else {
@@ -169,7 +189,15 @@ pub(super) fn collect(ctx: &Ctx<'_>) -> Vec<SnapContainer> {
             frame: *frame,
             snapport: snapport(
                 *scrollport,
-                scroll_padding(|name| ctx.doc.resolved_style_value(element.id, name)),
+                scroll_padding(
+                    |name| ctx.doc.resolved_style_value(element.id, name),
+                    &Bases {
+                        scrollport: scrollport.size,
+                        viewport,
+                        font_size: font_size(ctx.doc, element.id),
+                        root_font_size,
+                    },
+                ),
             ),
             max: *range,
             x: snapping.x,

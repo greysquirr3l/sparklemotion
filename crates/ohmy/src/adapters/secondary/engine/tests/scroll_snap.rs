@@ -161,6 +161,80 @@ fn a_physical_longhand_wins_over_a_logical_one() {
 }
 
 #[test]
+fn a_container_reads_a_percentage_padding() {
+    let doc = styled(
+        STRIP_HTML,
+        "html,body{margin:0}#strip{display:flex;width:200px;height:200px;\
+         overflow:auto;scroll-snap-type:x mandatory;scroll-padding-left:10%}\
+         .item{flex:none;width:200px;height:100px;background:#c0d8f0;scroll-snap-align:start}",
+    );
+    let build = doc.build_display_list().expect("builds");
+    let container = build.snap.first().expect("a snapping container");
+    assert_eq!(
+        container.snapport.origin.x,
+        Px(20.0),
+        "a tenth of the scrollport's width"
+    );
+}
+
+#[test]
+fn a_container_reads_a_font_relative_padding() {
+    let doc = styled(
+        STRIP_HTML,
+        "html,body{margin:0}html{font-size:20px}#strip{display:flex;width:200px;height:200px;\
+         overflow:auto;scroll-snap-type:x mandatory;scroll-padding-left:2rem;\
+         scroll-padding-top:1em;font-size:30px}\
+         .item{flex:none;width:200px;height:100px;background:#c0d8f0;scroll-snap-align:start}",
+    );
+    let build = doc.build_display_list().expect("builds");
+    let container = build.snap.first().expect("a snapping container");
+    assert_eq!(
+        container.snapport.origin.x,
+        Px(40.0),
+        "twice the root element's font size"
+    );
+    assert_eq!(
+        container.snapport.origin.y,
+        Px(30.0),
+        "and the element's own font size"
+    );
+}
+
+#[test]
+fn a_container_reads_a_calculated_padding() {
+    let doc = styled(
+        STRIP_HTML,
+        "html,body{margin:0}#strip{display:flex;width:200px;height:200px;\
+         overflow:auto;scroll-snap-type:x mandatory;scroll-padding-left:calc(10% + 5px)}\
+         .item{flex:none;width:200px;height:100px;background:#c0d8f0;scroll-snap-align:start}",
+    );
+    let build = doc.build_display_list().expect("builds");
+    let container = build.snap.first().expect("a snapping container");
+    assert_eq!(
+        container.snapport.origin.x,
+        Px(25.0),
+        "a tenth of the scrollport's width and five pixels"
+    );
+}
+
+#[test]
+fn a_padding_in_a_unit_the_engine_cannot_read_is_no_padding() {
+    let doc = styled(
+        STRIP_HTML,
+        "html,body{margin:0}#strip{display:flex;width:200px;height:200px;\
+         overflow:auto;scroll-snap-type:x mandatory;scroll-padding-left:2ex}\
+         .item{flex:none;width:200px;height:100px;background:#c0d8f0;scroll-snap-align:start}",
+    );
+    let build = doc.build_display_list().expect("builds");
+    let container = build.snap.first().expect("a snapping container");
+    assert_eq!(
+        container.snapport.origin.x,
+        Px(0.0),
+        "a font metric needs the font's own measures"
+    );
+}
+
+#[test]
 fn a_document_that_does_not_snap_collects_nothing() {
     let doc = styled(
         STRIP_HTML,

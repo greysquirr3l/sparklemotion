@@ -310,7 +310,8 @@ only the document view provides (sticky positioning resolves when the view paint
 scrolling is the view's) is flipped in `HtmlDocument::capabilities()` instead, so a bare
 `EngineDocument`, whose own geometry does not include it, keeps answering false. The view reads the
 document's `scroll-padding-top` from the custom properties the shim moves the padding to,
-so the shorthand and the logical names are read as well as the longhand.
+so the shorthand and the logical names are read as well as the longhand, and the lengths in
+them are resolved against the viewport and the font sizes.
 `engine::tests::matrix` renders the support matrix for the engine alone and with the shim, and
 fails on any `@supports` answer that claims support the engine and ohmy lack.
 

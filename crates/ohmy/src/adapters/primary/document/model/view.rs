@@ -2,8 +2,9 @@
 
 use gpui::Context;
 
+use crate::adapters::secondary::engine::computed::length::{Bases, DEFAULT_FONT_SIZE, px};
 use crate::adapters::secondary::engine::computed::scroll_padding;
-use crate::domain::geometry::{Point, Px, Rect};
+use crate::domain::geometry::{Point, Px, Rect, Size};
 use crate::domain::ids::NodeId;
 use crate::domain::scroll::{ScrollState, scroll_state};
 use crate::domain::spatial::SpatialKind;
@@ -32,7 +33,31 @@ impl DocumentModel {
     /// The document's `scroll-padding-top`. The engine does not keep `scroll-padding`, so the
     /// CSS shim moves it to a custom property, and the engine reads the padding from those.
     fn scroll_padding_top(&self, root: NodeId) -> f32 {
-        scroll_padding(|name| self.engine.computed_style(root, name).unwrap_or_default()).top
+        // The document scrolls in the viewport, which is its scrollport.
+        let viewport = self
+            .viewport()
+            .map_or_else(Size::default, |viewport| viewport.size);
+        let font_size = self.font_size(root);
+        let bases = Bases {
+            scrollport: viewport,
+            viewport,
+            font_size,
+            root_font_size: font_size,
+        };
+        scroll_padding(
+            |name| self.engine.computed_style(root, name).unwrap_or_default(),
+            &bases,
+        )
+        .top
+    }
+
+    /// The font size an element has, in pixels.
+    fn font_size(&self, node: NodeId) -> f32 {
+        px(&self
+            .engine
+            .computed_style(node, "font-size")
+            .unwrap_or_default())
+        .unwrap_or(DEFAULT_FONT_SIZE)
     }
 
     /// Scrolls the document so `node` is in view, keeping `scroll-padding-top` clear above it,

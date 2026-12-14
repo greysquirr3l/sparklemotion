@@ -3,20 +3,9 @@
 //! The engine answers with the values it computed, as text: `12px`, `10px 20px`. These are
 //! the helpers that read them, and the rules for the names the CSS shim moves a property to.
 
-/// A computed length such as `12px`, in CSS pixels; anything else is 0.
-pub(crate) fn length(value: &str) -> f32 {
-    value
-        .trim()
-        .strip_suffix("px")
-        .and_then(|v| v.trim().parse::<f32>().ok())
-        .filter(|v| v.is_finite())
-        .unwrap_or(0.0)
-}
+pub mod length;
 
-/// The lengths of a computed length value, in CSS pixels.
-pub(crate) fn lengths(value: &str) -> Vec<f32> {
-    value.split_whitespace().map(length).collect()
-}
+use self::length::{Bases, components, resolve};
 
 /// The custom property the shim moves the `scroll-padding` shorthand to.
 const PADDING: &str = "--ohmy-scroll-padding";
@@ -63,36 +52,33 @@ pub(crate) struct ScrollPadding {
 ///
 /// The logical names are read as the physical ones they map to in a horizontal writing mode,
 /// where the block axis is the vertical one and the inline axis the horizontal one.
-pub(crate) fn scroll_padding(read: impl Fn(&str) -> String) -> ScrollPadding {
-    let physical = sides(&read(PADDING));
-    let (block_start, block_end) = ends(&read(PADDING_BLOCK));
-    let (inline_start, inline_end) = ends(&read(PADDING_INLINE));
-    let longhand = |name: &str| -> Option<f32> {
-        let value = read(name);
-        (!value.trim().is_empty()).then(|| length(&value))
-    };
+pub(crate) fn scroll_padding(read: impl Fn(&str) -> String, bases: &Bases) -> ScrollPadding {
+    let physical = sides(&read(PADDING), bases);
+    let (block_start, block_end) = ends(&read(PADDING_BLOCK), bases, false);
+    let (inline_start, inline_end) = ends(&read(PADDING_INLINE), bases, true);
+    let longhand = |name: &str, horizontal: bool| one(&read(name), bases, horizontal);
     ScrollPadding {
         top: first(&[
-            longhand(PADDING_TOP),
-            longhand(PADDING_BLOCK_START),
+            longhand(PADDING_TOP, false),
+            longhand(PADDING_BLOCK_START, false),
             physical.top,
             block_start,
         ]),
         right: first(&[
-            longhand(PADDING_RIGHT),
-            longhand(PADDING_INLINE_END),
+            longhand(PADDING_RIGHT, true),
+            longhand(PADDING_INLINE_END, true),
             physical.right,
             inline_end,
         ]),
         bottom: first(&[
-            longhand(PADDING_BOTTOM),
-            longhand(PADDING_BLOCK_END),
+            longhand(PADDING_BOTTOM, false),
+            longhand(PADDING_BLOCK_END, false),
             physical.bottom,
             block_end,
         ]),
         left: first(&[
-            longhand(PADDING_LEFT),
-            longhand(PADDING_INLINE_START),
+            longhand(PADDING_LEFT, true),
+            longhand(PADDING_INLINE_START, true),
             physical.left,
             inline_start,
         ]),
@@ -121,49 +107,79 @@ impl Sides {
     };
 }
 
-/// The sides of a `scroll-padding` shorthand, which gives one, two, three or four lengths:
-/// top, right, bottom and left.
-fn sides(value: &str) -> Sides {
-    let lengths = lengths(value);
-    let at = |index: usize| lengths.get(index).copied();
-    match lengths.len() {
-        0 => Sides::NONE,
+/// The sides the `scroll-padding` shorthand gives, which gives one, two, three or four
+/// lengths: top, right, bottom and left.
+///
+/// A percentage is a share of the scrollport, so the horizontal and the vertical sides read
+/// the same length against different bases.
+fn sides(value: &str, bases: &Bases) -> Sides {
+    let Some(parts) = components(value) else {
+        return Sides::NONE;
+    };
+    let vertical = |index: usize| {
+        parts
+            .get(index)
+            .and_then(|value| resolve(value, bases, false))
+    };
+    let horizontal = |index: usize| {
+        parts
+            .get(index)
+            .and_then(|value| resolve(value, bases, true))
+    };
+    match parts.len() {
         1 => Sides {
-            top: at(0),
-            right: at(0),
-            bottom: at(0),
-            left: at(0),
+            top: vertical(0),
+            right: horizontal(0),
+            bottom: vertical(0),
+            left: horizontal(0),
         },
         2 => Sides {
-            top: at(0),
-            right: at(1),
-            bottom: at(0),
-            left: at(1),
+            top: vertical(0),
+            right: horizontal(1),
+            bottom: vertical(0),
+            left: horizontal(1),
         },
         3 => Sides {
-            top: at(0),
-            right: at(1),
-            bottom: at(2),
-            left: at(1),
+            top: vertical(0),
+            right: horizontal(1),
+            bottom: vertical(2),
+            left: horizontal(1),
         },
-        _ => Sides {
-            top: at(0),
-            right: at(1),
-            bottom: at(2),
-            left: at(3),
+        4 => Sides {
+            top: vertical(0),
+            right: horizontal(1),
+            bottom: vertical(2),
+            left: horizontal(3),
         },
+        _ => Sides::NONE,
     }
 }
 
 /// The start and the end of a logical `scroll-padding` shorthand, which gives one or two
 /// lengths.
-fn ends(value: &str) -> (Option<f32>, Option<f32>) {
-    let lengths = lengths(value);
-    match lengths.len() {
-        0 => (None, None),
-        1 => (lengths.first().copied(), lengths.first().copied()),
-        _ => (lengths.first().copied(), lengths.get(1).copied()),
+fn ends(value: &str, bases: &Bases, horizontal: bool) -> (Option<f32>, Option<f32>) {
+    let Some(parts) = components(value) else {
+        return (None, None);
+    };
+    let side = |index: usize| {
+        parts
+            .get(index)
+            .and_then(|value| resolve(value, bases, horizontal))
+    };
+    match parts.len() {
+        1 => (side(0), side(0)),
+        2 => (side(0), side(1)),
+        _ => (None, None),
     }
+}
+
+/// The length a longhand gives, or `None` when it gives none.
+fn one(value: &str, bases: &Bases, horizontal: bool) -> Option<f32> {
+    let parts = components(value)?;
+    let [only] = parts.as_slice() else {
+        return None;
+    };
+    resolve(only, bases, horizontal)
 }
 
 /// The first of `values` that is set.
@@ -174,30 +190,107 @@ fn first(values: &[Option<f32>]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::geometry::{Px, Size};
 
-    /// A reader over a map of custom property values.
-    fn reader(values: &[(&str, &str)]) -> impl Fn(&str) -> String {
-        move |name| {
-            values
-                .iter()
-                .find(|(key, _)| *key == name)
-                .map_or_else(String::new, |(_, value)| (*value).to_owned())
+    /// The bases the tests resolve against.
+    fn bases() -> Bases {
+        Bases {
+            scrollport: Size::new(Px(200.0), Px(100.0)),
+            viewport: Size::new(Px(800.0), Px(600.0)),
+            font_size: 20.0,
+            root_font_size: 16.0,
         }
+    }
+
+    /// The length a value holds, on the vertical axis.
+    fn vertical(value: &str) -> Option<f32> {
+        let parts = components(value)?;
+        let [only] = parts.as_slice() else {
+            return None;
+        };
+        resolve(only, &bases(), false)
+    }
+
+    /// The length a value holds, on the horizontal axis.
+    fn horizontal(value: &str) -> Option<f32> {
+        let parts = components(value)?;
+        let [only] = parts.as_slice() else {
+            return None;
+        };
+        resolve(only, &bases(), true)
     }
 
     #[test]
     fn a_length_is_read_in_pixels() {
-        assert_eq!(length("12px"), 12.0);
-        assert_eq!(length(" 12px "), 12.0);
-        assert_eq!(length("auto"), 0.0);
-        assert_eq!(length("2rem"), 0.0);
-        assert_eq!(length("infpx"), 0.0);
+        assert_eq!(vertical("12px"), Some(12.0));
+        assert_eq!(vertical(" 12px "), Some(12.0));
+        assert_eq!(vertical("auto"), None);
+        assert_eq!(vertical("2ex"), None);
+        assert_eq!(vertical("infpx"), None);
+    }
+
+    #[test]
+    fn a_percentage_is_a_share_of_the_base() {
+        assert_eq!(
+            vertical("10%"),
+            Some(10.0),
+            "a tenth of the scrollport height"
+        );
+        assert_eq!(horizontal("10%"), Some(20.0), "and a fifth of its width");
+    }
+
+    #[test]
+    fn a_font_size_is_the_base_of_an_em_and_a_rem() {
+        assert_eq!(vertical("2em"), Some(40.0), "twice the element's font size");
+        assert_eq!(vertical("2rem"), Some(32.0), "twice the root's");
+    }
+
+    #[test]
+    fn a_calculation_is_the_arithmetic_it_spells_out() {
+        assert_eq!(vertical("calc(10px + 5px)"), Some(15.0));
+        assert_eq!(vertical("calc(2 * 10px)"), Some(20.0));
+        assert_eq!(vertical("calc(10px / 4)"), Some(2.5));
+        assert_eq!(
+            vertical("calc(10% + 5px)"),
+            Some(15.0),
+            "a tenth of the height"
+        );
+        assert_eq!(vertical("calc((10px + 5px) * 2)"), Some(30.0));
+    }
+
+    #[test]
+    fn a_calculation_that_does_not_hold_a_length_is_not_one() {
+        assert_eq!(vertical("calc(10px + 5)"), None, "a number and a length");
+        assert_eq!(vertical("calc(10px / 2px)"), None, "a length by a length");
+        assert_eq!(vertical("calc(10px / 0)"), None, "a division by nothing");
+        assert_eq!(vertical("calc(100%-20px)"), None, "the minus needs a space");
+        assert_eq!(vertical("calc(10px 5px)"), None, "two lengths");
+    }
+
+    #[test]
+    fn a_negative_length_is_not_a_padding() {
+        assert_eq!(vertical("-10px"), None);
+        assert_eq!(vertical("calc(10px - 20px)"), None);
+    }
+
+    #[test]
+    fn a_value_holds_one_part_per_component() {
+        let parts = components("10px 20% calc(1px + 1px)").expect("three parts");
+        assert_eq!(parts.len(), 3);
+        assert_eq!(components("10px bogus"), None);
+    }
+
+    #[test]
+    fn a_shorthand_that_names_too_many_sides_is_not_read() {
+        let read = reader(&[("--ohmy-scroll-padding", "10px 20px 30px 40px 50px")]);
+        let padding = scroll_padding(read, &bases());
+        assert_eq!(padding.top, 0.0, "the shorthand gives at most four sides");
     }
 
     #[test]
     fn a_shorthand_gives_the_sides_in_order() {
         let read = reader(&[("--ohmy-scroll-padding", "10px 20px")]);
-        let padding = scroll_padding(read);
+        let padding = scroll_padding(read, &bases());
         assert_eq!(
             (padding.top, padding.right, padding.bottom, padding.left),
             (10.0, 20.0, 10.0, 20.0)
@@ -210,7 +303,7 @@ mod tests {
             ("--ohmy-scroll-padding", "10px"),
             ("--ohmy-scroll-padding-top", "4px"),
         ]);
-        assert_eq!(scroll_padding(read).top, 4.0);
+        assert_eq!(scroll_padding(read, &bases()).top, 4.0);
     }
 
     #[test]
@@ -219,9 +312,19 @@ mod tests {
             ("--ohmy-scroll-padding-inline-start", "5px"),
             ("--ohmy-scroll-padding-block", "7px 9px"),
         ]);
-        let padding = scroll_padding(read);
+        let padding = scroll_padding(read, &bases());
         assert_eq!(padding.left, 5.0, "the inline start is the left");
         assert_eq!(padding.top, 7.0, "the block start is the top");
         assert_eq!(padding.bottom, 9.0, "and the block end the bottom");
+    }
+
+    /// A reader over a map of custom property values.
+    fn reader(values: &[(&str, &str)]) -> impl Fn(&str) -> String {
+        move |name| {
+            values
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map_or_else(String::new, |(_, value)| (*value).to_owned())
+        }
     }
 }
