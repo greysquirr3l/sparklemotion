@@ -16,6 +16,8 @@
 //! - `open:<selector>` opens the popover the selector names.
 
 use std::fmt::Write as _;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use gpui::{App, Entity};
@@ -110,18 +112,31 @@ impl State {
 
     /// The JavaScript that puts a page into this state, for the Chrome reference.
     ///
-    /// The script runs when the page has loaded, so the elements it names exist and the layout
-    /// they are measured against is the final one.
+    /// The scroll steps run while the page is still parsing, before Chrome's first frame; the
+    /// other steps run when the page has loaded.
+    ///
+    /// A scroll has to be set before the first frame. Chrome's compositor animates its scroll
+    /// offset towards the offset the script sets, and a scroll-driven animation samples the
+    /// offset the compositor has, not the one the script asked for. A scroll set after the
+    /// first frame is therefore sampled a little short of where it was set, and how short
+    /// depends on which frame the picture is taken in: the same page comes out two different
+    /// ways. Set before the first frame, the compositor starts at the offset asked for and the
+    /// animation samples it whole.
+    ///
+    /// The other steps need the page to have loaded, so the elements they name exist and the
+    /// layout they are measured against is the final one.
     #[must_use]
     pub fn script(&self) -> String {
+        let mut scroll = String::new();
         let mut body = String::new();
         // Writing to a String cannot fail, so the result of each write is ignored.
         for step in &self.steps {
             match step {
                 Step::Scroll { selector, offset } => {
                     let _ignored = write!(
-                        body,
-                        "var el = document.querySelector({});\nif (el) el.scrollTop = {};\n",
+                        scroll,
+                        "var el = document.querySelector({});\n\
+                         if (el) {{ el.getBoundingClientRect(); el.scrollTop = {}; }}\n",
                         quote(selector),
                         offset
                     );
@@ -157,6 +172,7 @@ impl State {
              function run() {{\n{body}\n}}\n\
              if (document.readyState === 'complete') {{ run(); }}\n\
              else {{ window.addEventListener('load', run); }}\n\
+             {scroll}\
              }})();\n"
         )
     }
@@ -211,6 +227,22 @@ pub fn with_script(html: &str, state: &State) -> String {
             out
         },
     )
+}
+
+/// The page with the script that puts it into `state`, written next to `page`.
+///
+/// The copy sits next to the page so the relative links in it still resolve, and is named so
+/// the fixture discovery does not pick it up. The caller removes it when it is done with it.
+///
+/// # Errors
+///
+/// Returns an error when the page cannot be read or the copy cannot be written.
+pub fn staged_page(page: &Path, state: &State) -> Result<PathBuf> {
+    let html = fs::read_to_string(page).with_context(|| format!("reading {}", page.display()))?;
+    let staged = page.with_extension("chrome.htm");
+    fs::write(&staged, with_script(&html, state))
+        .with_context(|| format!("writing {}", staged.display()))?;
+    Ok(staged)
 }
 
 /// Puts a page into the state, as the reader would have.

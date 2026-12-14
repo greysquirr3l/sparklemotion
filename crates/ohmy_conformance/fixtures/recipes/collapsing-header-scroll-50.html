@@ -29,4 +29,9 @@ interpolated bar colour is rounded one 255th differently.
     <p>The header and the heading are real elements, so a screen reader knows what they are.</p>
     <p>Nothing here needs JavaScript, which is the point of the pattern.</p>
   </main>
+
+  <!-- Part of the harness, not of the guide: scrollable content, so the offset the page asks for
+       stays reachable once the app bar has collapsed. A browser clamps the scroll offset when the
+       scroll range shrinks under it; ohmy does not. docs/css-recipes.md says so. -->
+  <div class="harness-spacer"></div>
 </div>

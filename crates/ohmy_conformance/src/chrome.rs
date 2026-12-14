@@ -61,6 +61,32 @@ impl Drop for Profile {
     }
 }
 
+/// Pictures `page` twice and says whether Chrome drew it the same way both times.
+///
+/// The two pictures go to `first` and `second`, and the caller says where they go. A page
+/// Chrome does not draw the same way twice - one with a scroll-driven animation that has not
+/// settled when the picture is taken, say - gives two different pictures, and a reference
+/// taken from it moves.
+///
+/// # Errors
+///
+/// Returns an error when Chrome cannot be started, when it fails, or when its image is not
+/// `size`.
+pub fn reproducible(
+    chrome: &Path,
+    profile: &Profile,
+    page: &Path,
+    size: (u32, u32),
+    first: &Path,
+    second: &Path,
+) -> Result<bool> {
+    screenshot(chrome, profile, page, size, first)?;
+    screenshot(chrome, profile, page, size, second)?;
+    let one = std::fs::read(first).with_context(|| format!("reading {}", first.display()))?;
+    let two = std::fs::read(second).with_context(|| format!("reading {}", second.display()))?;
+    Ok(one == two)
+}
+
 /// Screenshots `page` in a `size` viewport into `png`, as RGBA.
 ///
 /// # Errors

@@ -45,6 +45,11 @@ The guides' HTML and CSS are copied as they are written. What the harness adds, 
   scroll the same distance and the mid-scroll states mean what they say. Chrome's anchoring is
   a browser feature ohmy does not implement; it is switched off here so the comparison is
   about the guide.
+- **A `.harness-spacer` div, 200 pixels tall**, in the collapsing header's fixtures: the
+  fifth thing the harness adds to the guides. The app bar's collapse shrinks the scroller's
+  scroll range, and a browser clamps the scroll offset when the range shrinks under it, while
+  ohmy does not. The spacer keeps the offset under test reachable in both engines, so the two
+  scroll the same distance.
 - **Scrollbars off** for the recipe renders, because Chrome is screenshotted with
   `--hide-scrollbars`. The other conformance areas are untouched.
 
@@ -62,6 +67,38 @@ page with `<meta name=fuzzy>`. What each one covers is below; nothing else is to
 The recipes area is 6 of 10 in `docs/conformance.md`. The four failures are the
 floating-label input, and they are engine gaps, not tolerances: they are listed here rather
 than hidden behind a wider tolerance.
+
+## The reference that moved
+
+The Chrome reference for `recipes/collapsing-header-scroll-100.html` was not reproducible: the
+page came out two different ways, and the two renderings took turns being the one that was
+kept. They differ by 44 906 pixels, with a peak difference of 65 535 - the whole range - so
+they are two pictures of two different pages rather than one picture drawn twice.
+
+**Why.** Chrome's compositor animates a programmatic scroll towards the offset the script
+sets, and a scroll-driven animation samples the offset the compositor has, not the one the
+script asked for. The scroll was set once the page had loaded, after Chrome's first frame, so
+the animation read an offset a little short of the 100 the page asked for: the app bar's
+colour came out `rgb(234,239,246)` instead of `rgb(233,238,246)`, one 255th off, and the
+content sat a fraction of a pixel from where it should, which flips the edge of every Ahem
+glyph. Which of the two renderings the reference happened to be decided the reftest: against
+one of them ohmy is 247 pixels away and the fixture passes, against the other it is 44 810
+pixels away and the fixture fails, against a tolerance of 20 000 pixels and a maximum
+difference of 24.
+
+**A second cause.** The app bar's collapse shrinks the scroller's scroll range, and a browser
+clamps the scroll offset when the range shrinks under it, while ohmy does not. The offset the
+page asks for is therefore reachable in ohmy and not in Chrome; the harness's
+`.harness-spacer` is what keeps it reachable in both.
+
+**The fix.** The scroll is now set while the page is still parsing, before Chrome's first
+frame, so the compositor starts at the offset asked for and the animation samples it whole.
+The guides are untouched: the change is in the script the harness writes.
+
+**The guard.** `chrome_refs` shoots every page twice and writes a reference only when the two
+pictures agree; the pages Chrome draws two ways are named in the run and the run fails.
+`crates/ohmy_conformance/tests/recipes.rs` takes a recipe's reference twice and requires the
+two to be the same bytes, so a reference that cannot hold cannot be committed.
 
 ## Collapsing header
 
@@ -211,8 +248,9 @@ Each guide ends with a checklist. What the engine can be asked, it answers:
   anchor, Escape closes it, and the three checklist items above are checked. Run them with
   `cargo test -p ohmy --features document recipes`.
 - `crates/ohmy_conformance/tests/recipes.rs` checks the fixtures themselves: that every
-  guide is a fixture with the states above, that every fixture has a Chrome reference, and
-  that the checklist items hold in the markup. Run them with
+  guide is a fixture with the states above, that every fixture has a Chrome reference, that a
+  recipe's Chrome reference is the same picture twice, and that the checklist items hold in
+  the markup. The two reference checks need Chrome, so they run on macOS only. Run them with
   `cargo test -p ohmy_conformance recipes`.
 - `crates/ohmy/examples/css_recipes.rs` shows the three guides in one window, as tabs, with
   one theme in front of them. Run it with

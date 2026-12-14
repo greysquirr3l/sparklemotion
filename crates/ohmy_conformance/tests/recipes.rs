@@ -2,9 +2,10 @@
 //! accessibility checklist the guides carry.
 
 use anyhow::bail;
+use ohmy_conformance::chrome::{self, Profile};
 use ohmy_conformance::fixture::{Kind, discover, start_tags};
 use ohmy_conformance::fixtures_dir;
-use ohmy_conformance::recipe::State;
+use ohmy_conformance::recipe::{State, staged_page};
 
 /// The recipes the three guides are copied into.
 const GUIDES: [&str; 3] = [
@@ -12,6 +13,10 @@ const GUIDES: [&str; 3] = [
     "recipes/floating-label-input.html",
     "recipes/split-button.html",
 ];
+
+/// The page whose Chrome reference used to move: the offset it asks for is where the app
+/// bar's collapse ends, so a scroll Chrome animates towards its target reads short.
+const SCROLLED: &str = "recipes/collapsing-header-scroll-100.html";
 
 /// The fixtures of the recipes area, by id, with their state and their markup.
 fn recipes() -> anyhow::Result<Vec<(String, State, String)>> {
@@ -111,6 +116,53 @@ fn recipes_every_recipe_has_a_chrome_reference() {
             );
         }
     }
+}
+
+/// A Chrome reference has to be the same picture twice.
+///
+/// A reference is a picture of a page Chrome drew, and a picture of a page Chrome draws
+/// two ways is no reference: the reftest then passes or fails depending on which of the
+/// two was kept. `chrome_refs` refuses to write such a reference; this test refuses to let
+/// one in.
+///
+/// One page is checked, the one that broke. `chrome_refs` shoots every page twice anyway,
+/// and each shot is a Chrome start, so ten pages would cost the macOS suite a minute it
+/// does not need to spend.
+#[test]
+fn recipes_the_chrome_reference_of_a_scrolled_page_is_the_same_picture_twice() {
+    if !cfg!(target_os = "macos") {
+        // CI has no Chrome; the references are taken by hand on macOS.
+        return;
+    }
+    let fixture = discover(&fixtures_dir())
+        .expect("discovers the fixtures")
+        .into_iter()
+        .find(|fixture| fixture.id == SCROLLED)
+        .expect("the scrolled page is a fixture");
+    let Kind::Recipe { state, .. } = &fixture.kind else {
+        panic!("{SCROLLED} is a recipe");
+    };
+    let staged = staged_page(&fixture.path, state).expect("stages the page");
+    let profile = Profile::new("recipes-ref");
+    let scratch = std::env::temp_dir().join(format!("ohmy-recipes-shots-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch).expect("creates the scratch directory");
+    let first = scratch.join("first.png");
+    let second = scratch.join("second.png");
+    let same = chrome::reproducible(
+        &chrome::binary(),
+        &profile,
+        &staged,
+        fixture.size,
+        &first,
+        &second,
+    );
+    // The staged page and the pictures are scratch, and go whether the two agree or not.
+    std::fs::remove_file(&staged).expect("removes the staged page");
+    std::fs::remove_dir_all(&scratch).expect("removes the pictures");
+    assert!(
+        same.expect("Chrome draws the page"),
+        "Chrome draws {SCROLLED} the same way twice, so its reference holds"
+    );
 }
 
 #[test]

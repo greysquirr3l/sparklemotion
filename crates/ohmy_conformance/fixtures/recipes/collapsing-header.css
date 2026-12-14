@@ -113,3 +113,9 @@ html, body { margin: 0 }
      engines scroll the same distance. docs/css-recipes.md says so. */
   overflow-anchor: none;
 }
+
+/* Part of the harness, not of the guide: the scrollable content the collapsing header's page
+   needs, so the scroll offset under test stays reachable when the app bar shrinks its height.
+   A browser clamps the scroll offset when the scroll range shrinks under it; ohmy does not.
+   docs/css-recipes.md says so. */
+.harness-spacer { height: 200px }
