@@ -45,6 +45,12 @@ required-features = ["document"]
 name = "probe_sweep"
 required-features = ["document"]
 
+# The Pattern Lab pages in one window, with their scripts re-created as typed Rust handlers.
+[[example]]
+name = "pattern_lab"
+path = "examples/pattern_lab/main.rs"
+required-features = ["document"]
+
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
