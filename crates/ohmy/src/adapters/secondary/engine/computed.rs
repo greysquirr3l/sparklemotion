@@ -268,6 +268,59 @@ mod tests {
     }
 
     #[test]
+    fn a_comparison_function_takes_the_smallest_or_the_largest() {
+        assert_eq!(vertical("min(10px, 30px)"), Some(10.0), "the smallest");
+        assert_eq!(vertical("max(10px, 30px)"), Some(30.0), "the largest");
+        assert_eq!(
+            vertical("min(10%, 30px)"),
+            Some(10.0),
+            "a tenth of the height"
+        );
+        assert_eq!(vertical("max(10%, 30px)"), Some(30.0));
+        assert_eq!(
+            vertical("min(10px, 30px, 20px)"),
+            Some(10.0),
+            "of three too"
+        );
+    }
+
+    #[test]
+    fn a_clamp_takes_the_value_between_its_bounds() {
+        assert_eq!(vertical("clamp(10px, 20px, 30px)"), Some(20.0), "the value");
+        assert_eq!(
+            vertical("clamp(10px, 5px, 30px)"),
+            Some(10.0),
+            "the bound below"
+        );
+        assert_eq!(
+            vertical("clamp(10px, 40px, 30px)"),
+            Some(30.0),
+            "the bound above"
+        );
+        assert_eq!(
+            vertical("clamp(30px, 20px, 10px)"),
+            Some(30.0),
+            "and the minimum wins when the bounds are in the wrong order"
+        );
+    }
+
+    #[test]
+    fn a_comparison_function_nests_inside_a_calculation() {
+        assert_eq!(vertical("calc(min(10px, 30px) + 5px)"), Some(15.0));
+        assert_eq!(vertical("calc(10px + max(2px, 5px))"), Some(15.0));
+        assert_eq!(vertical("calc(clamp(10px, 20px, 30px) * 2)"), Some(40.0));
+    }
+
+    #[test]
+    fn a_comparison_function_that_does_not_hold_a_length_is_not_one() {
+        assert_eq!(vertical("min()"), None, "a comparison needs an argument");
+        assert_eq!(vertical("clamp(10px, 20px)"), None, "a clamp needs three");
+        assert_eq!(vertical("clamp(10px, 20px, 30px, 40px)"), None);
+        assert_eq!(vertical("min(10px, 2)"), None, "a length and a number");
+        assert_eq!(vertical("min(10px)"), Some(10.0), "one argument is enough");
+    }
+
+    #[test]
     fn a_negative_length_is_not_a_padding() {
         assert_eq!(vertical("-10px"), None);
         assert_eq!(vertical("calc(10px - 20px)"), None);

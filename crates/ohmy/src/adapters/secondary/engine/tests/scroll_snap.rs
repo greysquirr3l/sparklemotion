@@ -218,6 +218,46 @@ fn a_container_reads_a_calculated_padding() {
 }
 
 #[test]
+fn a_container_reads_a_compared_padding() {
+    let doc = styled(
+        STRIP_HTML,
+        "html,body{margin:0}#strip{display:flex;width:200px;height:200px;\
+         overflow:auto;scroll-snap-type:x mandatory;scroll-padding-left:min(10%, 5px);\
+         scroll-padding-top:max(10%, 30px)}\
+         .item{flex:none;width:200px;height:100px;background:#c0d8f0;scroll-snap-align:start}",
+    );
+    let build = doc.build_display_list().expect("builds");
+    let container = build.snap.first().expect("a snapping container");
+    assert_eq!(
+        container.snapport.origin.x,
+        Px(5.0),
+        "the smaller of the two, a fifth of the width and five pixels"
+    );
+    assert_eq!(
+        container.snapport.origin.y,
+        Px(30.0),
+        "and the larger, a fifth of the height and thirty pixels"
+    );
+}
+
+#[test]
+fn a_container_reads_a_clamped_padding() {
+    let doc = styled(
+        STRIP_HTML,
+        "html,body{margin:0}#strip{display:flex;width:200px;height:200px;\
+         overflow:auto;scroll-snap-type:x mandatory;scroll-padding-left:clamp(10px, 50%, 40px)}\
+         .item{flex:none;width:200px;height:100px;background:#c0d8f0;scroll-snap-align:start}",
+    );
+    let build = doc.build_display_list().expect("builds");
+    let container = build.snap.first().expect("a snapping container");
+    assert_eq!(
+        container.snapport.origin.x,
+        Px(40.0),
+        "half the width is above the bound, so the bound is used"
+    );
+}
+
+#[test]
 fn a_padding_in_a_unit_the_engine_cannot_read_is_no_padding() {
     let doc = styled(
         STRIP_HTML,

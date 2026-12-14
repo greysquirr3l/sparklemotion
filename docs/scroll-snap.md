@@ -55,7 +55,7 @@ See [the CSS shim](css-shim.md) for how that works, and
   a longhand overrides the side it names, and the logical names are read as the physical
   ones they map to in a horizontal writing mode. A padding is read in every unit ohmy can
   resolve: pixels, a percentage of the scrollport, an `em` or a `rem`, the viewport units,
-  and a `calc()` over them.
+  a `calc()` over them, and the comparison functions `min()`, `max()` and `clamp()`.
 
 ## How a scroll comes to rest
 
@@ -100,6 +100,9 @@ scroll always snaps the same way and a test can say what it will do without a wi
 - **A padding in a font metric or a container unit is read as no padding.** `ex`, `ch`
   and `lh` need the font's own measures and `cqw` needs the container's, and the engine
   has neither to hand here. Every other unit is read.
+- **A `clamp()` bound of `none` is not read.** The keyword is new in CSS Values 4 and the
+  browsers are still picking it up, so a bound that says "no bound" makes the padding
+  unreadable here.
 - **A physical longhand wins over a logical one.** Each name becomes its own custom
   property, so which of the two was written last is lost, and the physical one is taken.
 
@@ -122,10 +125,11 @@ scroll always snaps the same way and a test can say what it will do without a wi
   the nearest position, the axes apart, the positions a container cannot reach, and the
   snapport a padded container uses.
 - `crates/ohmy/src/adapters/secondary/engine/computed.rs` — the padding: the shorthand's
-  sides, a longhand over the shorthand, and the logical names.
+  sides, a longhand over the shorthand, the logical names, and the lengths they carry.
 - `crates/ohmy/src/adapters/secondary/engine/computed/length.rs` — the lengths: a percentage
-  of the scrollport, a font size for an `em` and a `rem`, and the arithmetic of a
-  `calc()`, with the sums that are not lengths rejected.
+  of the scrollport, a font size for an `em` and a `rem`, the arithmetic of a `calc()`, and
+  the comparisons `min()`, `max()` and `clamp()` make, with the sums that are not lengths
+  rejected.
 - `crates/ohmy/src/adapters/secondary/engine/tests/scroll_snap.rs` — the collector: which
   areas belong to which container, a carousel that advances one item per scroll, a scroll
   to a place that takes the nearest position and passes over the barrier, and the snapport

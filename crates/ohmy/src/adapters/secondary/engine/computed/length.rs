@@ -4,7 +4,8 @@
 //! written, so a percentage, a `rem` or a `calc()` reaches us unresolved. This module reads
 //! them the way a browser does: a percentage is a share of the scrollport, an `em` a share of
 //! the element's font size, a `rem` a share of the root element's, and a `calc()` the
-//! arithmetic it spells out.
+//! arithmetic it spells out. The comparison functions `min()`, `max()` and `clamp()` are
+//! read as well, and they take calculations of their own.
 //!
 //! The units that need a measure the engine does not have are not read: a font metric
 //! (`ex`, `ch`, `lh`) needs the font's own measures, and a container unit (`cqw`) needs the
@@ -81,6 +82,19 @@ pub(crate) enum Value {
         /// The value on the right of the operator.
         right: Box<Self>,
     },
+    /// The smallest of its arguments.
+    Minimum(Vec<Self>),
+    /// The largest of its arguments.
+    Maximum(Vec<Self>),
+    /// The value between its bounds.
+    Clamp {
+        /// The lower bound.
+        min: Box<Self>,
+        /// The value between the bounds.
+        value: Box<Self>,
+        /// The upper bound.
+        max: Box<Self>,
+    },
 }
 
 /// The operator between two values.
@@ -101,7 +115,20 @@ enum Kind {
     /// A value that is complete.
     Value(Value),
     /// A calculation, whose block the parser still has to read.
-    Calculation,
+    Calculation(Math),
+}
+
+/// The calculation a function holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Math {
+    /// `calc()`, a sum.
+    Sum,
+    /// `min()`, the smallest of its arguments.
+    Minimum,
+    /// `max()`, the largest of its arguments.
+    Maximum,
+    /// `clamp()`, the value between its bounds.
+    Clamp,
 }
 
 /// The values a declaration holds, one per component, as they were written.
@@ -119,7 +146,7 @@ pub(crate) fn components(text: &str) -> Option<Vec<Value>> {
         };
         match kind {
             Kind::Value(value) => parts.push(value),
-            Kind::Calculation => parts.push(calculation(&mut parser)?),
+            Kind::Calculation(math) => parts.push(calculation(&mut parser, math)?),
         }
     }
     Some(parts)
@@ -130,12 +157,17 @@ pub(crate) fn components(text: &str) -> Option<Vec<Value>> {
 /// `horizontal` says which axis the value is on: a percentage is a share of the scrollport's
 /// width on the horizontal one, and of its height on the vertical one.
 pub(crate) fn resolve(value: &Value, bases: &Bases, horizontal: bool) -> Option<f32> {
-    let pixels = match quantity(value, bases, horizontal)? {
-        Quantity::Length(pixels) => pixels,
-        Quantity::Number(_) => return None,
-    };
+    let pixels = as_length(value, bases, horizontal)?;
     // The property takes a length of zero or more, so a length below zero is invalid.
     (pixels.is_finite() && pixels >= 0.0).then_some(pixels)
+}
+
+/// The pixels a value holds, when it is a length and not a number.
+fn as_length(value: &Value, bases: &Bases, horizontal: bool) -> Option<f32> {
+    match quantity(value, bases, horizontal)? {
+        Quantity::Length(pixels) => Some(pixels),
+        Quantity::Number(_) => None,
+    }
 }
 
 /// The pixels a plain length holds, or `None` when the value is not one.
@@ -151,8 +183,19 @@ fn kind(token: &Token<'_>) -> Option<Kind> {
         Token::Number { value, .. } => Some(Kind::Value(Value::Number(*value))),
         Token::Percentage { unit_value, .. } => Some(Kind::Value(Value::Percent(*unit_value))),
         Token::Dimension { value, unit, .. } => dimension(*value, unit).map(Kind::Value),
-        Token::Function(name) if name.eq_ignore_ascii_case("calc") => Some(Kind::Calculation),
-        Token::ParenthesisBlock => Some(Kind::Calculation),
+        Token::Function(name) => math(name).map(Kind::Calculation),
+        Token::ParenthesisBlock => Some(Kind::Calculation(Math::Sum)),
+        _ => None,
+    }
+}
+
+/// The calculation a function calls for, or `None` for a function this does not read.
+fn math(name: &str) -> Option<Math> {
+    match name.to_ascii_lowercase().as_str() {
+        "calc" => Some(Math::Sum),
+        "min" => Some(Math::Minimum),
+        "max" => Some(Math::Maximum),
+        "clamp" => Some(Math::Clamp),
         _ => None,
     }
 }
@@ -179,10 +222,60 @@ fn dimension(value: f32, unit: &str) -> Option<Value> {
     Some(value)
 }
 
-/// The sum a calculation holds.
-fn calculation(parser: &mut Parser<'_>) -> Option<Value> {
+/// The calculation a function holds.
+fn calculation(parser: &mut Parser<'_>, math: Math) -> Option<Value> {
+    match math {
+        Math::Sum => parser
+            .parse_nested_block(|inner| {
+                let (value, end) = sum(inner).ok_or_else(ParseError::<()>::unexpected_token)?;
+                match end {
+                    End::Done => Ok(value),
+                    _ => Err(ParseError::unexpected_token()),
+                }
+            })
+            .ok(),
+        Math::Minimum | Math::Maximum => {
+            let arguments = arguments(parser)?;
+            if arguments.is_empty() {
+                // A comparison needs an argument to compare.
+                return None;
+            }
+            Some(if math == Math::Minimum {
+                Value::Minimum(arguments)
+            } else {
+                Value::Maximum(arguments)
+            })
+        }
+        Math::Clamp => {
+            let arguments = arguments(parser)?;
+            if arguments.len() != 3 {
+                return None;
+            }
+            let mut arguments = arguments.into_iter();
+            Some(Value::Clamp {
+                min: Box::new(arguments.next()?),
+                value: Box::new(arguments.next()?),
+                max: Box::new(arguments.next()?),
+            })
+        }
+    }
+}
+
+/// The calculations a comparison function holds, one per argument.
+fn arguments(parser: &mut Parser<'_>) -> Option<Vec<Value>> {
     parser
-        .parse_nested_block(|inner| sum(inner).ok_or_else(ParseError::<()>::unexpected_token))
+        .parse_nested_block(|inner| {
+            let mut arguments = Vec::new();
+            loop {
+                let (value, end) = sum(inner).ok_or_else(ParseError::<()>::unexpected_token)?;
+                arguments.push(value);
+                match end {
+                    End::Done => return Ok(arguments),
+                    End::Comma => {}
+                    _ => return Err(ParseError::unexpected_token()),
+                }
+            }
+        })
         .ok()
 }
 
@@ -193,20 +286,18 @@ enum End {
     Operator(Operator),
     /// The end of the calculation.
     Done,
+    /// A comma, which ends one argument of a comparison.
+    Comma,
     /// A token that is not part of a calculation, which makes it invalid.
     Unexpected,
 }
 
-/// A sum: products joined by `+` or `-`.
-fn sum(parser: &mut Parser<'_>) -> Option<Value> {
+/// A sum: products joined by `+` or `-`, and what ended it.
+fn sum(parser: &mut Parser<'_>) -> Option<(Value, End)> {
     let (mut left, mut end) = product(parser)?;
     loop {
         let End::Operator(operator) = end else {
-            // The calculation ends here. A token that is not part of one makes it invalid.
-            return match end {
-                End::Done => Some(left),
-                _ => None,
-            };
+            return Some((left, end));
         };
         let (right, next) = product(parser)?;
         left = Value::Binary {
@@ -229,6 +320,7 @@ fn product(parser: &mut Parser<'_>) -> Option<(Value, End)> {
             Ok(Token::Delim('/')) => End::Operator(Operator::Divide),
             Ok(Token::Delim('+')) => End::Operator(Operator::Add),
             Ok(Token::Delim('-')) => End::Operator(Operator::Subtract),
+            Ok(Token::Comma) => End::Comma,
             Ok(_) => End::Unexpected,
             Err(_) => End::Done,
         };
@@ -248,7 +340,7 @@ fn product(parser: &mut Parser<'_>) -> Option<(Value, End)> {
 fn operand(parser: &mut Parser<'_>) -> Option<Value> {
     match kind(parser.next().ok()?)? {
         Kind::Value(value) => Some(value),
-        Kind::Calculation => calculation(parser),
+        Kind::Calculation(math) => calculation(parser, math),
     }
 }
 
@@ -280,6 +372,29 @@ fn quantity(value: &Value, bases: &Bases, horizontal: bool) -> Option<Quantity> 
             let left = quantity(left, bases, horizontal)?;
             let right = quantity(right, bases, horizontal)?;
             combine(*operator, left, right)
+        }
+        Value::Minimum(values) => {
+            let mut smallest: Option<f32> = None;
+            for value in values {
+                let pixels = as_length(value, bases, horizontal)?;
+                smallest = Some(smallest.map_or(pixels, |current| current.min(pixels)));
+            }
+            Some(Quantity::Length(smallest?))
+        }
+        Value::Maximum(values) => {
+            let mut largest: Option<f32> = None;
+            for value in values {
+                let pixels = as_length(value, bases, horizontal)?;
+                largest = Some(largest.map_or(pixels, |current| current.max(pixels)));
+            }
+            Some(Quantity::Length(largest?))
+        }
+        Value::Clamp { min, value, max } => {
+            let min = as_length(min, bases, horizontal)?;
+            let value = as_length(value, bases, horizontal)?;
+            let max = as_length(max, bases, horizontal)?;
+            // The minimum wins when the two bounds are in the wrong order.
+            Some(Quantity::Length(min.max(value.min(max))))
         }
     }
 }
