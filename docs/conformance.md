@@ -14,7 +14,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 ## Pass rates
 
 | Area | Passed | Total | Rate | Errors |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | compositing | 9 | 25 | 36% | 0 |
 | css-backgrounds | 9 | 25 | 36% | 0 |
 | css-borders | 8 | 25 | 32% | 0 |
@@ -33,7 +33,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 ### compositing
 
 | Fixture | Result |
-|---|---|
+| --- | --- |
 | `wpt/css/compositing/background-blending/background-blend-mode-gradient-image.html` | fail: 16900 pixels differ, by up to 204 |
 | `wpt/css/compositing/isolation/isolation-establishes-stacking-context.html` | pass |
 | `wpt/css/compositing/mix-blend-mode/mix-blend-mode-blended-element-interposed.html` | fail: 10000 pixels differ, by up to 255 |
@@ -63,7 +63,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 ### css-backgrounds
 
 | Fixture | Result |
-|---|---|
+| --- | --- |
 | `wpt/css/css-backgrounds/animations/background-color-animation-in-body.html` | pass |
 | `wpt/css/css-backgrounds/background-clip-content-box-002.html` | pass |
 | `wpt/css/css-backgrounds/background-clip/clip-border-area-border-shape-background-position.html` | fail: 32280 pixels differ, by up to 255 |
@@ -93,7 +93,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 ### css-borders
 
 | Fixture | Result |
-|---|---|
+| --- | --- |
 | `wpt/css/css-borders/border-bottom-width-medium.html` | pass |
 | `wpt/css/css-borders/border-image-007.html` | fail: 38400 pixels differ, by up to 255 |
 | `wpt/css/css-borders/border-image-image-type-001.htm` | pass |
@@ -123,7 +123,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 ### css-flexbox
 
 | Fixture | Result |
-|---|---|
+| --- | --- |
 | `wpt/css/css-flexbox/abspos/abspos-autopos-htb-ltr.html` | fail: 4700 pixels differ, by up to 89 |
 | `wpt/css/css-flexbox/align-content-003.htm` | fail: 8100 pixels differ, by up to 1 |
 | `wpt/css/css-flexbox/alignment/flex-align-baseline-column-rtl-direction.html` | pass |
@@ -153,7 +153,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 ### css-grid
 
 | Fixture | Result |
-|---|---|
+| --- | --- |
 | `wpt/css/css-grid/abspos/descendant-static-position-001.html` | pass |
 | `wpt/css/css-grid/abspos/grid-abspos-staticpos-justify-self-vertWM-002.html` | fail: 2440 pixels differ, by up to 255 |
 | `wpt/css/css-grid/abspos/positioned-grid-items-019.html` | pass |
@@ -183,7 +183,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 ### css-text
 
 | Fixture | Result |
-|---|---|
+| --- | --- |
 | `wpt/css/css-text/bidi/bidi-lines-001.html` | fail: 3231 pixels differ, by up to 255 |
 | `wpt/css/css-text/hyphens/hyphens-out-of-flow-001.html` | pass |
 | `wpt/css/css-text/i18n/css3-text-line-break-opclns-036.html` | pass |
@@ -213,7 +213,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 ### css-transforms
 
 | Fixture | Result |
-|---|---|
+| --- | --- |
 | `wpt/css/css-transforms/3d-rendering-context-and-abspos.html` | pass |
 | `wpt/css/css-transforms/backface-visibility-hidden-003.html` | fail: 10000 pixels differ, by up to 255 |
 | `wpt/css/css-transforms/composited-under-rotateY-180deg.html` | fail: 10000 pixels differ, by up to 255 |
@@ -243,13 +243,13 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 ### css-transitions
 
 | Fixture | Result |
-|---|---|
+| --- | --- |
 | `wpt/css/css-transitions/render-blocking/no-transition-from-ua-to-blocking-stylesheet.html` | pass |
 
 ### effects
 
 | Fixture | Result |
-|---|---|
+| --- | --- |
 | `chrome/effects/backdrop-filter-root.html` | pass |
 | `chrome/effects/backdrop-filter.html` | fail: 76996 pixels differ, by up to 151 |
 | `chrome/effects/blend-modes.html` | fail: 435 pixels differ, by up to 9 |
@@ -268,7 +268,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 ### filter-effects
 
 | Fixture | Result |
-|---|---|
+| --- | --- |
 | `wpt/css/filter-effects/animation/css-backdrop-filters-animation-blur.html` | pass |
 | `wpt/css/filter-effects/animation/css-backdrop-filters-animation-hue-rotate.html` | pass |
 | `wpt/css/filter-effects/animation/css-filters-animation-combined-001.html` | pass |
@@ -298,7 +298,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 ### paint
 
 | Fixture | Raster route | Native route |
-|---|---|---|
+| --- | --- | --- |
 | `paint/borders.json` | pass | fail: 3892 pixels differ, by up to 255 |
 | `paint/clips-opacity.json` | pass | fail: 13305 pixels differ, by up to 255 |
 | `paint/effects.json` | pass | fail: 9996 pixels differ, by up to 235 |

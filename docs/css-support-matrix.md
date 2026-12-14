@@ -126,7 +126,7 @@ Totals with the shim: 49 supported, 4 parsed-but-ignored, 6 unsupported, 2 unkno
 Totals for the engine alone: 28 supported, 13 parsed-but-ignored, 18 unsupported, 2 unknown.
 
 | Feature | Engine | With the shim | `@supports` probe | Engine answer | Answer with the shim | Gap owner | Evidence |
-|---|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- | --- |
 | `:has()` | supported | supported | `selector(:has(a))` | true; honest | true; honest | - | `div:has(> .x)` resizes only the div that has the block child, and again when the class is added later |
 | `:focus-within` | parsed-but-ignored | supported | `selector(:focus-within)` | true; DEFECT: claims support | true; honest | - | focus set on a child; the parent matches only through the shim's `data-ohmy-focus-within` mirror |
 | `:focus-visible` | parsed-but-ignored | supported | `selector(:focus-visible)` | true; DEFECT: claims support | true; honest | - | focus and focus-visible set on a button; it matches only through the shim's `data-ohmy-focus-visible` mirror |

@@ -258,7 +258,7 @@ so the optical size is recomputed from each element's own font size. Both custom
 registered to inherit, so author values inherit and cascade as the real properties do:
 
 | Author writes | The shim writes |
-|---|---|
+| --- | --- |
 | `font-variation-settings: <list>` | `--ohmy-font-variation-settings: <list>` (its own `opsz` comes later and wins) |
 | `font-variation-settings: normal` | `--ohmy-font-variation-settings: initial` |
 | `font-optical-sizing: ...` | unchanged, and the sheet is noted as using it |
@@ -288,8 +288,8 @@ document takes it from `EngineOptions::capabilities`, and `css_capabilities()` r
 | `FocusWithin` | `:focus-within` | true | T17 |
 | `FocusVisible` | `:focus-visible` | true | T17 |
 | `PlaceholderShown` | `:placeholder-shown` | true | T13 (document-forms) |
-| `UserValidity` | `:user-valid`, `:user-invalid` | true |
-| `ConstraintValidation` | `:valid`, `:invalid`, `:required`, `:optional` | true | T13 | T13 |
+| `UserValidity` | `:user-valid`, `:user-invalid` | true | T13 |
+| `ConstraintValidation` | `:valid`, `:invalid`, `:required`, `:optional` | true | T13 |
 | `PopoverOpen` | `:popover-open` | false | T19 (window-integration) |
 | `Open` | `:open` | false | T19 |
 | `AnchorPositioning` | `anchor-name`, `position-anchor`, `anchor()`, `anchor-size()`, `position-area`, `position-try*` | false | T19 |

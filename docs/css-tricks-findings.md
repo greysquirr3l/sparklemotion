@@ -165,7 +165,7 @@ together they cause most of the visible differences.
 The "Pages" column counts pages whose effect depends on the feature.
 
 | Feature | Pages | What happens now | What it would take |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Placeholder text | 3+ | **Fixed 2026-12-09.** An empty field's placeholder is laid out with a copy of its editor and painted in Chrome's `#757575`, or the colour of an author `::placeholder` rule (moved onto the field by the shim). `opacity`, `font-style` and `font-weight` are read too, and placeholders find `@font-face` fonts under the rule's family name (WOFF included), through a font collection shared with Blitz | Done |
 | SVG styled by document CSS (`fill`, `stroke`, `stroke-dasharray/-dashoffset`, `stroke-width`) | 4 (SVG logos, animated checkbox, squircle dot, button arrows) | **Fixed 2026-12-09.** Stylo does compute these (the earlier note was wrong; only `paint-order` fails to parse). `engine/svg.rs` writes the computed values into each element's `style` where CSS sets them, and copies `url(#id)` and `href="#id"` targets from other `<svg>`s of the page into the drawing | Done |
 | `background-clip: text` | 3 | **Fixed 2026-12-09.** The shim keeps it as `--ohmy-background-clip: text`; the builder paints the background cut to the element's glyph runs (`ClipShape::Text`), for blocks, inline elements (sliced across lines) and blocks with nested text. The scroll-highlight page now matches Chrome. The `background` shorthand's `text` keyword and per-layer lists (`padding-box, text`) are read | Done |

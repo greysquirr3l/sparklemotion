@@ -10,7 +10,7 @@ At 120 fps a frame has **8.33 ms**. A document frame spends it in four layers, a
 engine and the painter each account for their own:
 
 | Layer | What it does | Who measures it |
-|---|---|---|
+| --- | --- | --- |
 | `resolve` | The cascade, the layout, and the animations that the new time moved | `EngineDocument::take_layer_cost()` |
 | `build` | Walking the styled tree into the display list | `EngineDocument::take_layer_cost()` |
 | `native_paint` | The GPUI primitives: boxes, text, images | `Painter::last_frame_cost()` |
@@ -35,7 +35,7 @@ Measured on an M-series Mac with `cargo bench -p ohmy --features document`, rele
 Criterion reports a confidence interval; the middle figure is the estimate.
 
 | Benchmark | Time | Notes |
-|---|---|---|
+| --- | --- | --- |
 | `initial_load/2000_nodes` | ~50 ms | Parse, cascade, layout and build of a 2,000-node page, from nothing |
 | `hover/restyle_a_row` | ~336 µs | A restyle of one row in a 200-row list |
 | `scroll/a_page` | ~1.3 ms | A scroll of a 400-line page, with the resolve and build that follow |
@@ -51,7 +51,7 @@ Criterion reports a confidence interval; the middle figure is the estimate.
 Measured on an x86_64 Linux machine (AMD Ryzen AI 9 HX 370, 24 threads, CachyOS) with the same command, release build. The engine work runs about 1.5 to 2 times slower than on the M-series Mac, so read the Mac table as the budget to hold and this one as the headroom:
 
 | Benchmark | Time |
-|---|---|
+| --- | --- |
 | `initial_load/2000_nodes` | ~56 ms |
 | `hover/restyle_a_row` | ~525 µs |
 | `scroll/a_page` | ~2.15 ms |
@@ -88,7 +88,7 @@ Allocation is measured with [dhat](https://docs.rs/dhat), which replaces the glo
 allocator for the length of a test. Three tests are the gates:
 
 | Test | What it holds | Measured | Budget |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `tests/document_idle.rs` | An idle frame allocates nothing beyond an empty entity update | 0 bytes | 0 bytes |
 | `tests/document_alloc.rs` | A hover restyle | ~70 KiB a frame | 256 KiB a frame |
 | `tests/document_alloc.rs` | A scroll | ~27 KiB a frame | 128 KiB a frame |
@@ -161,7 +161,7 @@ so the number is the rasteriser's own cost and not the window's paint. Each work
 a 600 × 400 CSS-pixel area — the size of a dialog — at a 16-pixel blur:
 
 | Workload | At 1x | At 2x (Retina) | Over the 8.33 ms budget? |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | A plain fill | ~160 µs | ~750 µs | No |
 | A `clip-path: polygon()` hexagon | ~0.9 ms | ~3.9 ms | No |
 | A `filter: blur(16px)` group | ~4.5-6.9 ms (was ~10.3-11.7 ms) | ~18 ms | At 2x |
@@ -206,7 +206,7 @@ frame. The cost is the figures above, every frame: 5-9 ms at 1x and 18-38 ms on 
 ### Other effects
 
 | Effect | Behaviour |
-|---|---|
+| --- | --- |
 | A `transform` on an element | The element is rasterized, and the cache key covers the transform, so an animating transform misses the cache every frame. The cost is a layer of the element's size, not a convolution, so it stays inside the budget. |
 | A `border-radius` with a shadow | Drawn with GPUI primitives where the radii are circular, rasterized where they are not |
 | A `mix-blend-mode` | Needs its own layer, so the group is rasterized once and then cached |

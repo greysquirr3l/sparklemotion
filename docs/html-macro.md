@@ -13,7 +13,7 @@ dependency). Runtime support (`keyed`, `scoped`, `NamespaceElement`) lives in
 ## Lowering
 
 | Input | Output |
-|---|---|
+| --- | --- |
 | `<div>` | `gpui::div()` |
 | `<svg path="..">` | `gpui::svg()` (leaf) |
 | `<img source={v}>` | `gpui::img(v)` (leaf, `source` required) |
@@ -168,7 +168,7 @@ engine through a one-method port (`TemplateDom`), so every template node knows i
 node.
 
 | Input | Meaning |
-|---|---|
+| --- | --- |
 | `<p class="a">"text"</p>` | element, static attribute, text |
 | `<my-card>`, `data-id={v}`, `aria-label="x"` | hyphenated names |
 | `<br>`, `<input ..>`, `<img ..>` | void elements end at `>`; `<br />` also works |
