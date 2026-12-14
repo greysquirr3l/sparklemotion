@@ -36,6 +36,12 @@ pub enum DomEventKind {
         /// The element that was dragged, for a drag inside the document.
         dragged: Option<NodeId>,
     },
+    /// A link was clicked. The document never follows a link itself: the event carries the
+    /// `href`, so the application can decide where to go, and can refuse to go anywhere.
+    Navigate {
+        /// The `href` of the link, as it is written.
+        href: String,
+    },
 }
 
 impl DomEventKind {
@@ -84,6 +90,16 @@ pub(super) fn chain(engine: &EngineDocument, node: NodeId) -> Vec<NodeId> {
         current = parent;
     }
     out
+}
+
+/// The `href` of the nearest `<a href>` around `node`: what a click there navigates to.
+///
+/// `None` when the click did not land on a link.
+pub(super) fn link_around(engine: &EngineDocument, node: NodeId) -> Option<String> {
+    chain(engine, node)
+        .into_iter()
+        .find(|n| engine.matches(*n, "a[href]").unwrap_or(false))
+        .and_then(|n| engine.attribute(n, "href").ok().flatten())
 }
 
 impl Handlers {

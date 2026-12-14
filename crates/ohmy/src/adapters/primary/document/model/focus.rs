@@ -7,7 +7,7 @@ use crate::domain::element_state::ElementState;
 use crate::domain::focus::{Focusable, next_stop, tab_order};
 use crate::domain::ids::NodeId;
 
-use super::super::events::{DomEvent, DomEventKind, Handler, chain};
+use super::super::events::{DomEvent, DomEventKind, Handler, chain, link_around};
 use super::DocumentModel;
 
 /// Elements that take focus without a `tabindex`.
@@ -137,6 +137,14 @@ impl DocumentModel {
         let mut out = self
             .handlers
             .deliveries(&self.engine, &DomEventKind::Click, target, None);
+        if let Some(href) = link_around(&self.engine, target) {
+            out.extend(self.handlers.deliveries(
+                &self.engine,
+                &DomEventKind::Navigate { href },
+                target,
+                None,
+            ));
+        }
         if let Some((button, form)) = self.submitted_form(target) {
             out.extend(self.submit(form, Some(button)));
         }

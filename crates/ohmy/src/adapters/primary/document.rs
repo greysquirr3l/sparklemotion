@@ -209,6 +209,25 @@ impl DocumentHandle {
     pub fn query_selector(&self, cx: &App, selector: &str) -> Result<Option<NodeId>, EngineError> {
         self.read(cx, |doc| doc.query_selector(selector))
     }
+
+    /// Removes `class` from `node`, flushes the styles, and adds it back, so that an
+    /// animation the class starts runs again from the beginning.
+    ///
+    /// The flush is what makes it a restart: without it the cascade would see no change, and
+    /// the animation would keep running instead of starting over.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`EngineError`] of the class change or of the flush.
+    pub fn restart_class(
+        &self,
+        node: NodeId,
+        class: &str,
+        cx: &mut App,
+    ) -> Result<(), EngineError> {
+        self.model
+            .update(cx, |model, cx| model.restart_class(node, class, cx))
+    }
 }
 
 /// A view that shows an HTML and CSS document.
@@ -477,6 +496,30 @@ impl HtmlDocument {
         cx: &mut Context<'_, Self>,
     ) -> Result<(), EngineError> {
         self.on(DomEventKind::Change, selector, handler, cx)
+    }
+
+    /// Calls `handler` when a link matching `selector` is clicked.
+    ///
+    /// The document never follows a link itself. The event carries the `href` of the link as
+    /// it is written, so the handler can decide where to go — and can refuse to go anywhere.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::InvalidSelector`] when the selector does not parse.
+    pub fn on_navigate(
+        &mut self,
+        selector: &str,
+        handler: impl Fn(&DomEvent, &mut Window, &mut App) + 'static,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), EngineError> {
+        self.on(
+            DomEventKind::Navigate {
+                href: String::new(),
+            },
+            selector,
+            handler,
+            cx,
+        )
     }
 
     /// Calls `handler` when something is dropped on an element matching `selector`.

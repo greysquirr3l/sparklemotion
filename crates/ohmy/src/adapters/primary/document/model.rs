@@ -10,6 +10,7 @@ use crate::adapters::secondary::engine::{EngineDocument, EngineError, EngineOpti
 use crate::application::build_display_list::BuildListError;
 use crate::application::present_frame::{Frame, FrameInput, PresentStats, Presenter};
 use crate::domain::geometry::Point;
+use crate::domain::ids::NodeId;
 use crate::domain::viewport::MediaFeatures;
 use std::time::Duration;
 
@@ -184,6 +185,29 @@ impl DocumentModel {
         self.revision = self.revision.wrapping_add(1);
         cx.notify();
         Ok(())
+    }
+
+    /// Removes `class` from `node`, flushes the styles, and adds it back, so that an
+    /// animation the class starts runs again from the beginning.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`EngineError`] of the class change or of the flush.
+    pub(super) fn restart_class(
+        &mut self,
+        node: NodeId,
+        class: &str,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), EngineError> {
+        let now = cx.background_executor().now();
+        let epoch = *self.epoch.get_or_insert(now);
+        let now_seconds = now.saturating_duration_since(epoch).as_secs_f64();
+        self.edit(cx, |engine| {
+            engine.remove_class(node, class)?;
+            engine.flush_styles(now_seconds)?;
+            engine.add_class(node, class)?;
+            Ok(())
+        })
     }
 
     /// Adds an author stylesheet after the others, and keeps it for [`set_html`](Self::set_html).

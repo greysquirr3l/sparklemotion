@@ -10,7 +10,7 @@ use crate::domain::ids::NodeId;
 
 use super::super::DocumentEvent;
 use super::super::cursor;
-use super::super::events::{DomEvent, DomEventKind, Handler, chain};
+use super::super::events::{DomEvent, DomEventKind, Handler, chain, link_around};
 use super::DocumentModel;
 
 /// The pointer's state.
@@ -161,6 +161,14 @@ impl DocumentModel {
         let mut out =
             self.handlers
                 .deliveries(&self.engine, &DomEventKind::Click, target, Some(point));
+        if let Some(href) = link_around(&self.engine, target) {
+            out.extend(self.handlers.deliveries(
+                &self.engine,
+                &DomEventKind::Navigate { href },
+                target,
+                Some(point),
+            ));
+        }
         if let Some((button, form)) = self.submitted_form(target) {
             out.extend(self.submit(form, Some(button)));
         }
