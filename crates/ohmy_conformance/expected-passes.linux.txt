@@ -63,11 +63,11 @@ wpt/css/css-grid/grid-items/grid-layout-z-order-b.html
 wpt/css/css-grid/grid-lanes/subgrid/grid-subgridded-to-grid-lanes/line-names/column-line-names-013.html
 wpt/css/css-grid/grid-lanes/track-sizing/auto-repeat/intrinsic-auto-repeat/column-auto-repeat-auto-033.html
 wpt/css/css-grid/grid-model/grid-first-letter-001.html
-wpt/css/css-text/bidi/bidi-lines-001.html
 wpt/css/css-text/i18n/css3-text-line-break-opclns-036.html
 wpt/css/css-text/i18n/css3-text-line-break-opclns-123.html
 wpt/css/css-text/i18n/css3-text-line-break-opclns-203.html
 wpt/css/css-text/overflow-wrap/overflow-wrap-anywhere-005.html
+wpt/css/css-text/shaping/reference/shaping-014-ref.html
 wpt/css/css-text/text-autospace/text-autospace-elements-005b.html
 wpt/css/css-text/text-indent/text-indent-percentage-004.html
 wpt/css/css-text/text-transform/text-transform-tailoring-004.html
