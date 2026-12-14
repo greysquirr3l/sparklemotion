@@ -44,10 +44,18 @@ use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
 use parley::FontContext;
 use parley::fontique::{
-    Blob, Collection, CollectionOptions, GenericFamily, SourceCache, SourceKind,
+    Attributes, Blob, Collection, CollectionOptions, GenericFamily, QueryFamily, QueryStatus,
+    SourceCache, SourceKind,
 };
 use read_fonts::types::Tag;
 use read_fonts::{FileRef, FontRef, TableProvider as _};
+use skrifa::MetadataProvider as _;
+use skrifa::instance::{LocationRef, Size};
+use skrifa::metrics::Metrics;
+use style::properties::style_structs::Font as FontStyles;
+use style::values::computed::font::{
+    FontStyle as StyloFontStyle, GenericFontFamily, SingleFontFamily,
+};
 
 /// The families Chrome on macOS sets taller than their fonts say, and how much higher their
 /// ascender is raised, in ems. Chrome adds `round(0.15 * (ascent + descent))` pixels to the
@@ -127,6 +135,149 @@ pub(super) fn font_context() -> FontContext {
         source_cache: SourceCache::new_shared(),
         collection,
     }
+}
+
+/// The height of one of the font's lines: what `line-height: normal` means.
+///
+/// The cascade cannot work this out: Stylo's servo build has no font metrics, so `normal`
+/// computes to nothing and the `lh` unit has nothing to resolve against. Parley works it out
+/// the same way this does — the ascent, the descent and the leading of the face, each rounded
+/// to whole pixels, added up — so the box the engine gives a text control is as tall as the
+/// line its text is drawn in, and the text sits in it as it does in Chrome.
+///
+/// `None` when the font is not there: a family no font answers to has no line height, and the
+/// control keeps the height the cascade gave it.
+pub(super) fn normal_line_height(ctx: &mut FontContext, font: &FontStyles) -> Option<f32> {
+    let metrics = line_metrics(ctx, font)?;
+    let height = metrics.ascent + metrics.descent + metrics.leading;
+    height.is_finite().then_some(height)
+}
+
+/// The metrics of the font a style asks for, each rounded to whole pixels: the ascent above
+/// the baseline, the descent below it, and the leading between the lines.
+///
+/// The rounding is what `line-height: normal` does, and what Parley does, so that a line is a
+/// whole number of pixels tall.
+pub(super) struct LineMetrics {
+    /// The distance from the baseline to the top of the font, in pixels.
+    pub(super) ascent: f32,
+    /// The distance from the baseline to the bottom of the font, in pixels.
+    pub(super) descent: f32,
+    /// The space the font asks for between its lines, in pixels.
+    pub(super) leading: f32,
+}
+
+/// The metrics of the font a style asks for, or `None` when no face of that font is there.
+pub(super) fn line_metrics(ctx: &mut FontContext, font: &FontStyles) -> Option<LineMetrics> {
+    let size = font.font_size.computed_size().px();
+    if !size.is_finite() || size <= 0.0 {
+        return None;
+    }
+    let mut query = ctx.collection.query(&mut ctx.source_cache);
+    query.set_families(font.font_family.families.iter().map(query_family));
+    query.set_attributes(Attributes {
+        width: parley::fontique::FontWidth::from_percentage(font.font_width.0.to_float()),
+        weight: parley::fontique::FontWeight::new(font.font_weight.value()),
+        style: font_style(font.font_style),
+    });
+    let mut face = None;
+    query.matches_with(|candidate| {
+        face = Some(candidate.clone());
+        QueryStatus::Stop
+    });
+    let face = face?;
+    let face = skrifa::FontRef::from_index(face.blob.as_ref(), face.index).ok()?;
+    let location = face.axes().location(variations(font));
+    let metrics = Metrics::new(&face, Size::new(size), LocationRef::from(&location));
+    // The descent is negative in the font's own metrics.
+    Some(LineMetrics {
+        ascent: metrics.ascent.round(),
+        descent: -metrics.descent.round(),
+        leading: metrics.leading.round(),
+    })
+}
+
+/// The space below a line box's baseline that the block container's own font and line
+/// height ask for: the strut's descent.
+///
+/// The strut of a line box is the block container's font and line height, and its baseline
+/// sits so that the font's ascent and descent are centred in the line height: what is below
+/// the baseline is the half-leading plus the font's descent. A line box holds the strut as
+/// well as what is in it, so the space below the baseline is there whatever the line holds.
+///
+/// A text control in Chrome has a baseline of its own, at its text, and its box reaches
+/// below the line's baseline by the space its padding and the font's descent take. The
+/// engine's control has no baseline: it sits on the line's baseline, and the strut's
+/// descent hangs below it. The difference is this descent, and taking it back is what puts
+/// the control's box where Chrome puts it.
+pub(super) fn strut_descent(
+    ctx: &mut FontContext,
+    font: &FontStyles,
+    line_height: &str,
+) -> Option<f32> {
+    let metrics = line_metrics(ctx, font)?;
+    let content = metrics.ascent + metrics.descent;
+    let normal = content + metrics.leading;
+    let height = match line_height.trim() {
+        "normal" => normal,
+        other => strut_height(other, font, normal)?,
+    };
+    let descent = (height - content) / 2.0 + metrics.descent;
+    descent.is_finite().then_some(descent.max(0.0))
+}
+
+/// The height of a strut whose line height is not `normal`: a length as it is written, a
+/// factor of the font's own line height, or a share of the font size.
+fn strut_height(value: &str, font: &FontStyles, normal: f32) -> Option<f32> {
+    let value = value.trim();
+    if let Some(px) = super::computed::length::px(value) {
+        return Some(px);
+    }
+    if let Some(percent) = value.strip_suffix('%') {
+        let share = percent.trim().parse::<f32>().ok()?;
+        let size = font.font_size.computed_size().px();
+        return Some(share / 100.0 * size);
+    }
+    let factor = value.parse::<f32>().ok()?;
+    Some(factor * normal)
+}
+
+/// The fontique family a CSS family name or generic keyword asks for.
+fn query_family(family: &SingleFontFamily) -> QueryFamily<'_> {
+    match family {
+        SingleFontFamily::FamilyName(name) => QueryFamily::Named(&name.name),
+        SingleFontFamily::Generic(generic) => QueryFamily::Generic(generic_family(*generic)),
+    }
+}
+
+/// The fontique family a CSS generic keyword asks for.
+const fn generic_family(generic: GenericFontFamily) -> GenericFamily {
+    match generic {
+        GenericFontFamily::None | GenericFontFamily::SansSerif => GenericFamily::SansSerif,
+        GenericFontFamily::Serif => GenericFamily::Serif,
+        GenericFontFamily::Monospace => GenericFamily::Monospace,
+        GenericFontFamily::Cursive => GenericFamily::Cursive,
+        GenericFontFamily::Fantasy => GenericFamily::Fantasy,
+        GenericFontFamily::SystemUi => GenericFamily::SystemUi,
+    }
+}
+
+/// The fontique slant a CSS font style asks for.
+fn font_style(style: StyloFontStyle) -> parley::fontique::FontStyle {
+    match style {
+        StyloFontStyle::NORMAL => parley::fontique::FontStyle::Normal,
+        StyloFontStyle::ITALIC => parley::fontique::FontStyle::Italic,
+        style => parley::fontique::FontStyle::Oblique(Some(style.oblique_degrees())),
+    }
+}
+
+/// The variation settings of a font, as the tags and values its metrics are read at.
+fn variations(font: &FontStyles) -> Vec<(Tag, f32)> {
+    font.font_variation_settings
+        .0
+        .iter()
+        .map(|setting| (Tag::new(&setting.tag.0.to_be_bytes()), setting.value))
+        .collect()
 }
 
 /// One system face: its family, where it lives, and the attributes matching compares.

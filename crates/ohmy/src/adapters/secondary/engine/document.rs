@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -164,6 +165,16 @@ pub struct EngineDocument {
     /// The font and layout contexts placeholders are laid out with; the font context shares
     /// its collection with Blitz's.
     pub(super) placeholders: super::display_list::Placeholders,
+    /// The font context the fonts of the document are looked up in. It shares its collection
+    /// with Blitz's, so a font an `@font-face` rule brings in is found here as well.
+    pub(super) font_ctx: RefCell<parley::FontContext>,
+    /// The line height the engine gave each text control, so an unchanged one is not written
+    /// again (the declaration does not read back from the `style` attribute).
+    pub(super) line_heights: RefCell<BTreeMap<NodeId, String>>,
+    /// The bottom margin the engine gave each text control, and the author's own margin it
+    /// was worked out from, so an unchanged one is not written again and the computed style
+    /// reports the author's margin.
+    pub(super) baseline_margins: RefCell<BTreeMap<NodeId, (String, String)>>,
     /// The sizes slot views reported (see `slots`).
     pub(super) slots: super::slots::SlotSizes,
     /// Open popovers and modal dialogs (see `top_layer`).
@@ -366,8 +377,11 @@ impl EngineDocument {
             drained: Cell::new(0),
             svgs: super::svg::SvgStore::default(),
             placeholders: std::sync::Mutex::new(super::display_list::PlaceholderContexts::new(
-                fonts,
+                fonts.clone(),
             )),
+            font_ctx: RefCell::new(fonts),
+            line_heights: RefCell::new(BTreeMap::new()),
+            baseline_margins: RefCell::new(BTreeMap::new()),
             slots: super::slots::SlotSizes::default(),
             top_layer: super::top_layer::TopLayer::default(),
             anchored: super::anchors::Anchored::default(),
@@ -423,6 +437,22 @@ impl EngineDocument {
         self.check_alive()?;
         // Any change can alter a control's value, attributes, or validity.
         self.touch_forms();
+        let result = contain(stage, || f(&mut self.doc));
+        if let Err(e) = &result {
+            self.note_panic(e, stage);
+        }
+        result
+    }
+
+    /// [`guard_mut`](Self::guard_mut) for a change the engine makes itself, which cannot
+    /// alter a control's value, attributes or validity: the form state does not have to be
+    /// brought up to date again because of it.
+    pub(super) fn guard_mut_own<T>(
+        &mut self,
+        stage: &'static str,
+        f: impl FnOnce(&mut HtmlDocument) -> T,
+    ) -> Result<T, EngineError> {
+        self.check_alive()?;
         let result = contain(stage, || f(&mut self.doc));
         if let Err(e) = &result {
             self.note_panic(e, stage);
@@ -637,8 +667,20 @@ impl EngineDocument {
                 self.bind_keyframes(taken, now_seconds)?;
             }
         }
-        // A field's new height changes layout but not its text, so one more pass settles it.
-        if forms && self.size_fields_to_content()? {
+        // A text control's line height is the font's own, which the cascade cannot work out.
+        // It is worked out on every resolve, not only when the document changed: a font that
+        // arrives later changes the line height of the control it is in.
+        if self.size_text_controls()? {
+            self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        }
+        // A text control's box crosses the line's baseline in Chrome, and sits on it in
+        // the engine: the space below the baseline is taken back, so the box around the
+        // control is as tall as Chrome's.
+        if self.place_text_controls()? {
+            self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        }
+        // A field's new size changes layout but not its text, so one more pass settles it.
+        if self.size_fields_to_content()? {
             self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
         }
         if passwords && self.mask_new_passwords()? {
@@ -671,6 +713,9 @@ impl EngineDocument {
         if forms {
             self.record_displayed();
         }
+        // A box whose transform empties it must not take the pointer events meant for what
+        // is under it.
+        self.clear_emptied_transforms()?;
         self.report_undecoded_images();
         Ok(())
     }

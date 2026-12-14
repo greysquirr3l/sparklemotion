@@ -19,18 +19,29 @@ use crate::domain::validity::Validity;
 
 use super::document::EngineDocument;
 use super::error::EngineError;
+use super::query::blitz_id;
 
 /// The controls form state is kept for.
 const CONTROLS: &str = "input, textarea, select";
+
+/// The controls whose line height the engine works out.
+const TEXT_CONTROLS: &str = "input, textarea";
+
+/// The property the engine writes a text control's line height into.
+const LINE_HEIGHT: &str = "line-height";
+
+/// The property the engine writes a text control's bottom margin into.
+const MARGIN_BOTTOM: &str = "margin-bottom";
 
 /// The controls the user has interacted with, and whether anything changed since the mirrors
 /// were last brought up to date.
 #[derive(Debug)]
 pub(super) struct FormState {
     interacted: BTreeSet<NodeId>,
-    /// The `height` last given to each `field-sizing: content` field, so an unchanged one is
-    /// not written again (the declaration does not read back from the `style` attribute).
-    sized: BTreeMap<NodeId, String>,
+    /// The `height` and `width` last given to each `field-sizing: content` field, so an
+    /// unchanged one is not written again (the declaration does not read back from the `style`
+    /// attribute).
+    sized: BTreeMap<NodeId, (String, String)>,
     stale: bool,
 }
 
@@ -150,9 +161,128 @@ impl EngineDocument {
         Ok(())
     }
 
-    /// `field-sizing: content`: each such field's height follows its text. The engine clamps
-    /// the height it is given to the field's `min-height` and `max-height`, so those limits hold
-    /// however they are written. Returns `true` when a height changed, so layout must run again.
+    /// The line height the cascade computed, as it computed it: the engine's own value when
+    /// it has written one, and the CSS's otherwise.
+    ///
+    /// An element the cascade has not styled has no line height to read: Stylo resolves one
+    /// against the font, which it can only do with a layout.
+    fn raw_line_height(&self, node: NodeId) -> Result<String, EngineError> {
+        if self.node(node)?.primary_styles().is_none() {
+            return Err(EngineError::NeedsResolve {
+                operation: "line_height",
+            });
+        }
+        self.guard("line_height", |doc| {
+            doc.resolved_style_value(blitz_id(node), "line-height")
+        })
+    }
+
+    /// Gives every text control the line height its font reports, so that its content box is
+    /// the font's line box and the `lh` unit resolves against it.
+    ///
+    /// Stylo's servo build has no font metrics: `line-height: normal` computes to nothing, so
+    /// Blitz sizes a text control's content box at 1.2em and the `lh` unit is zero. The engine
+    /// gives the control the height its own font reports instead, which is what Chrome lays the
+    /// text out in.
+    ///
+    /// A control whose CSS sets a line height keeps it: the engine's own value only stands in
+    /// for `normal`. Returns `true` when a line height changed, so layout must run again.
+    pub(super) fn size_text_controls(&mut self) -> Result<bool, EngineError> {
+        let mut changed = false;
+        for node in self.query_selector_all(TEXT_CONTROLS)? {
+            let computed = match self.raw_line_height(node) {
+                Ok(computed) => computed,
+                // An element the cascade has not styled (`display: none` or similar) has no
+                // box to size.
+                Err(EngineError::NeedsResolve { operation: _ }) => continue,
+                Err(error) => return Err(error),
+            };
+            let written = self.line_heights.borrow().get(&node).cloned();
+            // The computed line height is the engine's own value once it has written one, so
+            // what the engine last wrote is what tells the two apart.
+            if computed.trim() != "normal" && written.as_deref() != Some(computed.trim()) {
+                continue;
+            }
+            let Some(height) = self.field_line_height(node) else {
+                continue;
+            };
+            let value = format!("{height}px");
+            if written.as_deref() == Some(value.as_str()) {
+                continue;
+            }
+            self.set_style_property(node, LINE_HEIGHT, &value)?;
+            self.line_heights.borrow_mut().insert(node, value);
+            changed = true;
+        }
+        Ok(changed)
+    }
+
+    /// A text control's box crosses the line's baseline in Chrome: its text sits on the
+    /// baseline, and the box reaches below it by the space its padding and the font's
+    /// descent take. The engine's control has no baseline of its own: it sits on the line's
+    /// baseline, and the line's descent hangs below it, so the box around the control is a
+    /// descent taller than Chrome's.
+    ///
+    /// A bottom margin of that descent, less the author's own margin, takes the space back:
+    /// the control's box then reaches below the baseline as it does in Chrome, and the line
+    /// box around it is as tall as the control.
+    ///
+    /// The margin is the engine's own, so it goes into the element's style and is tracked:
+    /// the computed style reports the author's margin, and a margin that has not changed is
+    /// not written again.
+    pub(super) fn place_text_controls(&mut self) -> Result<bool, EngineError> {
+        let mut changed = false;
+        for node in self.query_selector_all(TEXT_CONTROLS)? {
+            if !self.is_text_field(node) {
+                continue;
+            }
+            // Only a control in a line box has a baseline to sit on.
+            let display = match self.computed_style(node, "display") {
+                Ok(display) => display,
+                // An element the cascade has not styled (`display: none` or similar) has no
+                // box to place.
+                Err(EngineError::NeedsResolve { operation: _ }) => continue,
+                Err(error) => return Err(error),
+            };
+            if !matches!(display.trim(), "inline" | "inline-block") {
+                continue;
+            }
+            let Some(descent) = self.field_strut_descent(node) else {
+                continue;
+            };
+            let author = match self.computed_style(node, MARGIN_BOTTOM) {
+                Ok(author) => author,
+                Err(EngineError::NeedsResolve { operation: _ }) => continue,
+                Err(error) => return Err(error),
+            };
+            // A margin that is not a plain length is left as it is: taking the descent back
+            // would mean turning it into a length, and the author's own margin is worth
+            // more to the page than the descent is.
+            let Some(margin) = super::computed::length::px(&author) else {
+                continue;
+            };
+            let value = format!("{}px", margin - descent);
+            let written = self
+                .baseline_margins
+                .borrow()
+                .get(&node)
+                .is_some_and(|(_, written)| written == &value);
+            if written {
+                continue;
+            }
+            self.set_style_property(node, MARGIN_BOTTOM, &value)?;
+            self.baseline_margins
+                .borrow_mut()
+                .insert(node, (author, value));
+            changed = true;
+        }
+        Ok(changed)
+    }
+
+    /// `field-sizing: content`: each such field's height and width follow its text. The engine
+    /// clamps the height it is given to the field's `min-height` and `max-height`, so those
+    /// limits hold however they are written. Returns `true` when a size changed, so layout must
+    /// run again.
     pub(super) fn size_fields_to_content(&mut self) -> Result<bool, EngineError> {
         let mut changed = false;
         for node in self.query_selector_all("input, textarea")? {
@@ -166,19 +296,42 @@ impl EngineDocument {
             if sizing.trim() != "content" {
                 continue;
             }
+            let previous = self
+                .shim
+                .as_ref()
+                .and_then(|s| s.forms.sized.get(&node))
+                .cloned()
+                .unwrap_or_default();
+            let mut sizes = previous;
             let Some(height) = self.field_content_height(node) else {
+                eprintln!("DEBUG no content height for {node:?}");
                 continue;
             };
+            eprintln!(
+                "DEBUG sizing {node:?} height={height} value={:?}",
+                self.text_field(node).map(|f| f.value)
+            );
             let value = format!("{}px", height.ceil());
-            let sized = self.shim.as_ref().and_then(|s| s.forms.sized.get(&node));
-            if sized == Some(&value) {
-                continue;
+            if sizes.0 != value {
+                self.set_style_property(node, "height", &value)?;
+                sizes.0 = value;
+                changed = true;
             }
-            self.set_style_property(node, "height", &value)?;
+            // The width follows the text as well: Chrome sizes a `field-sizing: content` field
+            // to the widest line it holds.
+            if let Some(width) = self.field_content_width(node)
+                && width > 0.0
+            {
+                let value = format!("{width}px");
+                if sizes.1 != value {
+                    self.set_style_property(node, "width", &value)?;
+                    sizes.1 = value;
+                    changed = true;
+                }
+            }
             if let Some(state) = self.shim.as_mut() {
-                state.forms.sized.insert(node, value);
+                state.forms.sized.insert(node, sizes);
             }
-            changed = true;
         }
         Ok(changed)
     }

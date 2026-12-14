@@ -65,6 +65,11 @@ pub(super) fn open(
     {
         return None;
     }
+    // A transform that empties the box leaves no area to paint in: the box is gone, and so is
+    // everything in it.
+    if crate::adapters::secondary::engine::query::transform_empties_the_box(node) {
+        return None;
+    }
     let id = domain_id(node.id);
     // The box may still hold visible descendants, so only its own painting is dropped.
     let visible = style.get_inherited_box().visibility == Visibility::Visible;

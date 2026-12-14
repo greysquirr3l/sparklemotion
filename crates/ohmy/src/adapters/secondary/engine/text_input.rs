@@ -295,6 +295,70 @@ impl EngineDocument {
 }
 
 impl EngineDocument {
+    /// The line height the font of a text control reports: the height of one of its lines.
+    /// `None` when the control has no font, or no face of that font is there.
+    ///
+    /// This is what `line-height: normal` means, and what the cascade cannot work out: Stylo's
+    /// servo build has no font metrics, so the computed line height is nothing and the `lh` unit
+    /// is zero. The engine works the height out of the font itself, so it does not depend on the
+    /// control having been laid out (see `size_text_controls`).
+    #[must_use]
+    pub fn field_line_height(&self, node: NodeId) -> Option<f32> {
+        let n = self.doc.get_node(blitz_id(node))?;
+        let styles = n.primary_styles()?;
+        let font = styles.get_font();
+        super::fonts::normal_line_height(&mut self.font_ctx.borrow_mut(), font)
+    }
+
+    /// The space below the line's baseline that the block container around a text control
+    /// asks for: the strut's descent.
+    ///
+    /// Chrome gives a text control an inline baseline at its text, so the control's box
+    /// straddles the line's baseline and reaches below it by the space its padding and the
+    /// font's descent take. The engine's control has no inline baseline: it sits on the
+    /// line's baseline, which leaves the line's descent below the control and makes the box
+    /// around it taller than Chrome's.
+    #[must_use]
+    pub fn field_strut_descent(&self, node: NodeId) -> Option<f32> {
+        let container = self.block_container(node)?;
+        let n = self.doc.get_node(blitz_id(container))?;
+        let styles = n.primary_styles()?;
+        let font = styles.get_font();
+        let line_height = self.computed_style(container, "line-height").ok()?;
+        super::fonts::strut_descent(&mut self.font_ctx.borrow_mut(), font, &line_height)
+    }
+
+    /// The width a text field's `width` must be for its box to fit its text, for
+    /// `field-sizing: content`: the widest line of text, plus padding and border under
+    /// `box-sizing: border-box`. `None` before the field is laid out, or when it has no text.
+    ///
+    /// A field with no text keeps the width it has: Chrome sizes a `field-sizing: content`
+    /// field to its content, and an empty field has no content to size to.
+    #[must_use]
+    pub fn field_content_width(&self, node: NodeId) -> Option<f32> {
+        let n = self.doc.get_node(blitz_id(node))?;
+        let editor = &n.element_data()?.text_input_data()?.editor;
+        if editor.raw_text().is_empty() {
+            return None;
+        }
+        let layout = editor.try_layout()?;
+        let scale = editor.get_scale().max(f32::MIN_POSITIVE);
+        let text = layout
+            .lines()
+            .map(|line| line.metrics().advance)
+            .fold(0.0_f32, f32::max)
+            / scale;
+        let border_box = self
+            .doc
+            .resolved_style_value(blitz_id(node), "box-sizing")
+            .trim()
+            == "border-box";
+        let l = n.final_layout();
+        let frame = l.padding.left + l.padding.right + l.border.left + l.border.right;
+        let width = if border_box { text + frame } else { text };
+        width.is_finite().then_some(width.max(0.0))
+    }
+
     /// The height a text field's `height` must be for its box to fit its text, for
     /// `field-sizing: content`: the text's height, plus padding and border under
     /// `box-sizing: border-box`. `None` before the field is laid out.

@@ -94,6 +94,29 @@ impl EngineDocument {
             .map(|p| domain_id(p.id))
     }
 
+    /// The block container of a node: the nearest ancestor that establishes a block
+    /// container for what it holds.
+    ///
+    /// The line box a node sits in takes its strut from the block container, not from the
+    /// node's own parent: an inline ancestor passes the line box on to the block
+    /// container above it.
+    #[must_use]
+    pub(super) fn block_container(&self, node: NodeId) -> Option<NodeId> {
+        let mut current = self.parent_element(node)?;
+        let mut steps = 0_usize;
+        loop {
+            steps = steps.saturating_add(1);
+            if steps > self.limits.max_dom_depth {
+                return None;
+            }
+            let display = self.computed_style(current, "display").ok()?;
+            if display.trim() != "inline" {
+                return Some(current);
+            }
+            current = self.parent_element(current)?;
+        }
+    }
+
     /// The tag name of an element, in lower case for HTML elements.
     ///
     /// # Errors
@@ -204,9 +227,28 @@ impl EngineDocument {
             });
         }
         super::names::property(property)?;
-        self.guard("computed_style", |doc| {
+        let value = self.guard("computed_style", |doc| {
             doc.resolved_style_value(blitz_id(node), property)
-        })
+        })?;
+        // A line height the engine wrote stands in for `normal`, which is what the cascade
+        // computed before it: the computed value of `line-height: normal` is `normal`, and
+        // the engine's own value is the line box it works out, not a declaration the author
+        // wrote.
+        if property.eq_ignore_ascii_case("line-height")
+            && self.line_heights.borrow().contains_key(&node)
+        {
+            return Ok("normal".to_owned());
+        }
+        // The bottom margin the engine wrote stands in for the author's own: the computed
+        // value of `margin-bottom` is the margin the author gave, and the engine's own
+        // margin is what takes the space below the line's baseline back.
+        if property.eq_ignore_ascii_case("margin-bottom")
+            && let Some((author, written)) = self.baseline_margins.borrow().get(&node)
+            && written.trim() == value.trim()
+        {
+            return Ok(author.clone());
+        }
+        Ok(value)
     }
 
     /// Evaluates an `@supports` condition (`(display: grid)`, `selector(:has(a))`) or a bare
@@ -276,6 +318,50 @@ impl EngineDocument {
     }
 }
 
+impl EngineDocument {
+    /// Takes the transform away from every box whose transform empties it, so that the hit
+    /// test does not hand it the pointer events meant for what is under it.
+    ///
+    /// Blitz's hit test inverts the transform of the box it is in, and a transform with no
+    /// area left in it (a `scale: 0 1`, the guide's hidden underline) inverts to nothing:
+    /// the coordinates that come back are not numbers, and a box whose coordinates are not
+    /// numbers matches every point of the viewport.
+    ///
+    /// A box with no transform is hit where it was laid out, which is where Chrome hits a
+    /// box it cannot see.
+    pub(super) fn clear_emptied_transforms(&mut self) -> Result<(), EngineError> {
+        let limit = self.limits.max_dom_depth.saturating_mul(4);
+        self.guard_mut_own("clear_emptied_transforms", |doc| {
+            let mut stack = vec![doc.root_element().id];
+            let mut emptied = Vec::new();
+            let mut steps = 0_usize;
+            while let Some(id) = stack.pop() {
+                steps = steps.saturating_add(1);
+                if steps > limit {
+                    break;
+                }
+                let Some(node) = doc.get_node(id) else {
+                    continue;
+                };
+                if transform_empties_the_box(node) {
+                    emptied.push(id);
+                }
+                // The before and after boxes are their own nodes, not children.
+                stack.extend(node.before());
+                stack.extend(node.after());
+                if let Some(children) = node.paint_children.borrow().as_ref() {
+                    stack.extend(children.iter().copied());
+                }
+            }
+            for id in emptied {
+                if let Some(node) = doc.get_node_mut(id) {
+                    *node.transform_mut() = None;
+                }
+            }
+        })
+    }
+}
+
 fn invalid(selector: &str) -> EngineError {
     EngineError::InvalidSelector {
         selector: selector.to_owned(),
@@ -314,4 +400,22 @@ pub(super) fn css_transform(node: &blitz_dom::Node) -> Option<Affine2> {
         e: e as f32,
         f: f as f32,
     })
+}
+
+/// True when the element's transform empties its box: the linear part of the matrix has no
+/// area left, so there is nothing to paint in it and nothing to hit with it.
+///
+/// A `scale: 0 1` (the guide's hidden underline) maps the box onto a line. Chrome paints
+/// nothing for such a box, and so must the engine: the line it would draw is the box's whole
+/// width, which is the line the guide is hiding.
+pub(super) fn transform_empties_the_box(node: &blitz_dom::Node) -> bool {
+    let Some(transform) = css_transform(node) else {
+        return false;
+    };
+    // The area of the transformed box is the area of the box times the determinant of the
+    // matrix's linear part.
+    let determinant = transform
+        .a
+        .mul_add(transform.d, -(transform.b * transform.c));
+    determinant == 0.0
 }

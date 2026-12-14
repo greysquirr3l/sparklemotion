@@ -45,7 +45,7 @@ const FORMS: &str = "select{display:inline-block;box-sizing:border-box;min-width
     background-color:white;white-space:nowrap;overflow:hidden;vertical-align:middle}\
     select::before{content:attr(data-ohmy-label)}\
     input[type=checkbox],input[type=radio]{width:13px;height:13px;margin:3px;border:0;padding:0;\
-    background:none}input[type=range]{width:129px;height:16px;border:0;padding:0;background:none}";
+    background:none}input[type=range]{width:129px;height:16px;border:0;padding:0;background:none}\n    input,textarea,select,button{font:400 13.3333px Arial}";
 
 static FORM_SHEET: LazyLock<UserAgentStylesheet> =
     LazyLock::new(|| UserAgentStylesheet::parse(FORMS));
@@ -269,6 +269,23 @@ fn too_large(error: ShimError, held: usize) -> EngineError {
     }
 }
 
+/// Marks the parent of `node` for a restyle.
+///
+/// The mirror attributes stand in for pseudo-classes, and an author rule can match an
+/// ancestor of the element through `:has()`: `.field:has(input:not(:placeholder-shown))`.
+/// When the attribute on the element changes, the ancestor's rule has to be matched again,
+/// or the rule keeps the answer it had, and the elements the ancestor's rule styles with it.
+/// Blitz tells the parent when an attribute is *set*, but not when one is *cleared* (see its
+/// mutator), so the parent is marked here.
+fn restyle_parent(doc: &mut blitz_dom::BaseDocument, node: blitz_traits::node_id::NodeId) {
+    let Some(parent) = doc.get_node(node).and_then(|n| n.parent) else {
+        return;
+    };
+    if let Some(parent) = doc.get_node_mut(parent) {
+        parent.set_restyle_hint(blitz_dom::RestyleHint::restyle_subtree());
+    }
+}
+
 impl EngineDocument {
     /// Shims stylesheet text that will replace the text node `replacing`, or be new. `None`
     /// when the document reads CSS raw.
@@ -349,6 +366,12 @@ impl EngineDocument {
     /// sheets, focus and form state, and password values.
     pub(super) fn forget_nodes(&mut self, ids: &BTreeSet<NodeId>) {
         self.secrets.forget(ids);
+        self.line_heights
+            .borrow_mut()
+            .retain(|id, _| !ids.contains(id));
+        self.baseline_margins
+            .borrow_mut()
+            .retain(|id, _| !ids.contains(id));
         if let Some(state) = self.shim.as_mut() {
             state.forget(ids);
         }
@@ -526,6 +549,8 @@ impl EngineDocument {
             } else {
                 edit.clear_attribute(blitz_id(node), name);
             }
+            drop(edit);
+            restyle_parent(doc, blitz_id(node));
         })
     }
 

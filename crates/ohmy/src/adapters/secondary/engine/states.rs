@@ -74,7 +74,16 @@ impl EngineDocument {
         });
         self.restyle_has_anchors(node);
         match state {
-            ElementState::Focus => self.mirror_focus(node, on),
+            ElementState::Focus => {
+                self.mirror_focus(node, on)?;
+                // A text control shows the focus ring whenever it has the focus: Chrome
+                // matches `:focus-visible` on a text field that is focused, however the
+                // focus came to it.
+                if self.is_text_field(node) {
+                    self.set_state(node, ElementState::FocusVisible, on)?;
+                }
+                Ok(())
+            }
             ElementState::FocusVisible => self.mirror_state(node, state.pseudo_class(), on),
             ElementState::Hover
             | ElementState::Active
