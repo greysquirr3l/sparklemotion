@@ -28,7 +28,12 @@ The Chrome reference is a screenshot of the same page in the same state: `chrome
 the page, adds the script that puts it in the state (scroll, focus, type, showPopover) and
 screenshots the copy, so the reference is Chrome's own rendering of the same CSS.
 
-The guides' HTML and CSS are copied as they are written. What the harness adds, and why:
+The guides' HTML and CSS are copied character for character, apart from five additions to
+them: the Ahem face, the reset the guides ask for, `scroll-padding-top: 80px` from the
+collapsing header's checklist, `overflow-anchor: none`, and the `.harness-spacer`. Each page also
+carries a `<meta charset>` and the wrapper that declares the state and the tolerance.
+
+What the harness adds, and why:
 
 - **The Ahem face.** Every glyph is a box of the same size, so Chrome and ohmy lay the page
   out the same way and the comparison is about the CSS, not about the fonts. The text that

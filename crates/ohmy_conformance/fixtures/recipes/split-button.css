@@ -123,7 +123,7 @@ html, body { margin: 0; padding: 8px }
   transition: background-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-/* Hover and active state layers */
+/* Hover & active state layers */
 .btn:hover {
   background: color-mix(in srgb, var(--btn-bg), var(--btn-fg) 8%);
 }
