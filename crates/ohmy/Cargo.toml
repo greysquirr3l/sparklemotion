@@ -22,6 +22,11 @@ serde = ["dep:serde"]
 name = "document_basic"
 required-features = ["document"]
 
+# The three CSS guides in one window, as tabs.
+[[example]]
+name = "css_recipes"
+required-features = ["document"]
+
 [[example]]
 name = "hybrid_editor"
 required-features = ["document"]

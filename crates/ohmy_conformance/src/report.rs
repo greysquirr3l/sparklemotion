@@ -119,11 +119,15 @@ pub fn markdown(outcomes: &[Outcome], source: &str) -> Result<String, std::fmt::
          - **paint**: serialised display lists painted by the paint backend alone, with no HTML \
          or layout, so a failure here is a paint regression and not an engine one. The reference \
          comes from the raster route; the native column shows whether GPUI primitives alone \
-         reach it.\n\n",
+         reach it.\n\
+         - **recipes**: the CSS guides in `fixtures/recipes/`, each copied as it stands and put \
+         into a state (scrolled, focused, filled, open) that the page declares in a meta tag. \
+         The reference is a screenshot of Chrome in the same state, so a failure here is a \
+         difference between the two engines on the same CSS.\n\n",
     );
     writeln!(out, "WPT source: {source}\n")?;
     out.push_str(
-        "## Pass rates\n\n| Area | Passed | Total | Rate | Errors |\n|---|---|---|---|---|\n",
+        "## Pass rates\n\n| Area | Passed | Total | Rate | Errors |\n| --- | --- | --- | --- | --- |\n",
     );
     let counts = by_area(outcomes);
     let mut total = AreaCount::default();
@@ -153,9 +157,9 @@ pub fn markdown(outcomes: &[Outcome], source: &str) -> Result<String, std::fmt::
         writeln!(out, "\n### {area}\n")?;
         let paint = area == "paint";
         if paint {
-            out.push_str("| Fixture | Raster route | Native route |\n|---|---|---|\n");
+            out.push_str("| Fixture | Raster route | Native route |\n| --- | --- | --- |\n");
         } else {
-            out.push_str("| Fixture | Result |\n|---|---|\n");
+            out.push_str("| Fixture | Result |\n| --- | --- |\n");
         }
         for outcome in outcomes.iter().filter(|o| &o.area == area) {
             write!(out, "| `{}` | {} |", outcome.id, cell(&outcome.verdict))?;

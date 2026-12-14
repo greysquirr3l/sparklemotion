@@ -1,0 +1,146 @@
+/* The reftest face: every glyph is a box of the same size, so Chrome and ohmy lay the
+   page out the same way. Part of the harness, not of the guide. */
+@font-face { font-family: Ahem; src: url(../wpt/fonts/Ahem.ttf) }
+* { font-family: Ahem }
+
+/* The reset the guide's button rows need, so the rows start at the page edge. Part of the
+   harness, not of the guide. */
+html, body { margin: 0; padding: 8px }
+
+/* Anchor container for the split button */
+.split {
+  display: inline-flex;
+  gap: 2px;
+  anchor-name: --split;
+}
+
+/* Shared Material 3 button base */
+.split button {
+  border: none;
+  background: #415f91;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 500;
+  height: 40px;
+  padding: 0 20px;
+  cursor: pointer;
+  transition: background-color 0.2s, border-radius 0.2s;
+}
+
+/* M3 asymmetric inner/outer radii for split buttons */
+.split button:first-child {
+  border-radius: 20px 4px 4px 20px;
+}
+
+.split .chev {
+  padding: 0 14px;
+  border-radius: 4px 20px 20px 4px;
+  transition: rotate 0.2s ease, background-color 0.2s;
+}
+
+.split button:hover {
+  background: color-mix(in srgb, #415f91, white 8%);
+}
+
+/* Anchored dropdown menu */
+.menu {
+  inset: auto;
+  position-anchor: --split;
+  top: anchor(bottom);
+  left: anchor(left);
+  margin: 4px 0 0;
+  border-radius: 4px 4px 20px 20px;
+
+  /* Visual styling for the menu surface */
+  border: none;
+  padding: 6px;
+  min-width: anchor-size(width);
+  background: #f0f2f8;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.14);
+}
+
+.menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 14px;
+  color: #1a1c20;
+  cursor: pointer;
+}
+
+.menu button:hover {
+  background: rgb(65 95 145 / 0.1);
+}
+
+/* Rotate chevron smoothly whenever the adjacent popover is open */
+.split:has(+ :popover-open) .chev {
+  rotate: 180deg;
+}
+
+/* Smooth entry and exit animations for popovers */
+.menu {
+  opacity: 0;
+  translate: 0 -6px;
+  transition:
+    opacity 0.2s ease,
+    translate 0.2s ease,
+    overlay 0.2s allow-discrete,
+    display 0.2s allow-discrete;
+}
+
+.menu:popover-open {
+  opacity: 1;
+  translate: 0 0;
+
+  @starting-style {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+
+/* Material 3 button variants with color-mix() */
+.btn {
+  --btn-bg: #415f91;
+  --btn-fg: #ffffff;
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 24px;
+  border-radius: 999px;
+  border: none;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+/* Hover and active state layers */
+.btn:hover {
+  background: color-mix(in srgb, var(--btn-bg), var(--btn-fg) 8%);
+}
+
+.btn:active {
+  background: color-mix(in srgb, var(--btn-bg), var(--btn-fg) 12%);
+}
+
+/* Tonal variant */
+.btn--tonal {
+  --btn-bg: #d6e3ff;
+  --btn-fg: #132c52;
+}
+
+/* Outlined variant */
+.btn--outlined {
+  --btn-bg: transparent;
+  --btn-fg: #415f91;
+  box-shadow: inset 0 0 0 1px #74777f;
+}

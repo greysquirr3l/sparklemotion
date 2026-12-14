@@ -25,7 +25,7 @@ use crate::compare::Tolerance;
 pub const DEFAULT_SIZE: (u32, u32) = (800, 600);
 
 /// What a fixture is compared with.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
     /// A WPT reftest: equal to (`mismatch == false`) or different from its reference page.
     Wpt {
@@ -44,10 +44,18 @@ pub enum Kind {
         /// The blessed image.
         png: PathBuf,
     },
+    /// A page from a CSS guide, put into a state and compared with a Chrome screenshot of the
+    /// same page in the same state.
+    Recipe {
+        /// The screenshot.
+        png: PathBuf,
+        /// What the reader has done to the page before the frame is taken.
+        state: crate::recipe::State,
+    },
 }
 
 /// One test.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Fixture {
     /// The path below the fixtures directory, with `/` separators: the test's name in reports.
     pub id: String,
@@ -211,8 +219,45 @@ pub fn discover(root: &Path) -> Result<Vec<Fixture>> {
     out.extend(wpt(root)?);
     out.extend(chrome(root)?);
     out.extend(paint(root)?);
+    out.extend(recipes(root)?);
     out.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(out)
+}
+
+/// The recipe pages under `recipes/`.
+fn recipes(root: &Path) -> Result<Vec<Fixture>> {
+    let dir = root.join("recipes");
+    if !dir.exists() {
+        return Ok(Vec::new());
+    }
+    files(&dir, "html")?
+        .into_iter()
+        .map(|path| recipe_fixture(root, &path))
+        .collect()
+}
+
+/// One recipe page, compared with a Chrome screenshot of it in the same state.
+///
+/// # Errors
+///
+/// Returns an error when the page cannot be read or declares an unreadable size, tolerance or
+/// state.
+pub fn recipe_fixture(root: &Path, page: &Path) -> Result<Fixture> {
+    let html =
+        std::fs::read_to_string(page).with_context(|| format!("reading {}", page.display()))?;
+    let state = crate::recipe::State::parse(&meta(&html, "ohmy-recipe").unwrap_or_default())
+        .with_context(|| format!("{} declares an unreadable state", page.display()))?;
+    Ok(Fixture {
+        id: id_of(root, page),
+        area: "recipes".to_owned(),
+        path: page.to_path_buf(),
+        kind: Kind::Recipe {
+            png: reference_png(page),
+            state,
+        },
+        tolerance: page_tolerance(&html)?,
+        size: page_size(&html)?,
+    })
 }
 
 /// The WPT tests `wpt/MANIFEST` lists.

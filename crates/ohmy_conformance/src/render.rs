@@ -84,6 +84,10 @@ mod headless {
     /// The most frames a page gets to take in its stylesheets, images and fonts.
     const MAX_FRAMES: usize = 8;
 
+    /// How long a transition started by a recipe's state is given to run out, so the frame
+    /// shows the settled state rather than the first frame of the transition.
+    const TRANSITION: std::time::Duration = std::time::Duration::from_millis(500);
+
     /// What a window shows.
     enum Content {
         Page(Entity<HtmlDocument>),
@@ -166,6 +170,36 @@ mod headless {
             root: &Path,
             viewport: (u32, u32),
         ) -> Result<RgbaImage> {
+            self.page(path, root, viewport, &crate::recipe::State::default(), true)
+        }
+
+        /// Renders the HTML file at `path` after the reader has done what `state` says: the
+        /// page is put into the state, the transitions the state started are given time to
+        /// run out, and then the frame is taken.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error when the file cannot be read or parsed, the state names something
+        /// the page does not have, or the frame cannot be captured.
+        pub fn recipe(
+            &mut self,
+            path: &Path,
+            root: &Path,
+            viewport: (u32, u32),
+            state: &crate::recipe::State,
+        ) -> Result<RgbaImage> {
+            self.page(path, root, viewport, state, false)
+        }
+
+        /// The page at `path`, in `state`, in a `width` by `height` viewport.
+        fn page(
+            &mut self,
+            path: &Path,
+            root: &Path,
+            viewport: (u32, u32),
+            state: &crate::recipe::State,
+            scrollbars: bool,
+        ) -> Result<RgbaImage> {
             let html = std::fs::read_to_string(path)
                 .with_context(|| format!("reading {}", path.display()))?;
             let absolute = std::fs::canonicalize(path)?;
@@ -175,13 +209,26 @@ mod headless {
                 .with_loader(FileLoader::new(root)?);
             let page = self
                 .cx
-                .update(|cx| HtmlDocument::with_options(&html, "", options, cx))?;
+                .update(|cx| HtmlDocument::with_options(&html, "", options, cx))?
+                .scrollbars(scrollbars);
             let page = self.cx.update(|cx| cx.new(|_| page));
             let shown = page.clone();
+            let state = state.clone();
             self.capture(
                 viewport,
                 move |_| Content::Page(shown),
-                |cx, me| me.settle(cx, &page),
+                move |handle, me| {
+                    me.settle(handle, &page)?;
+                    if !state.steps.is_empty() {
+                        me.cx
+                            .update(|cx| crate::recipe::apply(&page, &state, cx))?;
+                        // The state may have started a transition; give it time to run out,
+                        // so the frame shows the settled state a reader would see.
+                        me.cx.advance_clock(TRANSITION);
+                        me.settle(handle, &page)?;
+                    }
+                    Ok(())
+                },
             )
         }
 
@@ -296,6 +343,21 @@ mod unsupported {
         ///
         /// Always.
         pub fn html(&mut self, _: &Path, _: &Path, _: (u32, u32)) -> Result<RgbaImage> {
+            bail!("the conformance harness renders on macOS only")
+        }
+
+        /// Never reached.
+        ///
+        /// # Errors
+        ///
+        /// Always.
+        pub fn recipe(
+            &mut self,
+            _: &Path,
+            _: &Path,
+            _: (u32, u32),
+            _: &crate::recipe::State,
+        ) -> Result<RgbaImage> {
             bail!("the conformance harness renders on macOS only")
         }
 

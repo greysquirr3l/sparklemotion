@@ -27,6 +27,7 @@ pub mod fonts;
 pub mod import;
 pub mod mirror;
 pub mod paint;
+pub mod recipe;
 pub mod render;
 pub mod report;
 pub mod run;

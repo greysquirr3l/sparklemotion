@@ -89,6 +89,11 @@ fn judge(
             let actual = renderer.html(&fixture.path, root, fixture.size)?;
             Ok((verdict(fixture, &actual, &expected, false, settings)?, None))
         }
+        Kind::Recipe { png, state } => {
+            let expected = read_png(png).context("no Chrome reference; run chrome_refs")?;
+            let actual = renderer.recipe(&fixture.path, root, fixture.size, state)?;
+            Ok((verdict(fixture, &actual, &expected, false, settings)?, None))
+        }
         Kind::Paint { png } => {
             let scene = PaintScene::read(&fixture.path)?;
             let resources = scene.resources(root)?;
@@ -138,7 +143,7 @@ fn verdict(
     settings: &Settings,
 ) -> Result<Verdict> {
     let floor = match fixture.kind {
-        Kind::Chrome { .. } => RENDERER_NOISE,
+        Kind::Chrome { .. } | Kind::Recipe { .. } => RENDERER_NOISE,
         Kind::Wpt { .. } | Kind::Paint { .. } => 0,
     };
     let verdict = match compare(actual, expected, floor) {

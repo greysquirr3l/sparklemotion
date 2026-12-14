@@ -1,0 +1,319 @@
+//! The states a recipe page can be rendered in.
+//!
+//! A recipe page is one of the CSS guides, copied as it stands. Its state says what the reader
+//! has done to it: scrolled it, focused a field, typed in one, opened its menu. The same page is
+//! then rendered in several states, and each state is compared with Chrome in the same state.
+//!
+//! A page declares its state in a meta tag, which is part of the page's wrapper and not part of
+//! the guide: `<meta name="ohmy-recipe" content="scroll:.scroller=50">`
+//!
+//! The steps are separated by semicolons:
+//!
+//! - `scroll:<selector>=<pixels>` scrolls the container the selector names,
+//! - `focus:<selector>` gives the element the selector names the focus,
+//! - `type:<selector>=<text>` puts text in the field the selector names; the text is the
+//!   rest of the step, so it may hold an `=`,
+//! - `open:<selector>` opens the popover the selector names.
+
+use anyhow::{Context as _, Result, bail};
+use gpui::{App, Entity};
+use ohmy::adapters::primary::document::HtmlDocument;
+use ohmy::adapters::secondary::engine::{EngineError, TextEdit};
+use ohmy::domain::element_state::ElementState;
+use ohmy::domain::geometry::{Point, Px};
+use ohmy::domain::ids::NodeId;
+
+/// One thing the reader has done to the page.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    /// The scroll container the selector names is scrolled to this many CSS pixels.
+    Scroll {
+        /// The selector of the container.
+        selector: String,
+        /// How far down its content it is scrolled, in CSS pixels.
+        offset: f32,
+    },
+    /// The element the selector names has the focus.
+    Focus {
+        /// The selector of the element.
+        selector: String,
+    },
+    /// The text field the selector names holds this text.
+    Type {
+        /// The selector of the field.
+        selector: String,
+        /// The text the field holds.
+        text: String,
+    },
+    /// The popover the selector names is open.
+    Open {
+        /// The selector of the popover.
+        selector: String,
+    },
+}
+
+/// The steps a page is put through before its frame is taken.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct State {
+    /// The steps, in the order they are applied.
+    pub steps: Vec<Step>,
+}
+
+impl State {
+    /// Reads the state from the content of a `<meta name="ohmy-recipe">` tag. An empty
+    /// content is a page in its resting state.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a step that names no action, or one whose value does not read as
+    /// it should.
+    pub fn parse(content: &str) -> Result<Self> {
+        let mut steps = Vec::new();
+        for step in content.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+            let (action, rest) = step
+                .split_once(':')
+                .with_context(|| format!("recipe step {step:?} names no action"))?;
+            // The value is what is left of the step, so a typed text may hold an '='.
+            let (selector, value) = match rest.split_once('=') {
+                Some((selector, value)) => (selector.trim(), Some(value)),
+                None => (rest.trim(), None),
+            };
+            steps.push(match action.trim() {
+                "scroll" => {
+                    let value = value.context("a scroll step needs a pixel count")?;
+                    let offset = value
+                        .trim()
+                        .parse::<f32>()
+                        .with_context(|| format!("scroll step {step:?} has no pixel count"))?;
+                    Step::Scroll {
+                        selector: selector.to_owned(),
+                        offset,
+                    }
+                }
+                "focus" => Step::Focus {
+                    selector: selector.to_owned(),
+                },
+                "type" => Step::Type {
+                    selector: selector.to_owned(),
+                    text: value.unwrap_or_default().to_owned(),
+                },
+                "open" => Step::Open {
+                    selector: selector.to_owned(),
+                },
+                other => bail!("recipe step {other:?} names no action ohmy knows"),
+            });
+        }
+        Ok(Self { steps })
+    }
+
+    /// The JavaScript that puts a page into this state, for the Chrome reference.
+    ///
+    /// The script runs when the page has loaded, so the elements it names exist and the layout
+    /// they are measured against is the final one.
+    #[must_use]
+    pub fn script(&self) -> String {
+        let mut body = String::new();
+        for step in &self.steps {
+            match step {
+                Step::Scroll { selector, offset } => {
+                    body.push_str(&format!(
+                        "var el = document.querySelector({});\nif (el) el.scrollTop = {};\n",
+                        quote(selector),
+                        offset
+                    ));
+                }
+                Step::Focus { selector } => {
+                    body.push_str(&format!(
+                        "var el = document.querySelector({});\nif (el) el.focus();\n",
+                        quote(selector)
+                    ));
+                }
+                Step::Type { selector, text } => {
+                    body.push_str(&format!(
+                        "var el = document.querySelector({});\n\
+                         if (el) {{ el.value = {}; el.dispatchEvent(new Event('input')); }}\n",
+                        quote(selector),
+                        quote(text)
+                    ));
+                }
+                Step::Open { selector } => {
+                    body.push_str(&format!(
+                        "var el = document.querySelector({});\n\
+                         if (el && el.showPopover) el.showPopover();\n",
+                        quote(selector)
+                    ));
+                }
+            }
+        }
+        format!(
+            "(function () {{\n\
+             function run() {{\n{body}\n}}\n\
+             if (document.readyState === 'complete') {{ run(); }}\n\
+             else {{ window.addEventListener('load', run); }}\n\
+             }})();\n"
+        )
+    }
+}
+
+/// A JavaScript string literal for `text`.
+fn quote(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            _ => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// The page with the script that puts it into the state added, for the Chrome reference.
+///
+/// The script goes at the end of the body, so the elements it names exist when it runs. A page
+/// without a body gets the script appended.
+///
+/// # Examples
+///
+/// ```
+/// use ohmy_conformance::recipe::{State, with_script};
+///
+/// let html = "<body><p>hi</p></body>";
+/// let out = with_script(html, &State::default());
+/// assert!(out.starts_with("<body>"));
+/// assert!(out.contains("addEventListener('load'"));
+/// ```
+#[must_use]
+pub fn with_script(html: &str, state: &State) -> String {
+    let script = format!("<script>\n{}</script>\n", state.script());
+    match html.rfind("</body>") {
+        Some(at) => {
+            let mut out = String::with_capacity(html.len() + script.len());
+            out.push_str(&html[..at]);
+            out.push_str(&script);
+            out.push_str(&html[at..]);
+            out
+        }
+        None => {
+            let mut out = html.to_owned();
+            out.push_str(&script);
+            out
+        }
+    }
+}
+
+/// Puts a page into the state, as the reader would have.
+///
+/// # Errors
+///
+/// Returns an error when a step names something the page does not have, or when the engine
+/// refuses the edit.
+pub fn apply(page: &Entity<HtmlDocument>, state: &State, cx: &mut App) -> Result<()> {
+    for step in &state.steps {
+        match step {
+            Step::Scroll { selector, offset } => {
+                let node = find(page, selector, cx)?;
+                page.update(&mut *cx, |page, cx| {
+                    page.scroll_to(node, Point::new(Px(0.0), Px(*offset)), cx);
+                });
+            }
+            Step::Focus { selector } => {
+                let node = find(page, selector, cx)?;
+                page.update(&mut *cx, |page, cx| {
+                    let handle = page.handle();
+                    handle.update(cx, |doc| doc.set_state(node, ElementState::Focus, true))
+                })?;
+            }
+            Step::Type { selector, text } => {
+                let node = find(page, selector, cx)?;
+                page.update(&mut *cx, |page, cx| {
+                    let handle = page.handle();
+                    handle.update(cx, |doc| {
+                        doc.edit_text(node, TextEdit::Insert(text.clone()))?;
+                        Ok::<(), EngineError>(())
+                    })
+                })?;
+            }
+            Step::Open { selector } => {
+                let node = find(page, selector, cx)?;
+                page.update(&mut *cx, |page, cx| page.show_popover(node, cx))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The first element that matches `selector`.
+fn find(page: &Entity<HtmlDocument>, selector: &str, cx: &App) -> Result<NodeId> {
+    page.read(cx)
+        .handle()
+        .query_selector(cx, selector)
+        .with_context(|| format!("recipe selector {selector:?} does not parse"))?
+        .with_context(|| format!("recipe selector {selector:?} matches nothing"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_state_reads_the_steps_of_its_meta_tag() {
+        let state = State::parse("scroll:.scroller=50;focus:#username;type:#a=b=c;open:#m")
+            .expect("reads");
+        assert_eq!(
+            state.steps,
+            vec![
+                Step::Scroll {
+                    selector: ".scroller".to_owned(),
+                    offset: 50.0
+                },
+                Step::Focus {
+                    selector: "#username".to_owned()
+                },
+                Step::Type {
+                    selector: "#a".to_owned(),
+                    text: "b=c".to_owned()
+                },
+                Step::Open {
+                    selector: "#m".to_owned()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn an_empty_state_is_a_page_at_rest() {
+        assert_eq!(State::parse("").expect("reads").steps, Vec::new());
+        assert_eq!(State::default().steps, Vec::new());
+    }
+
+    #[test]
+    fn a_step_that_reads_wrongly_is_refused() {
+        assert!(State::parse("scroll:.scroller").is_err());
+        assert!(State::parse("scroll:.scroller=far").is_err());
+        assert!(State::parse("wobble:#a").is_err());
+        assert!(State::parse("noaction").is_err());
+    }
+
+    #[test]
+    fn the_script_puts_the_page_into_the_same_state() {
+        let state = State::parse("scroll:.scroller=50;focus:#username;type:#a=x;open:#m")
+            .expect("reads");
+        let script = state.script();
+        assert!(script.contains("el.scrollTop = 50"), "{script}");
+        assert!(script.contains("el.focus()"), "{script}");
+        assert!(script.contains(r#"el.value = "x""#), "{script}");
+        assert!(script.contains("el.showPopover()"), "{script}");
+        assert!(script.contains("addEventListener('load'"), "{script}");
+    }
+
+    #[test]
+    fn a_quote_keeps_the_javascript_a_string() {
+        assert_eq!(quote("a\"b"), r#""a\"b""#);
+        assert_eq!(quote("a\\b"), r#""a\\b""#);
+    }
+}

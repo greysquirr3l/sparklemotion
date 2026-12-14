@@ -8,6 +8,7 @@ Every fixture is rendered offscreen by GPUI's headless Metal renderer with CoreT
 - **WPT areas** (`css-*`, `filter-effects`, `compositing`): a curated subset of web-platform-tests reftests. Both the test and its reference page are rendered by ohmy, as WPT does in a browser, so they are compared exactly before the tolerance.
 - **Chrome areas** (`effects`): ohmy's own pages, compared with screenshots taken in headless Chrome by `cargo run -p ohmy_conformance --bin chrome_refs`. Skia and Metal round 8-bit blending differently, so a pixel counts as different only when a channel is more than 2 levels off.
 - **paint**: serialised display lists painted by the paint backend alone, with no HTML or layout, so a failure here is a paint regression and not an engine one. The reference comes from the raster route; the native column shows whether GPUI primitives alone reach it.
+- **recipes**: the CSS guides in `fixtures/recipes/`, each copied as it stands and put into a state (scrolled, focused, filled, open) that the page declares in a meta tag. The reference is a screenshot of Chrome in the same state, so a failure here is a difference between the two engines on the same CSS.
 
 WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 tests per area
 
@@ -26,7 +27,8 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | effects | 4 | 14 | 28% | 0 |
 | filter-effects | 14 | 25 | 56% | 0 |
 | paint | 5 | 5 | 100% | 0 |
-| **all** | 105 | 220 | 47% | 0 |
+| recipes | 6 | 10 | 60% | 0 |
+| **all** | 111 | 230 | 48% | 0 |
 
 ## Results
 
@@ -304,3 +306,18 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `paint/effects.json` | pass | fail: 9996 pixels differ, by up to 235 |
 | `paint/fills.json` | pass | fail: 8904 pixels differ, by up to 147 |
 | `paint/image.json` | pass | pass |
+
+### recipes
+
+| Fixture | Result |
+| --- | --- |
+| `recipes/collapsing-header-scroll-100.html` | pass |
+| `recipes/collapsing-header-scroll-200.html` | pass |
+| `recipes/collapsing-header-scroll-50.html` | pass |
+| `recipes/collapsing-header.html` | pass |
+| `recipes/floating-label-input-controls.html` | fail: 28276 pixels differ, by up to 255 |
+| `recipes/floating-label-input-filled.html` | fail: 8674 pixels differ, by up to 190 |
+| `recipes/floating-label-input-focused.html` | fail: 6624 pixels differ, by up to 190 |
+| `recipes/floating-label-input.html` | fail: 5740 pixels differ, by up to 190 |
+| `recipes/split-button-open.html` | pass |
+| `recipes/split-button.html` | pass |

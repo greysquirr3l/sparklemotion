@@ -63,6 +63,8 @@ mod observe_tests;
 #[cfg(test)]
 mod portable_tests;
 #[cfg(test)]
+mod recipes_tests;
+#[cfg(test)]
 mod scroll_snap_tests;
 mod scrollbars;
 mod slots;
@@ -226,6 +228,8 @@ pub struct HtmlDocument {
     model: Entity<DocumentModel>,
     painter: Rc<RefCell<Painter>>,
     sizing: Sizing,
+    /// Whether overlay scrollbars are painted over the scroll containers.
+    scrollbars: bool,
     focus: FocusHandle,
     /// Focus is being handed to the window's next tab stop.
     leaving: bool,
@@ -315,6 +319,7 @@ impl HtmlDocument {
             model: cx.new(|_| model),
             painter: Rc::new(RefCell::new(painter())),
             sizing: Sizing::default(),
+            scrollbars: true,
             focus: cx.focus_handle().tab_stop(true),
             leaving: false,
             subscriptions: Vec::new(),
@@ -334,6 +339,22 @@ impl HtmlDocument {
     pub const fn sizing(mut self, sizing: Sizing) -> Self {
         self.sizing = sizing;
         self
+    }
+
+    /// Sets whether the document paints overlay scrollbars over its scroll containers.
+    ///
+    /// A host that draws its own scrollbars, or a reftest against a browser that hides its
+    /// scrollbars, turns them off.
+    #[must_use]
+    pub const fn scrollbars(mut self, on: bool) -> Self {
+        self.scrollbars = on;
+        self
+    }
+
+    /// Whether the document paints overlay scrollbars over its scroll containers.
+    #[must_use]
+    pub const fn has_scrollbars(&self) -> bool {
+        self.scrollbars
     }
 
     /// Replaces the document. Stylesheets added with [`add_stylesheet`](Self::add_stylesheet)

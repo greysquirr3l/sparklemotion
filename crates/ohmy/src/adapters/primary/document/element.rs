@@ -243,7 +243,9 @@ impl Element for DocumentElement {
                     part,
                     &mut |slot, window| super::slots::paint(placed, slot.node, window, cx),
                 );
-                super::scrollbars::paint(window, bounds.origin, frame.placed.spatial());
+                if self.view.read(cx).has_scrollbars() {
+                    super::scrollbars::paint(window, bounds.origin, frame.placed.spatial());
+                }
             });
         }
         if self.model.read(cx).focused_field().is_some() {
