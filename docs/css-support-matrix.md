@@ -117,13 +117,10 @@ Outside the generated table, these are known and not being chased:
 - Only the first `mask-image` layer reaches the display list (`MaskLayersDropped`).
 - `writing-mode: vertical-*` and `unicode-bidi: bidi-override` are parsed and ignored: text is
   laid out horizontally and left to right.
-- The `lh` unit works when the line height is a number, as the table's row shows, but not
-  when it is `normal`: Stylo's servo build cannot resolve `lh` without the font's line height,
-  so `min-height: 3lh` on an element that leaves `line-height: normal` is dropped (the
-  computed `min-height` is `0px`). `docs/css-recipes.md` has the case the CSS guides use.
-- A text control's content box is 1.2em tall, where Chrome uses the line height the font
-  reports, so a field is a few pixels taller than Chrome's. `docs/css-recipes.md` has the
-  case the CSS guides use.
+- `unicode-bidi: plaintext` gives the paragraph the direction of its first strong character,
+  where Chrome gives every line its own direction: a line that starts with a right-to-left
+  character stays at the left of the line box instead of moving to the right. The
+  web-platform-tests fixture `wpt/css/css-text/bidi/bidi-lines-001.html` is the case.
 
 ## Matrix
 

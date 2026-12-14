@@ -137,10 +137,12 @@ fn defect_list(defects: &[String]) -> String {
 
 fn render() -> String {
     use std::fmt::Write as _;
+    // The separator row is padded like the rest of the documentation's tables, so a
+    // blessed document does not undo the style the other documents use.
     let mut table = String::from(
         "| Feature | Engine | With the shim | `@supports` probe | Engine answer | \
          Answer with the shim | Gap owner | Evidence |\n\
-         |---|---|---|---|---|---|---|---|\n",
+         | --- | --- | --- | --- | --- | --- | --- | --- |\n",
     );
     let mut raw_counts = [0_usize; 4];
     let mut counts = [0_usize; 4];

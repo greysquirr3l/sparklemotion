@@ -64,14 +64,15 @@ What the harness adds, and why:
 | --- | --- | --- | --- |
 | Collapsing header | 4 | 4 pass | `maxDifference=0-24;totalPixels=0-16000` (0-20000 when scrolled) |
 | Split button | 2 | 2 pass | `maxDifference=0-200;totalPixels=0-2500` |
-| Floating-label input | 4 | 4 fail | `maxDifference=0-16;totalPixels=0-16000` |
+| Floating-label input | 4 | 3 pass, 1 fail | `maxDifference=0-16;totalPixels=0-16000` |
 
 The tolerances are the two numbers WPT uses (`maxDifference`, `totalPixels`), declared per
 page with `<meta name=fuzzy>`. What each one covers is below; nothing else is tolerated away.
 
-The recipes area is 6 of 10 in `docs/conformance.md`. The four failures are the
-floating-label input, and they are engine gaps, not tolerances: they are listed here rather
-than hidden behind a wider tolerance.
+The recipes area is 6 of 10 in `docs/conformance.md`. The floating-label input was four
+engine gaps, not tolerances: the gaps are listed below rather than hidden behind a wider
+tolerance. Three of its four pictures now compare with Chrome's; the controls page does
+not, for the reasons below.
 
 ## The reference that moved
 
@@ -216,44 +217,39 @@ the focus, and turns the brand blue while it does (`.field:focus-within label` t
 shim's `data-ohmy-focus-within` mirror). The focus ring (`input:focus-visible`), the caret
 colour and the `:user-valid`/`:user-invalid` rules all reach the computed style.
 
-**What differs, and why.** Four engine gaps, none of which is covered by the tolerance:
+**What the engine does now.** The five gaps this page had are closed:
 
-1. **The field is 4 pixels taller than Chrome's.** Chrome's text control has a content box of
-   the font's own line height (15px for Ahem at 16px); ohmy's is 1.2em, 19.2px. With the
-   guide's `padding: 24px 16px 8px` the field is 51.2px tall in ohmy against 47px in Chrome,
-   and the `::after` underline, which sits at the field's bottom, is 4px lower. What would
-   fix it: the engine should give a text control the line height its font reports, as Chrome
-   does, instead of 1.2em.
-2. **The underline is painted while the field is at rest.** The guide hides it with
-   `scale: 0 1`. The computed value is `0 1`, but the transform that reaches the painter has
-   no scale: a `scale` of zero is dropped (a `scale: 0.5`, and a `scale: 0.5 1`, are
-   applied). So the 2px blue line is drawn at full width under a field that has no focus.
-   What would fix it: the engine should not drop a zero scale factor when it resolves the
-   used transform.
-3. **A field with text but no focus keeps its label down.** The guide floats the label of a
-   filled field with `.field:has(input:not(:placeholder-shown)) label`. The engine mirrors
-   `:placeholder-shown` into an attribute on every resolve, but the ancestor that matches
-   `:has()` is not restyled when the value changes, so the label stays where it was. While
-   the field has the focus the label is up anyway, so the pattern still reads correctly; what
-   is missing is the filled-and-blurred state.
-4. **The field cannot be clicked into.** The app bar's `::after` is scaled to zero, and a box
-   scaled to zero takes the pointer events meant for the input: no click anywhere on the field
-   focuses it. Blitz honours `pointer-events: none`, so the guide's `pointer-events: none`
-   on the label is fine, but the `::after` has none, and a zero-scaled box should not be hit
-   at all. A keyboard user reaches the field with Tab.
+1. **A text control's content box is the font's line height.** Stylo's servo build has no
+   font metrics, so `line-height: normal` computes to nothing and Blitz gives a text
+   control a content box of 1.2em. The engine works the line height out of the font itself
+   (skrifa's metrics, rounded the way Parley rounds them) and writes it into the element's
+   style, so the content box is the font's line box and the `lh` unit resolves against it.
+   The field is 48px tall, as Chrome's is.
+2. **A zero scale is not dropped.** The transform that reaches the painter keeps its scale,
+   and a box whose transform leaves no area is not painted at all: the `::after` underline
+   is gone while the field is at rest.
+3. **A `:has()` ancestor is restyled when the value changes.** Blitz marks the parent of a
+   node whose attribute was *set* for a restyle, but not when the attribute was *cleared*; the
+   engine marks it itself, so a filled field floats its label as soon as it is filled.
+4. **A box that cannot be seen takes no pointer events.** Blitz's hit test inverts the
+   transform of the box it is in, and a transform with no area in it inverts to nothing: the
+   coordinates that come back are not numbers, so the box matches every point of the
+   viewport. The engine takes the transform away from such a box after the layout, so the
+   field can be clicked into.
+5. **`lh` resolves and `field-sizing: content` reaches the layout.** The textarea is 76px
+   tall against Chrome's 76, its `min-height` is `3lh` and its `max-height` `12lh`, and
+   it is as wide as its content.
 
-**The controls page** (the guide's second, third and fourth sections) fails for one more
-reason:
-
-5. **The textarea is 6 pixels tall against Chrome's 81.** The guide sets
-   `min-height: 3lh` and `max-height: 12lh` on it, and both are dropped by the engine: the
-   computed `min-height` is `0px`, because Stylo's servo build cannot resolve the `lh` unit
-   against `line-height: normal`, which is what the guide leaves in place (the `lh` unit
-   works when the line height is a number, as the support matrix's row shows). The field is
-   also not grown to its content: it is 306px wide against Chrome's 84px, so the shim's
-   `field-sizing: content` did not reach this layout either. What would fix it: give Stylo
-   the element's line height, so `lh` resolves, and let the shim's field sizing reach the
-   layout.
+**What still differs, and why.** The controls page differs from Chrome's picture by more
+than the tolerance allows, and for two reasons the engine has not answered. The engine's
+input is 306px wide where Chrome's is 270: Blitz gives a text control a default width of
+300px, and Chrome gives it twenty characters of the font. Everything after it on the line
+is laid out from that width, so it sits further right than Chrome's. The text on the page
+also rides a few pixels lower than Chrome's: Chrome gives a text control a baseline at its
+text, and Blitz's control has no baseline of its own, so it sits on the line's baseline and
+the line's descent hangs below it. The engine takes that descent back with a bottom
+margin, which puts the control's own box where Chrome puts it, but the text beside it
+still rides on the engine's baseline.
 
 **Rows in `docs/css-support-matrix.md`:** `:focus-within`, `:placeholder-shown`,
 `:user-valid`, `:user-invalid`, `:focus-visible`, `:has()`, `translate`, `scale`,
