@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use super::support::rect;
 use crate::adapters::secondary::engine::{
     EmbeddedLoader, EngineDocument, EngineError, EngineOptions, LimitKind, Limits, LoadError,
+    ResourceLoader, ResourceUrl,
 };
 
 const SHEET: &[u8] = b"#a{height:77px}";
@@ -52,6 +53,36 @@ fn network_urls_are_refused_even_with_a_loader() {
             url: "https://example.com/a.css".to_owned()
         }]
     );
+}
+
+#[test]
+fn a_loader_may_serve_a_network_url_from_a_local_file() {
+    // A page that asks Google Fonts for a font gets the repository's own copy, so a
+    // loader can answer a network URL. A loader that does not serve the scheme leaves the
+    // network disabled, which is what the test above holds.
+    struct Fonts;
+    impl ResourceLoader for Fonts {
+        fn load(&self, url: &ResourceUrl, _max_bytes: Option<usize>) -> Result<Vec<u8>, LoadError> {
+            if url
+                .as_str()
+                .starts_with("https://fonts.googleapis.com/css2")
+            {
+                Ok(b"#a{height:33px}".to_vec())
+            } else {
+                Err(LoadError::UnsupportedScheme {
+                    url: url.as_str().to_owned(),
+                })
+            }
+        }
+    }
+    let opts = EngineOptions::default()
+        .with_base_url("embedded://app/index.html")
+        .with_loader(Fonts);
+    let html = "<head><link rel=stylesheet href='https://fonts.googleapis.com/css2?family=Inter'></head><body><div id=a></div></body>";
+    let mut doc = EngineDocument::from_html(html, opts).expect("parses");
+    doc.resolve(0.0).expect("resolve");
+    assert_eq!(rect(&doc, "a").size.height.0, 33.0);
+    assert_eq!(doc.take_resource_errors(), Vec::new());
 }
 
 #[test]

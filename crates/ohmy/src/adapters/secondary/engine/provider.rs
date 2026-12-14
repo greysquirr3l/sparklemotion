@@ -154,9 +154,22 @@ impl LoaderNetProvider {
 
     fn fetch_bytes(&self, url: &Url, label: &str) -> Result<Vec<u8>, LoadError> {
         match url.scheme() {
-            "http" | "https" | "ftp" | "ws" | "wss" => Err(LoadError::NetworkDisabled {
-                url: label.to_owned(),
-            }),
+            "http" | "https" | "ftp" | "ws" | "wss" => {
+                // A loader may serve a network URL from a local file, which is how a page
+                // that asks Google Fonts for a font gets the repository's own copy. A
+                // loader that does not serve the scheme leaves the network disabled.
+                if let Some(loader) = self.loader.as_ref() {
+                    let resource = ResourceUrl::from_url(url.clone())?;
+                    match loader.load(&resource, Some(self.admission.limits().max_resource_bytes)) {
+                        Ok(bytes) => return Ok(bytes),
+                        Err(LoadError::UnsupportedScheme { .. }) => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+                Err(LoadError::NetworkDisabled {
+                    url: label.to_owned(),
+                })
+            }
             "data" => self.data_url(url, label),
             _ => {
                 let resource = ResourceUrl::from_url(url.clone())?;
