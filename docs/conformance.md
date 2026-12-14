@@ -257,7 +257,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `chrome/effects/blend-modes.html` | fail: 435 pixels differ, by up to 9 |
 | `chrome/effects/borders.html` | fail: 1569 pixels differ, by up to 73 |
 | `chrome/effects/box-shadows.html` | fail: 5664 pixels differ, by up to 18 |
-| `chrome/effects/clips.html` | fail: 5399 pixels differ, by up to 221 |
+| `chrome/effects/clips.html` | fail: 717 pixels differ, by up to 221 |
 | `chrome/effects/fills.html` | fail: 477 pixels differ, by up to 75 |
 | `chrome/effects/filters-blur.html` | fail: 356 pixels differ, by up to 61 |
 | `chrome/effects/filters-color.html` | pass |
