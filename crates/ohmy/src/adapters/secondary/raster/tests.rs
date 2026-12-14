@@ -688,7 +688,12 @@ mod text {
             value: weight,
         }]);
         let output = draw(run, &table);
-        let ImageData::Rgba8 { pixels, .. } = &output.image else {
+        let ImageData::Rgba8 {
+            pixels,
+            width: _,
+            height: _,
+        } = &output.image
+        else {
             panic!("rgba pixels");
         };
         Some(
