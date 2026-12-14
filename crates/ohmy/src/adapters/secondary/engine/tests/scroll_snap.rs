@@ -334,7 +334,11 @@ fn offset_of(presenter: &Presenter, node: NodeId) -> Point {
                 return None;
             }
             match entry.kind {
-                SpatialKind::Scroll { offset, .. } => Some(offset),
+                SpatialKind::Scroll {
+                    offset,
+                    scrollport: _,
+                    content_size: _,
+                } => Some(offset),
                 _ => None,
             }
         })

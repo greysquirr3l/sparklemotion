@@ -205,7 +205,15 @@ fn animation_timing_functions_match_the_domain_easing() {
             let expected = easing.ease(elapsed, false);
             // Stylo solves a bezier for x only to within 1 / (200 * duration), 0.005 here, and
             // these curves are no steeper than 2; steps are exact.
-            let tolerance = if matches!(easing, Easing::CubicBezier { .. }) {
+            let tolerance = if matches!(
+                easing,
+                Easing::CubicBezier {
+                    x1: _,
+                    y1: _,
+                    x2: _,
+                    y2: _
+                }
+            ) {
                 0.01
             } else {
                 1e-4

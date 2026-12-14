@@ -59,16 +59,17 @@ fn hardening_script_nothing_runs_and_nothing_script_related_is_fetched() {
     let asked = loader.calls();
     let script_errors = errors
         .iter()
-        .filter(|e| matches!(e, LoadError::ScriptUrl { .. }))
+        .filter(|e| matches!(e, LoadError::ScriptUrl { url: _ }))
         .count();
     assert!(
         script_errors >= 1,
         "javascript: URLs are recorded as refused: {errors:?}"
     );
     assert!(
-        errors
-            .iter()
-            .all(|e| !matches!(e, LoadError::Io { .. } | LoadError::OutsideRoot { .. })),
+        errors.iter().all(|e| !matches!(
+            e,
+            LoadError::Io { url: _, kind: _ } | LoadError::OutsideRoot { url: _ }
+        )),
         "{errors:?}"
     );
     for forbidden in [

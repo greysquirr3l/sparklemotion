@@ -163,7 +163,7 @@ fn filter_reach(filters: &[Filter]) -> f32 {
                 blur,
                 offset_x,
                 offset_y,
-                ..
+                color: _,
             } => blur.0.mul_add(3.0, offset_x.0.abs().max(offset_y.0.abs())),
             _ => 0.0,
         })

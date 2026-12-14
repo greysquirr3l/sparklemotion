@@ -135,16 +135,35 @@ fn paint_main(
         Mode::Gallery => gallery::paint(session, window, cx, bounds, t, hovered),
         Mode::RasterLeak | Mode::RasterEvict | Mode::RasterStatic => {
             let panel = gallery::centered_panel(bounds);
-            let Session { raster, stats, .. } = &mut *session;
+            // Each field is named and not ignored: a wildcard beside the `..` is unneeded, and the
+            // `..` must stay for the two fields this module cannot name.
+            let Session {
+                raster,
+                stats,
+                config: _config,
+                surface: _surface,
+                text: _text,
+                started: _started,
+                glyph_check_done: _glyph_check_done,
+                scale_factor: _scale_factor,
+                ..
+            } = &mut *session;
             let result = raster.paint(window, panel, t, stats);
             session.note("raster", result);
         }
         Mode::Surface => {
             let panel = gallery::centered_panel(bounds);
+            // Each field is named and not ignored: a wildcard beside the `..` is unneeded, and the
+            // `..` must stay for the two fields this module cannot name.
             let Session {
                 raster,
                 surface,
                 stats,
+                config: _config,
+                text: _text,
+                started: _started,
+                glyph_check_done: _glyph_check_done,
+                scale_factor: _scale_factor,
                 ..
             } = &mut *session;
             let outcome = match surface {

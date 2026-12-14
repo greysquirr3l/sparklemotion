@@ -451,7 +451,7 @@ impl ResourceLoader for ChainLoader {
     fn load(&self, url: &ResourceUrl, max_bytes: Option<usize>) -> Result<Vec<u8>, LoadError> {
         for loader in &self.loaders {
             match loader.load(url, max_bytes) {
-                Err(LoadError::UnsupportedScheme { .. }) => {}
+                Err(LoadError::UnsupportedScheme { url: _ }) => {}
                 other => return other,
             }
         }

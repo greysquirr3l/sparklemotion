@@ -910,8 +910,13 @@ impl<'a> Canvas<'a> {
     /// for a blend, an enclosing backdrop root for a backdrop filter.
     fn has_backdrop(&self, context: &PushStackingContextItem) -> bool {
         let mut enclosing = self.scopes.iter().filter_map(|scope| match scope {
-            Scope::Context { backdrop_root, .. } => Some(*backdrop_root),
-            Scope::Clip { .. } => None,
+            Scope::Context {
+                backdrop_root,
+                mask: _,
+                transform: _,
+                layer: _,
+            } => Some(*backdrop_root),
+            Scope::Clip { mask: _ } => None,
         });
         if context.backdrop_filters.is_empty() {
             enclosing.next().is_some()
@@ -986,7 +991,7 @@ impl<'a> Canvas<'a> {
                 mask,
                 transform,
                 layer,
-                ..
+                backdrop_root: _,
             }) => {
                 self.transform = transform;
                 self.mask = mask;

@@ -104,7 +104,8 @@ impl DisplayItem {
             Self::PushStackingContext(context) => match &context.mask {
                 Some(Mask {
                     source: MaskSource::Image(id),
-                    ..
+                    rect: _,
+                    mode: _,
                 }) => Some(*id),
                 Some(_) | None => None,
             },

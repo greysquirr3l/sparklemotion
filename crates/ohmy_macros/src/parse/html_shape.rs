@@ -334,7 +334,8 @@ fn check_attrs(attrs: &[Attr]) -> syn::Result<()> {
         }
         if attr.text == "style"
             && let AttrForm::Value(Expr::Lit(ExprLit {
-                lit: Lit::Str(css), ..
+                lit: Lit::Str(css),
+                attrs: _,
             })) = &attr.form
             && let Err(error) = check(&css.value(), CssKind::Declarations)
         {

@@ -41,7 +41,7 @@ pub(super) fn parse_element(input: ParseStream<'_>, mode: Mode) -> syn::Result<E
     }
     input.parse::<Token![>]>()?;
 
-    let void = matches!(&tag, RawTag::Html { name, .. } if is_void(name));
+    let void = matches!(&tag, RawTag::Html { name, span: _ } if is_void(name));
     let children = if self_closing || void {
         Vec::new()
     } else {

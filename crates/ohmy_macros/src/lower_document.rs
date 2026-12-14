@@ -191,7 +191,8 @@ fn element_css_warnings(element: &Element, tag: &str) -> TokenStream {
     for attr in &element.attrs {
         if attr.text == "style"
             && let AttrForm::Value(Expr::Lit(ExprLit {
-                lit: Lit::Str(css), ..
+                lit: Lit::Str(css),
+                attrs: _,
             })) = &attr.form
         {
             out.extend(css_warnings(css, CssKind::Declarations));
@@ -223,7 +224,7 @@ fn lower_attr(attr: &Attr, el: &Ident) -> TokenStream {
         },
         AttrForm::Value(Expr::Lit(ExprLit {
             lit: Lit::Str(value),
-            ..
+            attrs: _,
         })) => quote_spanned! {span=>
             #el.attributes.push((#cow::Borrowed(#name), #cow::Borrowed(#value)));
         },
@@ -293,7 +294,12 @@ fn lower_if_chain(node: &IfNode, branch: &Ident, index: u32) -> TokenStream {
 /// `{for ..}`: one fragment for the loop, holding one fragment per pass.
 fn lower_for(node: &ForNode, out: &Ident) -> TokenStream {
     let t = t();
-    let ForNode { pat, iter, .. } = node;
+    let ForNode {
+        pat,
+        iter,
+        span: _,
+        body: _,
+    } = node;
     let items = hidden("items");
     let item = hidden("item");
     let key = hidden("key");

@@ -125,7 +125,9 @@ fn small_data_urls_load_and_oversized_ones_are_refused_naming_the_limit() {
             errors.as_slice(),
             [LoadError::LimitExceeded {
                 limit: LimitKind::DataUrlBytes,
-                ..
+                url: _,
+                observed: _,
+                max: _
             }]
         ),
         "{errors:?}"
@@ -208,7 +210,8 @@ fn text_and_resource_limits_are_enforced() {
         doc.add_stylesheet(&"a".repeat(40)),
         Err(EngineError::LimitExceeded {
             limit: LimitKind::StylesheetBytes,
-            ..
+            observed: _,
+            max: _
         })
     ));
     let html = "<head><link rel=stylesheet href=app.css></head>";
@@ -217,6 +220,10 @@ fn text_and_resource_limits_are_enforced() {
     doc.resolve(0.0).expect("resolve");
     assert!(matches!(
         doc.take_resource_errors().as_slice(),
-        [LoadError::TooLarge { .. }]
+        [LoadError::TooLarge {
+            url: _,
+            size: _,
+            limit: _
+        }]
     ));
 }

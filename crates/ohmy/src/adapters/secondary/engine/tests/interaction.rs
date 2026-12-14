@@ -103,10 +103,12 @@ fn inline_style_properties_set_and_remove_with_validation() {
     doc.resolve(0.0).expect("resolve");
     assert_eq!(height(&doc, "a"), 10.0);
     let err = doc.set_style_property(a, "height", "banana");
-    assert!(matches!(err, Err(EngineError::InvalidDeclaration { node, .. }) if node == a));
+    assert!(
+        matches!(err, Err(EngineError::InvalidDeclaration { node, property: _, value: _ }) if node == a)
+    );
     assert!(matches!(
         doc.set_style_property(a, "he;ight", "1px"),
-        Err(EngineError::InvalidName { .. })
+        Err(EngineError::InvalidName { kind: _, name: _ })
     ));
 }
 
@@ -136,7 +138,7 @@ fn append_and_remove_change_the_tree_and_invalidate_ids() {
     assert!(doc.query_selector("li").expect("parses").is_none());
     assert!(matches!(
         doc.append_element(list, "Bad Tag"),
-        Err(EngineError::InvalidName { .. })
+        Err(EngineError::InvalidName { kind: _, name: _ })
     ));
 }
 
@@ -150,7 +152,7 @@ fn bad_ids_selectors_and_roots_are_typed_errors() {
     ));
     assert!(matches!(
         doc.query_selector("div["),
-        Err(EngineError::InvalidSelector { .. })
+        Err(EngineError::InvalidSelector { selector: _ })
     ));
     let root = doc.root().expect("root");
     assert!(matches!(doc.remove(root), Err(EngineError::RootNode(_))));

@@ -156,10 +156,17 @@ fn paint_raster_and_surface(
             size(side, side),
         )
     };
+    // Each field is named and not ignored: a wildcard beside the `..` is unneeded, and the
+    // `..` must stay for the two fields this module cannot name.
     let Session {
         raster,
         surface,
         stats,
+        config: _config,
+        text: _text,
+        started: _started,
+        glyph_check_done: _glyph_check_done,
+        scale_factor: _scale_factor,
         ..
     } = &mut *session;
     let raster_result = raster.paint(window, panel(9), t, stats);

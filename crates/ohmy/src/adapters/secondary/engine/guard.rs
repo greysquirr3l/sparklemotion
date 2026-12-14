@@ -77,7 +77,9 @@ mod tests {
     #[test]
     fn a_panic_inside_contain_becomes_an_error() {
         let result = contain("test", || panic!("boom"));
-        assert!(matches!(result, Err(EngineError::EnginePanic { stage, .. }) if stage == "test"));
+        assert!(
+            matches!(result, Err(EngineError::EnginePanic { stage, message: _ }) if stage == "test")
+        );
     }
 
     #[test]

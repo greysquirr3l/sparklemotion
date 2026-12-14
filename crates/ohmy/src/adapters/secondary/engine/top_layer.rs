@@ -254,7 +254,7 @@ impl EngineDocument {
             return Ok(false);
         };
         match entry.kind {
-            Kind::Modal { .. } => self.close_dialog(entry.node)?,
+            Kind::Modal { backdrop: _ } => self.close_dialog(entry.node)?,
             Kind::AutoPopover | Kind::ManualPopover => {
                 self.hide_popover(entry.node)?;
             }
@@ -307,7 +307,8 @@ impl EngineDocument {
             .map(|at| self.top_layer.entries.remove(at));
         if let Some(Entry {
             kind: Kind::Modal { backdrop },
-            ..
+            node: _,
+            invoker: _,
         }) = entry
         {
             self.remove(backdrop)?;

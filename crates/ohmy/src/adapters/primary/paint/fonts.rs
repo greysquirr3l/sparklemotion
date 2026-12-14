@@ -361,7 +361,7 @@ fn candidates(family: &str, face: &FontData, weight: Option<u16>) -> Vec<Font> {
     let own_style = match face.style {
         FontStyle::Normal => GpuiFontStyle::Normal,
         FontStyle::Italic => GpuiFontStyle::Italic,
-        FontStyle::Oblique { .. } => GpuiFontStyle::Oblique,
+        FontStyle::Oblique { degrees: _ } => GpuiFontStyle::Oblique,
     };
     let weights = std::iter::once(weight.unwrap_or(face.weight)).chain((1..=9).map(|w| w * 100));
     let styles = [

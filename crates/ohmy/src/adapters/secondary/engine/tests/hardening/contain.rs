@@ -27,7 +27,7 @@ fn survives(html: &str) -> Vec<LoadError> {
 fn unresolvable(errors: &[LoadError]) -> usize {
     errors
         .iter()
-        .filter(|e| matches!(e, LoadError::Unresolvable { .. }))
+        .filter(|e| matches!(e, LoadError::Unresolvable { url: _ }))
         .count()
 }
 
@@ -92,7 +92,7 @@ fn hardening_contain_a_good_import_next_to_a_bad_one_is_kept() {
     assert!(
         errors
             .iter()
-            .any(|e| matches!(e, LoadError::NoLoader { .. })),
+            .any(|e| matches!(e, LoadError::NoLoader { url: _ })),
         "{errors:?}"
     );
 }
@@ -133,7 +133,8 @@ fn hardening_contain_table_spans_that_overflowed_blitz_are_refused_and_ordinary_
             error,
             EngineError::LimitExceeded {
                 limit: LimitKind::TableColumns,
-                ..
+                observed: _,
+                max: _
             }
         ),
         "{error}"
@@ -171,7 +172,13 @@ fn hardening_contain_a_panic_that_gets_past_the_scans_is_returned_as_an_error() 
     let html = "<img src='http&colon;//['>";
     let error = EngineDocument::from_html(html, EngineOptions::default()).expect_err("panics");
     assert!(
-        matches!(error, EngineError::EnginePanic { stage: "parse", .. }),
+        matches!(
+            error,
+            EngineError::EnginePanic {
+                stage: "parse",
+                message: _
+            }
+        ),
         "{error}"
     );
 }
@@ -240,14 +247,26 @@ fn hardening_contain_the_mutation_api_refuses_urls_blitz_cannot_resolve() {
         .set_attribute(img, "src", "http://[")
         .expect_err("refused");
     assert!(
-        matches!(error, EngineError::UnresolvableUrl { .. }),
+        matches!(
+            error,
+            EngineError::UnresolvableUrl {
+                attribute: _,
+                url: _
+            }
+        ),
         "{error}"
     );
     let error = doc
         .set_attribute(img, "SRC", "http://a:99999/")
         .expect_err("refused");
     assert!(
-        matches!(error, EngineError::UnresolvableUrl { .. }),
+        matches!(
+            error,
+            EngineError::UnresolvableUrl {
+                attribute: _,
+                url: _
+            }
+        ),
         "{error}"
     );
     // A fine value still goes through, and the document keeps working.
@@ -270,7 +289,7 @@ fn hardening_contain_a_base_url_that_cannot_be_a_base_is_refused() {
         )
         .expect_err(base);
         assert!(
-            matches!(error, EngineError::InvalidBaseUrl { .. }),
+            matches!(error, EngineError::InvalidBaseUrl { url: _ }),
             "{base}: {error}"
         );
     }

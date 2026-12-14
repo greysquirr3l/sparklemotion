@@ -313,9 +313,11 @@ impl EngineDocument {
     fn write_track(&mut self, node: NodeId, track: &Track) -> Result<(), EngineError> {
         match self.set_style_property(node, &track.property, &track.written) {
             // A value the engine cannot interpolate jumps to the end.
-            Err(EngineError::InvalidDeclaration { .. }) => {
-                self.set_style_property(node, &track.property, &track.to)
-            }
+            Err(EngineError::InvalidDeclaration {
+                node: _,
+                property: _,
+                value: _,
+            }) => self.set_style_property(node, &track.property, &track.to),
             other => other,
         }
     }

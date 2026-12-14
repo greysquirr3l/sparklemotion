@@ -39,7 +39,7 @@ impl EngineDocument {
             let own = match self.computed_style(node, "font-optical-sizing") {
                 Ok(value) => value,
                 // An element Stylo has not styled is not laid out either; it has no text to size.
-                Err(EngineError::NeedsResolve { .. }) => continue,
+                Err(EngineError::NeedsResolve { operation: _ }) => continue,
                 Err(other) => return Err(other),
             };
             let parent = self

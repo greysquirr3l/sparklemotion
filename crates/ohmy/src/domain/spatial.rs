@@ -202,7 +202,7 @@ pub fn validate(
         });
     }
     for (index, node) in spatial.iter().enumerate() {
-        let is_root = matches!(node.kind, SpatialKind::Root { .. });
+        let is_root = matches!(node.kind, SpatialKind::Root { viewport: _ });
         if is_root != (index == 0) || node.parent.is_none() != (index == 0) {
             return Err(SpatialError::Root { index });
         }
@@ -247,9 +247,11 @@ pub fn offsets(spatial: &[SpatialNode]) -> Vec<Point> {
         let seen = visible.get(parent).copied().unwrap_or_default();
         let (offset, view) = match node.kind {
             SpatialKind::Root { viewport } => (Point::default(), viewport),
-            SpatialKind::ReferenceFrame { .. } => (base, seen),
+            SpatialKind::ReferenceFrame { transform: _ } => (base, seen),
             SpatialKind::Scroll {
-                scrollport, offset, ..
+                scrollport,
+                offset,
+                content_size: _,
             } => (
                 add(base, negate(offset)),
                 Rect::new(add(scrollport.origin, offset), scrollport.size),

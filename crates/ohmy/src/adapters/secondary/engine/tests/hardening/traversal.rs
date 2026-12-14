@@ -66,12 +66,12 @@ fn site_url(fixture: &Fixture, tail: &str) -> String {
 fn refused(result: &Result<Vec<u8>, LoadError>) -> bool {
     matches!(
         result,
-        Err(LoadError::OutsideRoot { .. }
-            | LoadError::NotFound { .. }
-            | LoadError::InvalidPath { .. }
-            | LoadError::Io { .. }
-            | LoadError::UnsupportedScheme { .. }
-            | LoadError::ScriptUrl { .. })
+        Err(LoadError::OutsideRoot { url: _ }
+            | LoadError::NotFound { url: _ }
+            | LoadError::InvalidPath { url: _ }
+            | LoadError::Io { url: _, kind: _ }
+            | LoadError::UnsupportedScheme { url: _ }
+            | LoadError::ScriptUrl { url: _ })
     )
 }
 
@@ -112,7 +112,7 @@ fn hardening_traversal_dot_dot_in_every_encoding_is_refused() -> TestResult {
     }
     let outside = load(&loader, &site_url(&fixture, "../secret.txt"));
     assert!(
-        matches!(outside, Err(LoadError::OutsideRoot { .. })),
+        matches!(outside, Err(LoadError::OutsideRoot { url: _ })),
         "{outside:?}"
     );
     Ok(())
@@ -133,9 +133,9 @@ fn hardening_traversal_double_encoding_and_backslashes_are_plain_file_names() ->
         assert!(
             matches!(
                 result,
-                Err(LoadError::NotFound { .. }
-                    | LoadError::OutsideRoot { .. }
-                    | LoadError::InvalidPath { .. })
+                Err(LoadError::NotFound { url: _ }
+                    | LoadError::OutsideRoot { url: _ }
+                    | LoadError::InvalidPath { url: _ })
             ),
             "{tail}: {result:?}"
         );
@@ -150,7 +150,7 @@ fn hardening_traversal_absolute_paths_and_other_hosts_are_refused() -> TestResul
     let secret = format!("file://{}", fixture.scratch.join("secret.txt").display());
     assert!(matches!(
         load(&loader, &secret),
-        Err(LoadError::OutsideRoot { .. })
+        Err(LoadError::OutsideRoot { url: _ })
     ));
     let hosts = if cfg!(windows) {
         "file:///C:/Windows/win.ini"
@@ -199,7 +199,7 @@ fn hardening_traversal_symlinks_out_of_the_base_are_refused() -> TestResult {
     ] {
         let result = load(&loader, &site_url(&fixture, tail));
         assert!(
-            matches!(result, Err(LoadError::OutsideRoot { .. })),
+            matches!(result, Err(LoadError::OutsideRoot { url: _ })),
             "{tail}: {result:?}"
         );
     }
@@ -240,18 +240,21 @@ fn hardening_traversal_script_and_foreign_schemes_do_not_become_resource_urls() 
         "vbscript:msgbox(1)",
     ] {
         assert!(
-            matches!(ResourceUrl::parse(text), Err(LoadError::ScriptUrl { .. })),
+            matches!(
+                ResourceUrl::parse(text),
+                Err(LoadError::ScriptUrl { url: _ })
+            ),
             "{text:?} -> {:?}",
             ResourceUrl::parse(text)
         );
     }
     assert!(matches!(
         ResourceUrl::parse("not a url"),
-        Err(LoadError::InvalidPath { .. })
+        Err(LoadError::InvalidPath { url: _ })
     ));
     assert!(matches!(
         ResourceUrl::parse("/etc/passwd"),
-        Err(LoadError::InvalidPath { .. })
+        Err(LoadError::InvalidPath { url: _ })
     ));
     // The file loader serves only `file:`; other schemes fall through to the next loader.
     let dir = std::env::temp_dir();
@@ -265,7 +268,7 @@ fn hardening_traversal_script_and_foreign_schemes_do_not_become_resource_urls() 
         ] {
             let result = ResourceUrl::parse(text).map(|u| loader.load(&u, None));
             assert!(
-                matches!(result, Ok(Err(LoadError::UnsupportedScheme { .. }))),
+                matches!(result, Ok(Err(LoadError::UnsupportedScheme { url: _ }))),
                 "{text}: {result:?}"
             );
         }
@@ -309,18 +312,20 @@ fn hardening_traversal_a_document_cannot_pull_in_a_file_outside_the_base() -> Te
     let errors = doc.take_resource_errors();
     let outside = errors
         .iter()
-        .filter(|e| matches!(e, LoadError::OutsideRoot { .. }))
+        .filter(|e| matches!(e, LoadError::OutsideRoot { url: _ }))
         .count();
     // The three spellings of evil.css resolve to one path, and the log keeps one entry for it.
     assert_eq!(outside, 2, "{errors:?}");
     assert!(
         errors
             .iter()
-            .any(|e| matches!(e, LoadError::ScriptUrl { .. })),
+            .any(|e| matches!(e, LoadError::ScriptUrl { url: _ })),
         "{errors:?}"
     );
     assert!(
-        errors.iter().all(|e| !matches!(e, LoadError::Io { .. })),
+        errors
+            .iter()
+            .all(|e| !matches!(e, LoadError::Io { url: _, kind: _ })),
         "refused before any read: {errors:?}"
     );
     Ok(())
@@ -387,7 +392,11 @@ fn hardening_traversal_the_loader_never_returns_more_than_it_was_allowed() -> Te
     assert_eq!(loader.load(&url, Some(4096))?.len(), 4096);
     assert!(matches!(
         loader.load(&url, Some(4095)),
-        Err(LoadError::TooLarge { .. })
+        Err(LoadError::TooLarge {
+            url: _,
+            size: _,
+            limit: _
+        })
     ));
     Ok(())
 }

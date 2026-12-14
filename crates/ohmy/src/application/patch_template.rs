@@ -166,18 +166,36 @@ impl Mounted {
     /// The first document node of this part, if it has one.
     fn first_node(&self) -> Option<NodeId> {
         match self {
-            Self::Element { id, .. } => Some(*id),
-            Self::Text { id, .. } => *id,
-            Self::Fragment { children, .. } => children.iter().find_map(Self::first_node),
+            Self::Element {
+                id,
+                tag: _,
+                attributes: _,
+                children: _,
+            } => Some(*id),
+            Self::Text { id, text: _ } => *id,
+            Self::Fragment {
+                children,
+                tag: _,
+                key: _,
+            } => children.iter().find_map(Self::first_node),
         }
     }
 
     /// How many document nodes this part holds, counting subtrees as one.
     fn node_count(&self) -> usize {
         match self {
-            Self::Element { .. } => 1,
-            Self::Text { id, .. } => usize::from(id.is_some()),
-            Self::Fragment { children, .. } => children.iter().map(Self::node_count).sum(),
+            Self::Element {
+                id: _,
+                tag: _,
+                attributes: _,
+                children: _,
+            } => 1,
+            Self::Text { id, text: _ } => usize::from(id.is_some()),
+            Self::Fragment {
+                children,
+                tag: _,
+                key: _,
+            } => children.iter().map(Self::node_count).sum(),
         }
     }
 }
@@ -355,7 +373,11 @@ impl<D: TemplateDom, H, V> Writer<'_, D, H, V> {
                 Ok(Mounted::Text { id, text: new })
             }
             (
-                Mounted::Fragment { tag, children, .. },
+                Mounted::Fragment {
+                    tag,
+                    children,
+                    key: _,
+                },
                 TemplateNode::Fragment(Fragment {
                     tag: new_tag,
                     key,
@@ -470,12 +492,25 @@ impl<D: TemplateDom, H, V> Writer<'_, D, H, V> {
 
     fn remove(&mut self, mounted: &Mounted) -> Result<(), D::Error> {
         match mounted {
-            Mounted::Element { id, .. } | Mounted::Text { id: Some(id), .. } => {
+            Mounted::Element {
+                id,
+                tag: _,
+                attributes: _,
+                children: _,
+            }
+            | Mounted::Text {
+                id: Some(id),
+                text: _,
+            } => {
                 self.dom.apply(DomOp::Remove { node: *id })?;
                 self.stats.removed += 1;
             }
-            Mounted::Text { id: None, .. } => {}
-            Mounted::Fragment { children, .. } => {
+            Mounted::Text { id: None, text: _ } => {}
+            Mounted::Fragment {
+                children,
+                tag: _,
+                key: _,
+            } => {
                 for child in children {
                     self.remove(child)?;
                 }

@@ -440,7 +440,14 @@ impl EngineDocument {
     }
 
     fn note_panic(&self, error: &EngineError, stage: &'static str) {
-        if matches!(error, EngineError::EnginePanic { .. }) && self.poisoned.get().is_none() {
+        if matches!(
+            error,
+            EngineError::EnginePanic {
+                stage: _,
+                message: _
+            }
+        ) && self.poisoned.get().is_none()
+        {
             self.poisoned.set(Some(stage));
         }
     }

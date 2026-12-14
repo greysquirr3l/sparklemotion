@@ -207,7 +207,11 @@ fn hardening_prop_random_html_never_panics() {
                         let _ = doc.take_resource_errors();
                         let _ = doc.layout_snapshot();
                     }
-                    Err(EngineError::LimitExceeded { .. }) => {}
+                    Err(EngineError::LimitExceeded {
+                        limit: _,
+                        observed: _,
+                        max: _,
+                    }) => {}
                     Err(other) => prop_assert!(false, "unexpected error {other}"),
                 }
             }
@@ -260,7 +264,11 @@ fn hardening_prop_comments_end_where_the_parser_ends_them() {
                     doc.resolve(0.0).expect("resolve");
                     let _ = doc.take_resource_errors();
                 }
-                Err(EngineError::LimitExceeded { .. }) => {}
+                Err(EngineError::LimitExceeded {
+                    limit: _,
+                    observed: _,
+                    max: _,
+                }) => {}
                 Err(other) => prop_assert!(false, "unexpected error {other}"),
             }
             Ok(())
@@ -278,7 +286,12 @@ fn hardening_prop_random_css_never_panics() {
             )
             .expect("parses");
             match doc.add_stylesheet(&css) {
-                Ok(_) | Err(EngineError::LimitExceeded { .. }) => {}
+                Ok(_)
+                | Err(EngineError::LimitExceeded {
+                    limit: _,
+                    observed: _,
+                    max: _,
+                }) => {}
                 Err(other) => prop_assert!(false, "unexpected error {other}"),
             }
             doc.resolve(0.0).expect("resolve");
@@ -297,7 +310,11 @@ fn hardening_prop_random_css_in_a_style_element_never_panics() {
                 Ok(mut doc) => {
                     let _ = doc.resolve(0.0);
                 }
-                Err(EngineError::LimitExceeded { .. }) => {}
+                Err(EngineError::LimitExceeded {
+                    limit: _,
+                    observed: _,
+                    max: _,
+                }) => {}
                 Err(other) => prop_assert!(false, "unexpected error {other}"),
             }
             Ok(())

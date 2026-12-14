@@ -149,7 +149,10 @@ fn hardening_svg_an_svg_image_is_drawn_without_its_image_href() {
     assert!(
         !doc.take_resource_errors().iter().any(|e| matches!(
             e,
-            crate::adapters::secondary::engine::LoadError::Undecodable { what: "image", .. }
+            crate::adapters::secondary::engine::LoadError::Undecodable {
+                what: "image",
+                url: _
+            }
         )),
         "the SVG decodes, as a PNG ohmy drew"
     );

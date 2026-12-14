@@ -162,7 +162,7 @@ impl LoaderNetProvider {
                     let resource = ResourceUrl::from_url(url.clone())?;
                     match loader.load(&resource, Some(self.admission.limits().max_resource_bytes)) {
                         Ok(bytes) => return Ok(bytes),
-                        Err(LoadError::UnsupportedScheme { .. }) => {}
+                        Err(LoadError::UnsupportedScheme { url: _ }) => {}
                         Err(error) => return Err(error),
                     }
                 }

@@ -400,7 +400,7 @@ fn a_changed_tree_is_refused_until_it_is_resolved() {
     doc.set_text(a, "x").expect("edits");
     assert!(matches!(
         doc.build_display_list(),
-        Err(crate::adapters::secondary::engine::EngineError::NeedsResolve { .. })
+        Err(crate::adapters::secondary::engine::EngineError::NeedsResolve { operation: _ })
     ));
     doc.resolve(0.1).expect("resolves");
     assert!(doc.build_display_list().is_ok());

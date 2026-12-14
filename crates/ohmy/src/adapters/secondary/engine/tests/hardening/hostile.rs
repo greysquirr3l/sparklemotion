@@ -132,7 +132,15 @@ fn hardening_hostile_input_that_is_only_syntax() {
         for html in &corpus {
             let result = EngineDocument::from_html(html, EngineOptions::default());
             assert!(
-                matches!(result, Ok(_) | Err(EngineError::LimitExceeded { .. })),
+                matches!(
+                    result,
+                    Ok(_)
+                        | Err(EngineError::LimitExceeded {
+                            limit: _,
+                            observed: _,
+                            max: _
+                        })
+                ),
                 "{:?}",
                 result.err()
             );
@@ -188,7 +196,8 @@ fn hardening_hostile_selector_bombs() {
                 error,
                 EngineError::LimitExceeded {
                     limit: LimitKind::SelectorComplexity,
-                    ..
+                    observed: _,
+                    max: _
                 }
             ),
             "{error:?}"
@@ -208,7 +217,8 @@ fn hardening_hostile_css_nesting_and_rule_bombs() {
         doc.add_stylesheet(&deep),
         Err(EngineError::LimitExceeded {
             limit: LimitKind::CssNestingDepth,
-            ..
+            observed: _,
+            max: _
         })
     ));
     let many = "a{}".repeat(60_000);
@@ -216,7 +226,8 @@ fn hardening_hostile_css_nesting_and_rule_bombs() {
         doc.add_stylesheet(&many),
         Err(EngineError::LimitExceeded {
             limit: LimitKind::CssRules,
-            ..
+            observed: _,
+            max: _
         })
     ));
     let big = " ".repeat(2 * 1024 * 1024);
@@ -224,7 +235,8 @@ fn hardening_hostile_css_nesting_and_rule_bombs() {
         doc.add_stylesheet(&big),
         Err(EngineError::LimitExceeded {
             limit: LimitKind::StylesheetBytes,
-            ..
+            observed: _,
+            max: _
         })
     ));
 }

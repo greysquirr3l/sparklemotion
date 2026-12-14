@@ -24,7 +24,7 @@ fn recipes() -> anyhow::Result<Vec<(String, State, String)>> {
         .into_iter()
         .filter(|fixture| fixture.area == "recipes")
         .map(|fixture| -> anyhow::Result<_> {
-            let Kind::Recipe { state, .. } = &fixture.kind else {
+            let Kind::Recipe { state, png: _ } = &fixture.kind else {
                 bail!("{} is not a recipe", fixture.id);
             };
             let html = std::fs::read_to_string(&fixture.path)?;
@@ -56,7 +56,12 @@ fn recipes_the_collapsing_header_is_compared_at_four_scroll_offsets() {
         .iter()
         .filter(|(id, _, _)| id.starts_with("recipes/collapsing-header"))
         .filter_map(|(_, state, _)| match state.steps.as_slice() {
-            [ohmy_conformance::recipe::Step::Scroll { offset, .. }] => Some(*offset),
+            [
+                ohmy_conformance::recipe::Step::Scroll {
+                    offset,
+                    selector: _,
+                },
+            ] => Some(*offset),
             _ => None,
         })
         .collect();
@@ -139,7 +144,7 @@ fn recipes_the_chrome_reference_of_a_scrolled_page_is_the_same_picture_twice() {
         .into_iter()
         .find(|fixture| fixture.id == SCROLLED)
         .expect("the scrolled page is a fixture");
-    let Kind::Recipe { state, .. } = &fixture.kind else {
+    let Kind::Recipe { state, png: _ } = &fixture.kind else {
         panic!("{SCROLLED} is a recipe");
     };
     let staged = staged_page(&fixture.path, state).expect("stages the page");

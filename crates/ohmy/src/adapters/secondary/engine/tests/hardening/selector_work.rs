@@ -107,7 +107,8 @@ fn estimated(html: &str) -> Option<u64> {
         )),
         Err(EngineError::LimitExceeded {
             limit: LimitKind::SelectorWork,
-            ..
+            observed: _,
+            max: _,
         }) => None,
         Err(other) => panic!("{other}"),
     }
@@ -227,7 +228,8 @@ fn hardening_work_the_attack_is_refused_wherever_the_sheet_comes_from() {
             error,
             EngineError::LimitExceeded {
                 limit: LimitKind::SelectorWork,
-                ..
+                observed: _,
+                max: _
             }
         ),
         "{error}"
@@ -255,7 +257,8 @@ fn hardening_work_the_attack_is_refused_wherever_the_sheet_comes_from() {
             error,
             EngineError::LimitExceeded {
                 limit: LimitKind::SelectorWork,
-                ..
+                observed: _,
+                max: _
             }
         ),
         "{error}"
@@ -288,7 +291,8 @@ fn hardening_work_growing_the_tree_is_held_to_the_rules_times_nodes_estimate() {
             error,
             EngineError::LimitExceeded {
                 limit: LimitKind::SelectorWork,
-                ..
+                observed: _,
+                max: _
             }
         ),
         "{error}"
@@ -315,7 +319,8 @@ fn hardening_work_the_attack_is_refused_quickly_and_without_a_tree() {
             error,
             Err(EngineError::LimitExceeded {
                 limit: LimitKind::StylesheetBytes | LimitKind::SelectorWork,
-                ..
+                observed: _,
+                max: _
             })
         ),
         "{:?}",
@@ -396,7 +401,8 @@ fn hardening_work_a_stylesheet_added_later_is_held_to_the_same_estimate() {
             error,
             EngineError::LimitExceeded {
                 limit: LimitKind::SelectorWork,
-                ..
+                observed: _,
+                max: _
             }
         ),
         "{error}"
@@ -426,7 +432,8 @@ fn hardening_work_style_text_changed_through_the_api_is_held_to_it() {
                 result,
                 Err(EngineError::LimitExceeded {
                     limit: LimitKind::SelectorWork,
-                    ..
+                    observed: _,
+                    max: _
                 })
             ),
             "{result:?}"
@@ -466,7 +473,8 @@ fn hardening_work_growing_the_siblings_is_held_to_it() {
             error,
             EngineError::LimitExceeded {
                 limit: LimitKind::SelectorWork,
-                ..
+                observed: _,
+                max: _
             }
         ),
         "{error}"
@@ -489,7 +497,8 @@ fn hardening_work_a_sheet_the_loader_returns_counts_too() {
             error,
             EngineError::LimitExceeded {
                 limit: LimitKind::SelectorWork,
-                ..
+                observed: _,
+                max: _
             }
         ),
         "{error}"
@@ -513,7 +522,8 @@ fn hardening_work_a_sheet_a_loaded_sheet_imports_is_refused_alone() {
     match EngineDocument::from_html(&html, options(&loader, Limits::default())) {
         Err(EngineError::LimitExceeded {
             limit: LimitKind::SelectorWork,
-            ..
+            observed: _,
+            max: _,
         }) => {}
         Ok(mut doc) => {
             doc.resolve(0.0).expect("resolves");

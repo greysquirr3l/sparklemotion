@@ -152,7 +152,12 @@ pub fn scroll_state(spatial: &[SpatialNode], node: super::ids::NodeId) -> Option
 pub fn frame_at(spatial: &[SpatialNode], point: Point) -> Option<SpatialId> {
     let moved = spatial::offsets(spatial);
     let at = spatial.iter().rposition(|node| {
-        let SpatialKind::Scroll { scrollport, .. } = node.kind else {
+        let SpatialKind::Scroll {
+            scrollport,
+            content_size: _,
+            offset: _,
+        } = node.kind
+        else {
             return false;
         };
         let shift = node
@@ -371,7 +376,12 @@ mod tests {
     #[test]
     fn a_scrolled_document_moves_the_inner_scrollport_with_it() {
         let mut t = table(0.0);
-        if let Some(SpatialKind::Scroll { offset, .. }) = t.get_mut(1).map(|n| &mut n.kind) {
+        if let Some(SpatialKind::Scroll {
+            offset,
+            scrollport: _,
+            content_size: _,
+        }) = t.get_mut(1).map(|n| &mut n.kind)
+        {
             *offset = Point::new(Px(0.0), Px(50.0));
         }
         // The inner scrollport is now at 0..50 on screen.

@@ -245,7 +245,7 @@ fn edits_through_the_handle_and_variables_show_on_the_next_frame() {
     let events = h.events();
     let presented = events
         .iter()
-        .filter(|e| matches!(e, DocumentEvent::Presented { .. }))
+        .filter(|e| matches!(e, DocumentEvent::Presented { revision: _ }))
         .count();
     assert_eq!(presented, 3, "{events:?}");
 }

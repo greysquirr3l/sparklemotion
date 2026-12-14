@@ -359,7 +359,7 @@ pub fn classify_image(image: &ImageItem) -> Decision {
 #[must_use]
 pub fn classify_path_paint(paint: &PathPaint) -> Decision {
     match paint {
-        PathPaint::Fill { fill, .. } => classify_fill(fill),
+        PathPaint::Fill { fill, rule: _ } => classify_fill(fill),
         PathPaint::Stroke(stroke) => classify_fill(&stroke.fill),
     }
 }

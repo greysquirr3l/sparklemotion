@@ -249,7 +249,11 @@ impl EngineDocument {
                     match self.set_style_property(node, &name, &value.value) {
                         Ok(()) => changed = true,
                         // A value the engine rejects leaves the property to the cascade.
-                        Err(EngineError::InvalidDeclaration { .. }) => continue,
+                        Err(EngineError::InvalidDeclaration {
+                            node: _,
+                            property: _,
+                            value: _,
+                        }) => continue,
                         Err(error) => return Err(error),
                     }
                 }

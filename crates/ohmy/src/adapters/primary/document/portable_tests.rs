@@ -62,7 +62,7 @@ fn a_window_presents_once_until_the_document_changes() {
     let presented = events
         .borrow()
         .iter()
-        .filter(|e| matches!(e, DocumentEvent::Presented { .. }))
+        .filter(|e| matches!(e, DocumentEvent::Presented { revision: _ }))
         .count();
     // The window drew its first frame when it opened, before the subscription.
     assert_eq!(u64::try_from(presented + 1), Ok(settled.builds));

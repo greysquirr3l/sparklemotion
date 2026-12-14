@@ -180,9 +180,22 @@ pub(crate) fn px(text: &str) -> Option<f32> {
 /// What the parser is at, or `None` when it is at nothing a length can be.
 fn kind(token: &Token<'_>) -> Option<Kind> {
     match token {
-        Token::Number { value, .. } => Some(Kind::Value(Value::Number(*value))),
-        Token::Percentage { unit_value, .. } => Some(Kind::Value(Value::Percent(*unit_value))),
-        Token::Dimension { value, unit, .. } => dimension(*value, unit).map(Kind::Value),
+        Token::Number {
+            value,
+            has_sign: _,
+            int_value: _,
+        } => Some(Kind::Value(Value::Number(*value))),
+        Token::Percentage {
+            unit_value,
+            has_sign: _,
+            int_value: _,
+        } => Some(Kind::Value(Value::Percent(*unit_value))),
+        Token::Dimension {
+            value,
+            unit,
+            has_sign: _,
+            int_value: _,
+        } => dimension(*value, unit).map(Kind::Value),
         Token::Function(name) => math(name).map(Kind::Calculation),
         Token::ParenthesisBlock => Some(Kind::Calculation(Math::Sum)),
         _ => None,

@@ -212,9 +212,28 @@ pub(super) fn too_long(gradient: &Gradient) -> bool {
         reason = "each arm has an item list of a different type"
     )]
     let items = match gradient {
-        GenericGradient::Linear { items, .. } => items.len(),
-        GenericGradient::Radial { items, .. } => items.len(),
-        GenericGradient::Conic { items, .. } => items.len(),
+        GenericGradient::Linear {
+            items,
+            direction: _,
+            color_interpolation_method: _,
+            flags: _,
+            compat_mode: _,
+        } => items.len(),
+        GenericGradient::Radial {
+            items,
+            shape: _,
+            position: _,
+            color_interpolation_method: _,
+            flags: _,
+            compat_mode: _,
+        } => items.len(),
+        GenericGradient::Conic {
+            items,
+            angle: _,
+            position: _,
+            color_interpolation_method: _,
+            flags: _,
+        } => items.len(),
     };
     items > MAX_STOPS
 }
@@ -234,15 +253,25 @@ pub(super) const fn approximated(gradient: &Gradient) -> bool {
     let space = match gradient {
         GenericGradient::Linear {
             color_interpolation_method,
-            ..
+            direction: _,
+            items: _,
+            flags: _,
+            compat_mode: _,
         }
         | GenericGradient::Radial {
             color_interpolation_method,
-            ..
+            shape: _,
+            position: _,
+            items: _,
+            flags: _,
+            compat_mode: _,
         }
         | GenericGradient::Conic {
             color_interpolation_method,
-            ..
+            angle: _,
+            position: _,
+            items: _,
+            flags: _,
         } => color_interpolation_method.space,
     };
     space_of(space).1
@@ -257,7 +286,7 @@ pub(super) fn convert(gradient: &Gradient, size: Size, current: &AbsoluteColor) 
             color_interpolation_method,
             items,
             flags,
-            ..
+            compat_mode: _,
         } => {
             let angle = line_angle(*direction, w, h);
             let radians = angle.to_radians();
@@ -282,7 +311,7 @@ pub(super) fn convert(gradient: &Gradient, size: Size, current: &AbsoluteColor) 
             color_interpolation_method,
             items,
             flags,
-            ..
+            compat_mode: _,
         } => {
             let (cx, cy) = (
                 resolve_lp(&position.horizontal, w),

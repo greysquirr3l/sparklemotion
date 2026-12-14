@@ -143,8 +143,12 @@ fn verdict(
     settings: &Settings,
 ) -> Result<Verdict> {
     let floor = match fixture.kind {
-        Kind::Chrome { .. } | Kind::Recipe { .. } => RENDERER_NOISE,
-        Kind::Wpt { .. } | Kind::Paint { .. } => 0,
+        Kind::Chrome { png: _ } | Kind::Recipe { png: _, state: _ } => RENDERER_NOISE,
+        Kind::Wpt {
+            reference: _,
+            mismatch: _,
+        }
+        | Kind::Paint { png: _ } => 0,
     };
     let verdict = match compare(actual, expected, floor) {
         Ok(d) if mismatch && !d.within(fixture.tolerance) => Verdict::Pass,

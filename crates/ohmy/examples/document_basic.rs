@@ -202,7 +202,7 @@ fn open(cx: &mut App) -> Result<(), Failed> {
                         DocumentEvent::Failed(error) | DocumentEvent::Warning(error) => {
                             error.clone()
                         }
-                        DocumentEvent::Presented { .. }
+                        DocumentEvent::Presented { revision: _ }
                         | DocumentEvent::VisibilityChanged(_)
                         | DocumentEvent::ActiveChanged(_)
                         | DocumentEvent::FullscreenChanged(_) => return,

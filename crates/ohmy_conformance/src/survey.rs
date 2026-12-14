@@ -168,7 +168,7 @@ pub fn summary(rows: &[Row], worst: usize) -> String {
     let mut compared: Vec<(&str, f64)> = rows
         .iter()
         .filter_map(|row| match row.verdict {
-            Verdict::Diff { percent, .. } => Some((row.page.as_str(), percent)),
+            Verdict::Diff { percent, max: _ } => Some((row.page.as_str(), percent)),
             _ => None,
         })
         .collect();

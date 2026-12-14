@@ -219,9 +219,11 @@ fn scroll_content(doc: &EngineDocument) -> (f32, f32) {
         .spatial()
         .iter()
         .find_map(|node| match node.kind {
-            SpatialKind::Scroll { content_size, .. } => {
-                Some((content_size.width.0, content_size.height.0))
-            }
+            SpatialKind::Scroll {
+                content_size,
+                scrollport: _,
+                offset: _,
+            } => Some((content_size.width.0, content_size.height.0)),
             _ => None,
         })
         .expect("the document scroller")

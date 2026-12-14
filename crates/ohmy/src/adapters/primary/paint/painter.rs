@@ -314,7 +314,7 @@ impl Painter {
             match item {
                 DisplayItem::PushClip(PushClipItem {
                     shape: ClipShape::Text(text),
-                    ..
+                    node: _,
                 }) => {
                     // GPUI cannot cut a background to glyphs. Cut to its bounds, it would be the
                     // block the text was meant to show through; the text in the background's

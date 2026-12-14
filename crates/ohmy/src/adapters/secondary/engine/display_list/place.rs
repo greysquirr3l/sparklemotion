@@ -317,7 +317,7 @@ fn scrolled_content(ctx: &Ctx<'_>, parent: Option<NodeCtx>, content: Rect) -> Re
         Some(SpatialKind::Scroll {
             scrollport,
             content_size,
-            ..
+            offset: _,
         }) if parent.children.spatial != parent.own.spatial => Rect::new(
             content.origin,
             Size::new(

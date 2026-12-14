@@ -159,6 +159,12 @@ mod tests {
                 page.watch_stylesheet(dir.join("none.css"), cx)
             })
         });
-        assert!(matches!(missing, Err(HotReloadError::Read { .. })));
+        assert!(matches!(
+            missing,
+            Err(HotReloadError::Read {
+                path: _,
+                message: _
+            })
+        ));
     }
 }

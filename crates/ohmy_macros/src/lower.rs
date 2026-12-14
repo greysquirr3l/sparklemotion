@@ -24,7 +24,10 @@ pub(crate) fn lower_root(root: &Element) -> TokenStream {
 fn lower_element(element: &Element) -> TokenStream {
     let built = build(element);
     let span = element.span;
-    match (&element.key, matches!(element.kind, Kind::Dynamic { .. })) {
+    match (
+        &element.key,
+        matches!(element.kind, Kind::Dynamic { value: _ }),
+    ) {
         (Some(key), _) => quote_spanned! {span=>
             ::ohmy::adapters::primary::html::keyed(#key, #built)
         },
@@ -57,11 +60,11 @@ fn build(element: &Element) -> TokenStream {
         // Bound first so an operator expression binds correctly to the method chain.
         Kind::Dynamic { value } => (quote!(let #el = #value;), quote!(#el)),
         // Only the document-mode parser makes HTML elements.
-        Kind::Html { .. } => (
+        Kind::Html { tag: _, unknown: _ } => (
             TokenStream::new(),
             quote_spanned!(element.span=> ::core::compile_error!("an HTML element in native `html!`")),
         ),
-        Kind::HtmlView { .. } => (
+        Kind::HtmlView { value: _ } => (
             TokenStream::new(),
             quote_spanned!(element.span=> ::core::compile_error!(
                 "a native view in a document template; write it in document mode"
@@ -149,7 +152,12 @@ fn lower_if(node: &IfNode, el: &Ident) -> TokenStream {
 }
 
 fn lower_for(node: &ForNode, el: &Ident) -> TokenStream {
-    let ForNode { pat, iter, .. } = node;
+    let ForNode {
+        pat,
+        iter,
+        span: _,
+        body: _,
+    } = node;
     let body = lower_children(&node.body, el);
     quote! {
         for #pat in #iter { #body }

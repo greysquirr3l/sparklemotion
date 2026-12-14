@@ -340,9 +340,11 @@ fn html_document_an_inline_svg_icon_draws_and_follows_its_colour() {
                 _ => None,
             });
             let pixel = image.and_then(|id| match frame.resources.image(id) {
-                Some(crate::domain::resources::ImageData::Rgba8 { pixels, .. }) => {
-                    pixels.get(..4).map(<[u8]>::to_vec)
-                }
+                Some(crate::domain::resources::ImageData::Rgba8 {
+                    pixels,
+                    width: _,
+                    height: _,
+                }) => pixels.get(..4).map(<[u8]>::to_vec),
                 _ => None,
             });
             (rect.size.width.0, rect.size.height.0, pixel)

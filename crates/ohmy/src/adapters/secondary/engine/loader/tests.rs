@@ -44,16 +44,16 @@ fn file_loader_refuses_dot_dot_and_absolute_escapes() -> TestResult {
     let dotdot = ResourceUrl::parse(&format!("file://{}/../secret.txt", root.display()))?;
     assert!(matches!(
         loader.load(&dotdot, None),
-        Err(LoadError::OutsideRoot { .. })
+        Err(LoadError::OutsideRoot { url: _ })
     ));
     let encoded = ResourceUrl::parse(&format!("file://{}/%2e%2e/secret.txt", root.display()))?;
     assert!(matches!(
         loader.load(&encoded, None),
-        Err(LoadError::OutsideRoot { .. })
+        Err(LoadError::OutsideRoot { url: _ })
     ));
     assert!(matches!(
         loader.load(&file_url(&dir.0.join("secret.txt"))?, None),
-        Err(LoadError::OutsideRoot { .. })
+        Err(LoadError::OutsideRoot { url: _ })
     ));
     Ok(())
 }
@@ -69,7 +69,7 @@ fn file_loader_refuses_a_symlink_that_points_out() -> TestResult {
     let loader = FileLoader::new(&root)?;
     assert!(matches!(
         loader.load(&file_url(&root.join("link.txt"))?, None),
-        Err(LoadError::OutsideRoot { .. })
+        Err(LoadError::OutsideRoot { url: _ })
     ));
     Ok(())
 }
@@ -105,7 +105,7 @@ fn file_loader_refuses_a_fifo_without_blocking() -> TestResult {
         .recv_timeout(std::time::Duration::from_secs(60))
         .map_err(|_| "the load blocked on a FIFO")?;
     assert!(
-        matches!(result, Err(LoadError::InvalidPath { .. })),
+        matches!(result, Err(LoadError::InvalidPath { url: _ })),
         "{result:?}"
     );
     Ok(())
@@ -125,7 +125,7 @@ fn file_loader_refuses_a_symlink_to_a_fifo_inside_the_root() -> TestResult {
         .recv_timeout(std::time::Duration::from_secs(60))
         .map_err(|_| "the load blocked on a FIFO")?;
     assert!(
-        matches!(result, Err(LoadError::InvalidPath { .. })),
+        matches!(result, Err(LoadError::InvalidPath { url: _ })),
         "{result:?}"
     );
     Ok(())
@@ -146,7 +146,7 @@ fn file_loader_outside_root_errors_name_only_the_requested_url() -> TestResult {
         .load(&file_url(&root.join("link.txt"))?, None)
         .expect_err("outside");
     let shown = format!("{error} {error:?}");
-    assert!(matches!(error, LoadError::OutsideRoot { .. }));
+    assert!(matches!(error, LoadError::OutsideRoot { url: _ }));
     assert!(!shown.contains("hidden-target-name"), "{shown}");
 
     // A path outside the root that does not exist answers like one that does, so the error
@@ -156,11 +156,11 @@ fn file_loader_outside_root_errors_name_only_the_requested_url() -> TestResult {
     std::fs::write(dir.0.join("secret.txt"), b"x")?;
     assert!(matches!(
         loader.load(&present, None),
-        Err(LoadError::OutsideRoot { .. })
+        Err(LoadError::OutsideRoot { url: _ })
     ));
     assert!(matches!(
         loader.load(&absent, None),
-        Err(LoadError::OutsideRoot { .. })
+        Err(LoadError::OutsideRoot { url: _ })
     ));
     Ok(())
 }
@@ -172,18 +172,18 @@ fn file_loader_reports_missing_wrong_scheme_and_size() -> TestResult {
     let loader = FileLoader::new(&dir.0)?;
     assert!(matches!(
         loader.load(&file_url(&dir.0.join("none.css"))?, None),
-        Err(LoadError::NotFound { .. })
+        Err(LoadError::NotFound { url: _ })
     ));
     assert!(matches!(
         loader.load(&ResourceUrl::parse("embedded:///a")?, None),
-        Err(LoadError::UnsupportedScheme { .. })
+        Err(LoadError::UnsupportedScheme { url: _ })
     ));
     assert!(matches!(
         loader.load(&file_url(&dir.0.join("big.bin"))?, Some(8)),
         Err(LoadError::TooLarge {
             size: 32,
             limit: 8,
-            ..
+            url: _
         })
     ));
     assert!(FileLoader::new(dir.0.join("missing")).is_err());
@@ -197,11 +197,15 @@ fn embedded_loader_serves_by_path_and_ignores_the_host() -> TestResult {
     assert_eq!(bytes, b"a{}");
     assert!(matches!(
         loader.load(&ResourceUrl::parse("embedded:///nope.css")?, None),
-        Err(LoadError::NotFound { .. })
+        Err(LoadError::NotFound { url: _ })
     ));
     assert!(matches!(
         loader.load(&ResourceUrl::parse("embedded:///app.css")?, Some(1)),
-        Err(LoadError::TooLarge { .. })
+        Err(LoadError::TooLarge {
+            url: _,
+            size: _,
+            limit: _
+        })
     ));
     Ok(())
 }
@@ -217,7 +221,7 @@ fn chain_loader_falls_through_on_unsupported_scheme_only() -> TestResult {
     );
     assert!(matches!(
         chain.load(&ResourceUrl::parse("file:///a")?, None),
-        Err(LoadError::UnsupportedScheme { .. })
+        Err(LoadError::UnsupportedScheme { url: _ })
     ));
     Ok(())
 }

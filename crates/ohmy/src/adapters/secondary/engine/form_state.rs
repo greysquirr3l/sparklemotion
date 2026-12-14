@@ -160,7 +160,7 @@ impl EngineDocument {
                 Ok(sizing) => sizing,
                 // An element the cascade has not styled (`display: none` or similar) has no
                 // box to size.
-                Err(EngineError::NeedsResolve { .. }) => continue,
+                Err(EngineError::NeedsResolve { operation: _ }) => continue,
                 Err(error) => return Err(error),
             };
             if sizing.trim() != "content" {

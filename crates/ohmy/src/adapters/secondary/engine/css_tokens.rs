@@ -171,6 +171,10 @@ struct Reading {
     at_rule: bool,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the walk is one match over every token kind, and the number patterns name every field their variants carry"
+)]
 fn tokens(css: &str, parser: &mut Parser<'_>, context: &mut Context, depth: usize, frame: Frame) {
     let mut reading = Reading::default();
     loop {
@@ -188,14 +192,28 @@ fn tokens(css: &str, parser: &mut Parser<'_>, context: &mut Context, depth: usiz
             reading.after_colon = false;
         }
         match &token {
-            Token::Number { int_value, .. } if editable => {
+            Token::Number {
+                int_value,
+                has_sign: _,
+                value: _,
+            } if editable => {
                 let keep =
                     int_value.is_some() && reading.property.as_deref().is_some_and(is_integer_only);
                 if !keep {
                     clamp(css, start, end, context);
                 }
             }
-            Token::Percentage { .. } | Token::Dimension { .. } if editable => {
+            Token::Percentage {
+                has_sign: _,
+                unit_value: _,
+                int_value: _,
+            }
+            | Token::Dimension {
+                has_sign: _,
+                value: _,
+                int_value: _,
+                unit: _,
+            } if editable => {
                 clamp(css, start, end, context);
             }
             Token::Ident(name) => {

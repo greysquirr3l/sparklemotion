@@ -122,7 +122,8 @@ impl Page {
         self.doc.css_extracted_rules().iter().any(|r| {
             matches!(
                 (&r.kind, starting_style),
-                (ExtractedKind::StartingStyle, true) | (ExtractedKind::Container { .. }, false)
+                (ExtractedKind::StartingStyle, true)
+                    | (ExtractedKind::Container { condition: _ }, false)
             )
         })
     }

@@ -72,9 +72,13 @@ fn hardening_failure_a_corrupt_image_is_reported_and_leaves_an_empty_box() {
     let errors = doc.take_resource_errors();
     assert_eq!(errors.len(), 3, "{errors:?}");
     assert!(
-        errors
-            .iter()
-            .all(|e| matches!(e, LoadError::Undecodable { what: "image", .. })),
+        errors.iter().all(|e| matches!(
+            e,
+            LoadError::Undecodable {
+                what: "image",
+                url: _
+            }
+        )),
         "{errors:?}"
     );
     assert!(doc.take_resource_errors().is_empty(), "reported once");

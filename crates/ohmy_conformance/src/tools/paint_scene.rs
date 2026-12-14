@@ -33,7 +33,7 @@ fn write_image(image: &ImageData, root: &Path, relative: &str) -> Result<()> {
             format: ImageFormat::Png,
             bytes,
         } => std::fs::write(&path, bytes)?,
-        ImageData::Encoded { bytes, .. } => {
+        ImageData::Encoded { bytes, format: _ } => {
             image::load_from_memory(bytes)?.to_rgba8().save(&path)?;
         }
         ImageData::Rgba8 {

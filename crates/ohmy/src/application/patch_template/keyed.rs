@@ -18,18 +18,33 @@ pub(super) fn is_keyed<H, V>(old: &[Mounted], new: &[TemplateNode<H, V>]) -> boo
     let mut seen = HashSet::with_capacity(new.len());
     let new_keyed = !new.is_empty()
         && new.iter().all(|node| match node {
-            TemplateNode::Fragment(Fragment { key: Some(key), .. }) => seen.insert(key),
+            TemplateNode::Fragment(Fragment {
+                key: Some(key),
+                tag: _,
+                children: _,
+            }) => seen.insert(key),
             _ => false,
         });
     new_keyed
-        && old
-            .iter()
-            .all(|node| matches!(node, Mounted::Fragment { key: Some(_), .. }))
+        && old.iter().all(|node| {
+            matches!(
+                node,
+                Mounted::Fragment {
+                    key: Some(_),
+                    tag: _,
+                    children: _
+                }
+            )
+        })
 }
 
 const fn key_of<H, V>(node: &TemplateNode<H, V>) -> Option<&Text> {
     match node {
-        TemplateNode::Fragment(Fragment { key, .. }) => key.as_ref(),
+        TemplateNode::Fragment(Fragment {
+            key,
+            tag: _,
+            children: _,
+        }) => key.as_ref(),
         _ => None,
     }
 }
@@ -67,9 +82,22 @@ fn longest_increasing(sources: &[Option<usize>]) -> HashSet<usize> {
 /// The document nodes directly under the parent that `mounted` stands for, in order.
 fn top_nodes(mounted: &Mounted, out: &mut Vec<NodeId>) {
     match mounted {
-        Mounted::Element { id, .. } | Mounted::Text { id: Some(id), .. } => out.push(*id),
-        Mounted::Text { id: None, .. } => {}
-        Mounted::Fragment { children, .. } => {
+        Mounted::Element {
+            id,
+            tag: _,
+            attributes: _,
+            children: _,
+        }
+        | Mounted::Text {
+            id: Some(id),
+            text: _,
+        } => out.push(*id),
+        Mounted::Text { id: None, text: _ } => {}
+        Mounted::Fragment {
+            children,
+            tag: _,
+            key: _,
+        } => {
             for child in children {
                 top_nodes(child, out);
             }
@@ -89,7 +117,11 @@ impl<D: TemplateDom, H, V> Writer<'_, D, H, V> {
         let mut by_key: HashMap<Text, (usize, Mounted)> = HashMap::with_capacity(old.len());
         for (position, mounted) in old.into_iter().enumerate() {
             let key = match &mounted {
-                Mounted::Fragment { key: Some(key), .. } if wanted.contains(key) => key.clone(),
+                Mounted::Fragment {
+                    key: Some(key),
+                    tag: _,
+                    children: _,
+                } if wanted.contains(key) => key.clone(),
                 _ => {
                     self.remove(&mounted)?;
                     continue;

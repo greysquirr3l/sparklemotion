@@ -271,7 +271,17 @@ impl DisplayList {
     pub fn scroll_frame(&self, node: NodeId) -> Option<SpatialId> {
         self.spatial
             .iter()
-            .position(|s| s.node == node && matches!(s.kind, SpatialKind::Scroll { .. }))
+            .position(|s| {
+                s.node == node
+                    && matches!(
+                        s.kind,
+                        SpatialKind::Scroll {
+                            scrollport: _,
+                            content_size: _,
+                            offset: _
+                        }
+                    )
+            })
             .and_then(|i| u32::try_from(i).ok())
             .map(SpatialId)
     }

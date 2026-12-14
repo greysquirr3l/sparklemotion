@@ -470,7 +470,11 @@ impl Presenter {
 fn offset_of(spatial: &[SpatialNode], frame: SpatialId) -> Option<Point> {
     let node = spatial.get(usize::try_from(frame.0).ok()?)?;
     match node.kind {
-        SpatialKind::Scroll { offset, .. } => Some(offset),
+        SpatialKind::Scroll {
+            offset,
+            scrollport: _,
+            content_size: _,
+        } => Some(offset),
         _ => None,
     }
 }

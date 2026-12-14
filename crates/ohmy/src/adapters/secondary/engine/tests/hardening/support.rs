@@ -65,7 +65,11 @@ pub(super) fn options(loader: &MapLoader, limits: Limits) -> EngineOptions {
 pub(super) fn tripped(html: &str, limits: Limits) -> Option<LimitKind> {
     match EngineDocument::from_html(html, EngineOptions::default().with_limits(limits)) {
         Ok(_) => None,
-        Err(EngineError::LimitExceeded { limit, .. }) => Some(limit),
+        Err(EngineError::LimitExceeded {
+            limit,
+            observed: _,
+            max: _,
+        }) => Some(limit),
         Err(other) => panic!("unexpected error: {other}"),
     }
 }
@@ -75,8 +79,17 @@ pub(super) fn load_trips(doc: &EngineDocument) -> Vec<LimitKind> {
     doc.take_resource_errors()
         .into_iter()
         .filter_map(|e| match e {
-            LoadError::LimitExceeded { limit, .. } => Some(limit),
-            LoadError::TooLarge { .. } => Some(LimitKind::ResourceBytes),
+            LoadError::LimitExceeded {
+                limit,
+                url: _,
+                observed: _,
+                max: _,
+            } => Some(limit),
+            LoadError::TooLarge {
+                url: _,
+                size: _,
+                limit: _,
+            } => Some(LimitKind::ResourceBytes),
             _ => None,
         })
         .collect()

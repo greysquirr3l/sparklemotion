@@ -91,7 +91,7 @@ fn gpui_shape(
                 style: match face.style {
                     FontStyle::Normal => GpuiFontStyle::Normal,
                     FontStyle::Italic => GpuiFontStyle::Italic,
-                    FontStyle::Oblique { .. } => GpuiFontStyle::Oblique,
+                    FontStyle::Oblique { degrees: _ } => GpuiFontStyle::Oblique,
                 },
             };
             let line = window.text_system().layout_line(

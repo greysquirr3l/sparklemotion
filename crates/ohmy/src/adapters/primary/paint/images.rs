@@ -85,8 +85,12 @@ impl ImageCache {
 /// The bytes whose identity names an image.
 pub(super) const fn bytes_of(data: &ImageData) -> &Arc<[u8]> {
     match data {
-        ImageData::Encoded { bytes, .. } => bytes,
-        ImageData::Rgba8 { pixels, .. } => pixels,
+        ImageData::Encoded { bytes, format: _ } => bytes,
+        ImageData::Rgba8 {
+            pixels,
+            width: _,
+            height: _,
+        } => pixels,
     }
 }
 

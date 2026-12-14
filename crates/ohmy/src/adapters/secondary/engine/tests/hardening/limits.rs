@@ -215,7 +215,8 @@ fn hardening_limit_selector_complexity_for_added_inline_and_linked_sheets() {
         doc.add_stylesheet(&sheet(6)),
         Err(EngineError::LimitExceeded {
             limit: LimitKind::SelectorComplexity,
-            ..
+            observed: _,
+            max: _
         })
     ));
     assert_eq!(
@@ -248,7 +249,8 @@ fn hardening_limit_css_nesting_and_rule_count_for_added_sheets() {
         doc.add_stylesheet("a{b{c{d{}}}}"),
         Err(EngineError::LimitExceeded {
             limit: LimitKind::CssNestingDepth,
-            ..
+            observed: _,
+            max: _
         })
     ));
     assert!(doc.add_stylesheet("a{}b{}c{}d{}").is_ok());
@@ -256,7 +258,8 @@ fn hardening_limit_css_nesting_and_rule_count_for_added_sheets() {
         doc.add_stylesheet("a{}b{}c{}d{}e{}"),
         Err(EngineError::LimitExceeded {
             limit: LimitKind::CssRules,
-            ..
+            observed: _,
+            max: _
         })
     ));
 }

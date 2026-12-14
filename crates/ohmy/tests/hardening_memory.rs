@@ -106,7 +106,11 @@ fn baseline() -> usize {
 fn limit_of(result: Result<EngineDocument, EngineError>) -> Result<Option<LimitKind>, EngineError> {
     match result {
         Ok(_) => Ok(None),
-        Err(EngineError::LimitExceeded { limit, .. }) => Ok(Some(limit)),
+        Err(EngineError::LimitExceeded {
+            limit,
+            observed: _,
+            max: _,
+        }) => Ok(Some(limit)),
         Err(other) => Err(other),
     }
 }
@@ -178,7 +182,7 @@ fn stylesheets_are_refused_without_growing() -> TestResult {
         let (result, peak) = measure(|| doc.add_stylesheet(&css));
         eprintln!("{name}: {} bytes of css, peak +{peak} bytes", css.len());
         assert!(
-            matches!(&result, Err(EngineError::LimitExceeded { limit, .. }) if *limit == expected),
+            matches!(&result, Err(EngineError::LimitExceeded { limit, observed: _, max: _ }) if *limit == expected),
             "{name}: {result:?}"
         );
         assert!(peak < 1024, "{name}: peak {peak} bytes");
@@ -211,7 +215,9 @@ fn resources_are_refused_after_reading_only_their_headers() -> TestResult {
             errors.as_slice(),
             [LoadError::LimitExceeded {
                 limit: LimitKind::ImagePixels,
-                ..
+                url: _,
+                observed: _,
+                max: _
             }]
         ),
         "{errors:?}"

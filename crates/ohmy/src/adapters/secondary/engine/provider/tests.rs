@@ -28,7 +28,10 @@ fn embedded(
 fn net_provider_refuses_network_schemes_before_the_loader() {
     let p = provider(Some(embedded([])), Limits::default(), &ErrorSink::default());
     let result = Url::parse("https://example.com/a.css").map(|u| p.load(&u));
-    assert!(matches!(result, Ok(Err(LoadError::NetworkDisabled { .. }))));
+    assert!(matches!(
+        result,
+        Ok(Err(LoadError::NetworkDisabled { url: _ }))
+    ));
 }
 
 /// Records what the provider answers a fetch with.
@@ -116,7 +119,7 @@ fn the_error_sink_keeps_a_bounded_list_and_counts_the_rest() -> TestResult {
     }
     let list = kept(&errors);
     assert_eq!(list.len(), DEFAULT_RECORDED_ERRORS + 1);
-    assert!(matches!(list.first(), Some(LoadError::NoLoader { .. })));
+    assert!(matches!(list.first(), Some(LoadError::NoLoader { url: _ })));
     assert_eq!(list.last(), Some(&LoadError::Overflow { dropped: extra }));
     assert!(
         kept(&errors).is_empty(),
@@ -173,7 +176,7 @@ fn script_urls_never_reach_a_loader() -> TestResult {
     assert!(
         kept(&errors)
             .iter()
-            .all(|e| matches!(e, LoadError::ScriptUrl { .. }))
+            .all(|e| matches!(e, LoadError::ScriptUrl { url: _ }))
     );
     Ok(())
 }
@@ -199,7 +202,8 @@ fn data_urls_are_decoded_in_place_within_their_size_cap() -> TestResult {
         [LoadError::LimitExceeded {
             limit: LimitKind::DataUrlBytes,
             max: 40,
-            ..
+            url: _,
+            observed: _
         }]
     ));
     fetch(&p, "data:text/plain;base64,@@@")?;
@@ -207,7 +211,7 @@ fn data_urls_are_decoded_in_place_within_their_size_cap() -> TestResult {
     assert!(
         kept(&errors)
             .iter()
-            .all(|e| matches!(e, LoadError::InvalidPath { .. }))
+            .all(|e| matches!(e, LoadError::InvalidPath { url: _ }))
     );
     Ok(())
 }

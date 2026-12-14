@@ -194,7 +194,8 @@ fn payload_over_the_limit_is_a_typed_refusal_that_stops_early() {
             try_build(&html, &css, exact),
             Err(EngineError::LimitExceeded {
                 limit: LimitKind::DisplayItems,
-                ..
+                observed: _,
+                max: _
             })
         ),
         "the item limit still counts items"
@@ -211,7 +212,8 @@ fn glyphs_count_toward_the_payload() {
         try_build(&html, css, tight),
         Err(EngineError::LimitExceeded {
             limit: LimitKind::DisplayPayload,
-            ..
+            observed: _,
+            max: _
         })
     ));
     assert!(try_build(&html, css, Limits::default()).is_ok());

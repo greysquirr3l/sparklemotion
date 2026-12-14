@@ -26,7 +26,11 @@ fn appending_past_the_node_limit_is_refused() {
     for _ in 0..64 {
         match doc.append_element(last, "div") {
             Ok(node) => last = node,
-            Err(EngineError::LimitExceeded { limit, .. }) => {
+            Err(EngineError::LimitExceeded {
+                limit,
+                observed: _,
+                max: _,
+            }) => {
                 assert_eq!(limit, LimitKind::NodeCount);
                 return;
             }
@@ -45,7 +49,11 @@ fn appending_past_the_depth_limit_is_refused() {
     for _ in 0..64 {
         match doc.append_element(last, "div") {
             Ok(node) => last = node,
-            Err(EngineError::LimitExceeded { limit, .. }) => {
+            Err(EngineError::LimitExceeded {
+                limit,
+                observed: _,
+                max: _,
+            }) => {
                 assert_eq!(limit, LimitKind::DomDepth);
                 return;
             }
@@ -63,7 +71,11 @@ fn appending_text_past_the_node_limit_is_refused() {
     for _ in 0..64 {
         match doc.append_text(root, "x") {
             Ok(_) => {}
-            Err(EngineError::LimitExceeded { limit, .. }) => {
+            Err(EngineError::LimitExceeded {
+                limit,
+                observed: _,
+                max: _,
+            }) => {
                 assert_eq!(limit, LimitKind::NodeCount);
                 return;
             }
@@ -84,7 +96,14 @@ fn text_set_under_a_style_element_is_scanned_as_css() {
         .set_text(style, &long_selector)
         .expect_err("the selector is too complex");
     assert!(
-        matches!(err, EngineError::LimitExceeded { .. }),
+        matches!(
+            err,
+            EngineError::LimitExceeded {
+                limit: _,
+                observed: _,
+                max: _
+            }
+        ),
         "unexpected error: {err}"
     );
 }
@@ -143,7 +162,8 @@ fn a_selector_bomb_and_a_rule_bomb_set_as_style_text_are_refused() {
             err,
             EngineError::LimitExceeded {
                 limit: LimitKind::SelectorComplexity,
-                ..
+                observed: _,
+                max: _
             }
         ),
         "{err}"
@@ -156,7 +176,8 @@ fn a_selector_bomb_and_a_rule_bomb_set_as_style_text_are_refused() {
             err,
             EngineError::LimitExceeded {
                 limit: LimitKind::StylesheetBytes,
-                ..
+                observed: _,
+                max: _
             }
         ),
         "{err}"
@@ -165,7 +186,17 @@ fn a_selector_bomb_and_a_rule_bomb_set_as_style_text_are_refused() {
     assert_eq!(doc.text_content(style).expect("text"), "p{color:red}");
     // Appending a text node under the style element goes through the same scan.
     let err = doc.append_text(style, &selector_bomb).expect_err("append");
-    assert!(matches!(err, EngineError::LimitExceeded { .. }), "{err}");
+    assert!(
+        matches!(
+            err,
+            EngineError::LimitExceeded {
+                limit: _,
+                observed: _,
+                max: _
+            }
+        ),
+        "{err}"
+    );
 }
 
 #[test]
@@ -183,7 +214,8 @@ fn the_stylesheet_size_limit_is_exact_for_style_text() {
         doc.set_text(style, &sheet(101)),
         Err(EngineError::LimitExceeded {
             limit: LimitKind::StylesheetBytes,
-            ..
+            observed: _,
+            max: _
         })
     ));
 }
@@ -203,7 +235,8 @@ fn the_inline_style_limit_is_exact_at_parse_and_for_set_attribute() {
         page_with(41),
         Err(EngineError::LimitExceeded {
             limit: LimitKind::InlineStyleBytes,
-            ..
+            observed: _,
+            max: _
         })
     ));
 
@@ -215,14 +248,16 @@ fn the_inline_style_limit_is_exact_at_parse_and_for_set_attribute() {
         doc.set_attribute(a, "style", &value(41)),
         Err(EngineError::LimitExceeded {
             limit: LimitKind::InlineStyleBytes,
-            ..
+            observed: _,
+            max: _
         })
     ));
     assert!(matches!(
         doc.set_attribute(a, "STYLE", &"color:red;".repeat(1_000_000)),
         Err(EngineError::LimitExceeded {
             limit: LimitKind::InlineStyleBytes,
-            ..
+            observed: _,
+            max: _
         })
     ));
     doc.set_style_property(a, "color", "red")
@@ -232,7 +267,8 @@ fn the_inline_style_limit_is_exact_at_parse_and_for_set_attribute() {
         doc.set_style_property(a, "color", &long),
         Err(EngineError::LimitExceeded {
             limit: LimitKind::InlineStyleBytes,
-            ..
+            observed: _,
+            max: _
         })
     ));
 }

@@ -145,7 +145,7 @@ pub(super) fn collect(ctx: &Ctx<'_>) -> Vec<SnapContainer> {
         if let SpatialKind::Scroll {
             scrollport,
             content_size,
-            ..
+            offset: _,
         } = node.kind
         {
             let Ok(id) = u32::try_from(index) else {

@@ -49,7 +49,12 @@ fn draw(items: &[DisplayItem], scale: f32) -> RasterOutput {
 }
 
 fn pixel(output: &RasterOutput, x: u32, y: u32) -> [u8; 4] {
-    let ImageData::Rgba8 { width, pixels, .. } = &output.image else {
+    let ImageData::Rgba8 {
+        width,
+        pixels,
+        height: _,
+    } = &output.image
+    else {
         panic!("rgba pixels");
     };
     let at = ((y * width + x) * 4) as usize;
@@ -57,7 +62,12 @@ fn pixel(output: &RasterOutput, x: u32, y: u32) -> [u8; 4] {
 }
 
 fn size(output: &RasterOutput) -> (u32, u32) {
-    let ImageData::Rgba8 { width, height, .. } = &output.image else {
+    let ImageData::Rgba8 {
+        width,
+        height,
+        pixels: _,
+    } = &output.image
+    else {
         panic!("rgba pixels");
     };
     (*width, *height)
@@ -713,7 +723,12 @@ mod text {
         reason = "test points lie inside the raster, a few dozen pixels from its corner"
     )]
     fn at(output: &RasterOutput, x: f32, y: f32) -> [u8; 4] {
-        let ImageData::Rgba8 { width, pixels, .. } = &output.image else {
+        let ImageData::Rgba8 {
+            width,
+            pixels,
+            height: _,
+        } = &output.image
+        else {
             panic!("rgba pixels");
         };
         let col = (x - output.rect.origin.x.get()).floor() as u32;

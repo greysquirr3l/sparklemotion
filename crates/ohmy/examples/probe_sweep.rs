@@ -13,7 +13,11 @@ use ohmy::adapters::secondary::engine::{EngineDocument, EngineOptions};
 fn probe(html: &str) -> &'static str {
     let mut doc = match EngineDocument::from_html(html, EngineOptions::default()) {
         Ok(doc) => doc,
-        Err(ohmy::adapters::secondary::engine::EngineError::LimitExceeded { .. }) => return "LIMIT",
+        Err(ohmy::adapters::secondary::engine::EngineError::LimitExceeded {
+            limit: _,
+            observed: _,
+            max: _,
+        }) => return "LIMIT",
         Err(_) => return "error",
     };
     match doc.resolve(0.0) {

@@ -160,7 +160,13 @@ impl Matrix {
                 ])
             }
             Filter::HueRotate(degrees) => Self::hue_rotate(degrees),
-            Filter::Blur(_) | Filter::DropShadow { .. } => return None,
+            Filter::Blur(_)
+            | Filter::DropShadow {
+                offset_x: _,
+                offset_y: _,
+                blur: _,
+                color: _,
+            } => return None,
         })
     }
 

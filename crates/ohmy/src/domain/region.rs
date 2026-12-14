@@ -98,7 +98,7 @@ pub fn filter_outset(filters: &[Filter]) -> Outset {
                 offset_x,
                 offset_y,
                 blur,
-                ..
+                color: _,
             } => {
                 let reach = blur_reach(blur.get());
                 let (dx, dy) = (finite(offset_x.get()), finite(offset_y.get()));

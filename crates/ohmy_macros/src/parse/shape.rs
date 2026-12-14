@@ -24,7 +24,7 @@ impl RawTag {
     pub(super) fn span(&self) -> Span {
         match self {
             Self::Named(ident) => ident.span(),
-            Self::Dynamic { span, .. } | Self::Html { span, .. } => *span,
+            Self::Dynamic { span, value: _ } | Self::Html { span, name: _ } => *span,
         }
     }
 
@@ -32,8 +32,8 @@ impl RawTag {
     pub(super) fn display_name(&self) -> String {
         match self {
             Self::Named(ident) => ident.to_string(),
-            Self::Dynamic { .. } => "@".to_owned(),
-            Self::Html { name, .. } => name.clone(),
+            Self::Dynamic { value: _, span: _ } => "@".to_owned(),
+            Self::Html { name, span: _ } => name.clone(),
         }
     }
 }
@@ -49,7 +49,7 @@ pub(super) fn resolve(
     ensure_unique(&attrs, "id")?;
 
     let (kind, attrs) = match tag {
-        RawTag::Dynamic { value, .. } => (Kind::Dynamic { value }, attrs),
+        RawTag::Dynamic { value, span: _ } => (Kind::Dynamic { value }, attrs),
         // `parse_element` resolves document tags itself; this keeps the match whole.
         RawTag::Html { name, span } => {
             return super::html_shape::resolve_html(name, span, attrs, children);

@@ -99,7 +99,8 @@ fn display_list_prop_random_documents_build_a_balanced_valid_list() {
                         }
                         Err(EngineError::LimitExceeded {
                             limit: LimitKind::DisplayItems,
-                            ..
+                            observed: _,
+                            max: _,
                         }) => {
                             prop_assert!(items < 100_000);
                         }
@@ -126,7 +127,7 @@ fn display_list_a_zero_item_limit_is_a_typed_error_not_a_partial_list() {
         Err(EngineError::LimitExceeded {
             limit: LimitKind::DisplayItems,
             max: 0,
-            ..
+            observed: _
         })
     ));
 }

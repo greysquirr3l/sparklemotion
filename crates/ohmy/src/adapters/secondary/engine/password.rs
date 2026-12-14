@@ -152,7 +152,7 @@ impl EngineDocument {
         );
         let shown = mask_chars(before.value.len());
         let edit = match edit {
-            TextEdit::Compose { .. } | TextEdit::CommitCompose => return Ok(false),
+            TextEdit::Compose { text: _, cursor: _ } | TextEdit::CommitCompose => return Ok(false),
             TextEdit::Insert(text) => {
                 self.apply_edit(node, TextEdit::Insert(mask(&text)))?;
                 if let Some(value) = self.secrets.0.get_mut(&node) {
