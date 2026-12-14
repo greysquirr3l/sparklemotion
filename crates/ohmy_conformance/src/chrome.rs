@@ -9,12 +9,23 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context as _, Result, bail};
+use image::RgbaImage;
 
 use crate::render::file_url;
 
 /// Headless Chrome's narrowest window. A smaller `--window-size` still lays the page out this
 /// wide and only crops the screenshot.
 pub const MIN_WIDTH: u32 = 500;
+
+/// The rows at the bottom of a headless Chrome screenshot that Chrome does not really draw.
+///
+/// Chrome 158 paints a copy of the page's top over the last rows of the window: a band that is
+/// in every screenshot and whose height moves from run to run. Bands of 3, 4, 14, 16, 23 and 27
+/// rows have been seen, so thirty-two is what is painted over: the row above the band is copied
+/// down over it, and the rows it covers are left out of the comparisons. A band taller than this
+/// shows: the two shots of such a page still differ, and the page is named by `chrome_refs`
+/// rather than given a reference that moves.
+pub const GHOST_ROWS: u32 = 32;
 
 /// The Chrome binary to run: `CHROME` when set, else the default install for the platform.
 #[must_use]
@@ -68,6 +79,9 @@ impl Drop for Profile {
 /// settled when the picture is taken, say - gives two different pictures, and a reference
 /// taken from it moves.
 ///
+/// The pictures have their ghost band painted over first (see [`GHOST_ROWS`]), so a page whose
+/// only difference between two runs is the band counts as the same picture twice.
+///
 /// # Errors
 ///
 /// Returns an error when Chrome cannot be started, when it fails, or when its image is not
@@ -87,7 +101,29 @@ pub fn reproducible(
     Ok(one == two)
 }
 
-/// Screenshots `page` in a `size` viewport into `png`, as RGBA.
+/// Paints over the band Chrome leaves at the bottom of a screenshot.
+///
+/// The last [`GHOST_ROWS`] rows are replaced with the row above them, so the picture says what
+/// the page looks like and two shots of one page come out the same. The rows the band covered
+/// are not part of the page, so nothing is lost but the band.
+///
+/// A picture shorter than the band is left alone: there is no row above it to copy.
+pub fn repair(picture: &mut RgbaImage) {
+    let height = picture.height();
+    if height <= GHOST_ROWS {
+        return;
+    }
+    let source = height - GHOST_ROWS - 1;
+    for x in 0..picture.width() {
+        let pixel = *picture.get_pixel(x, source);
+        for y in source + 1..height {
+            picture.put_pixel(x, y, pixel);
+        }
+    }
+}
+
+/// Screenshots `page` in a `size` viewport into `png`, as RGBA, with the ghost band at the
+/// bottom painted over.
 ///
 /// # Errors
 ///
@@ -143,13 +179,47 @@ pub fn screenshot(
         );
     }
     // Chrome writes RGB; the comparisons are in RGBA, so store it that way.
-    shot.to_rgba8().save(png)?;
+    let mut shot = shot.to_rgba8();
+    // Chrome's ghost band is in every picture and moves from run to run, so paint over it
+    // before the picture is stored or compared.
+    repair(&mut shot);
+    shot.save(png)?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::Rgba;
+
+    #[test]
+    fn the_repair_paints_the_band_over() {
+        let height = 40_u32;
+        let source = height - GHOST_ROWS - 1;
+        let mut picture = RgbaImage::from_fn(4, height, |_, y| {
+            Rgba([u8::try_from(y).unwrap_or(0), 0, 0, 255])
+        });
+        repair(&mut picture);
+        let row = [u8::try_from(source).unwrap_or(0), 0, 0, 255];
+        for y in source + 1..height {
+            assert_eq!(
+                picture.get_pixel(0, y).0,
+                row,
+                "row {y} is a copy of the row above the band"
+            );
+        }
+        assert_eq!(picture.get_pixel(0, source).0, row, "the row is kept");
+    }
+
+    #[test]
+    fn a_picture_shorter_than_the_band_is_left_alone() {
+        let mut picture = RgbaImage::from_fn(2, GHOST_ROWS, |_, y| {
+            Rgba([u8::try_from(y).unwrap_or(0), 0, 0, 255])
+        });
+        let before = picture.clone();
+        repair(&mut picture);
+        assert_eq!(picture, before);
+    }
 
     #[test]
     fn a_profile_is_removed_when_dropped() {

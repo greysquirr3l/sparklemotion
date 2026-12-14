@@ -75,30 +75,61 @@ than hidden behind a wider tolerance.
 
 ## The reference that moved
 
-The Chrome reference for `recipes/collapsing-header-scroll-100.html` was not reproducible: the
-page came out two different ways, and the two renderings took turns being the one that was
-kept. They differ by 44 906 pixels, with a peak difference of 65 535 - the whole range - so
-they are two pictures of two different pages rather than one picture drawn twice.
+Two things made a Chrome reference move: a scroll the harness staged the wrong way, and a band
+Chrome paints over the bottom of every screenshot.
 
-**Why.** Chrome's compositor animates a programmatic scroll towards the offset the script
-sets, and a scroll-driven animation samples the offset the compositor has, not the one the
-script asked for. The scroll was set once the page had loaded, after Chrome's first frame, so
-the animation read an offset a little short of the 100 the page asked for: the app bar's
-colour came out `rgb(234,239,246)` instead of `rgb(233,238,246)`, one 255th off, and the
-content sat a fraction of a pixel from where it should, which flips the edge of every Ahem
-glyph. Which of the two renderings the reference happened to be decided the reftest: against
-one of them ohmy is 247 pixels away and the fixture passes, against the other it is 44 810
-pixels away and the fixture fails, against a tolerance of 20 000 pixels and a maximum
-difference of 24.
+### The scroll
 
-**A second cause.** The app bar's collapse shrinks the scroller's scroll range, and a browser
-clamps the scroll offset when the range shrinks under it, while ohmy does not. The offset the
-page asks for is therefore reachable in ohmy and not in Chrome; the harness's
+A recipe page that is scrolled is put into that state by a script: it sets the scroll offset the
+page asks for, on the container the page names. The first version of that script set the scroll
+while the page was still parsing, before Chrome's first frame, because Chrome's compositor
+animates a programmatic scroll towards the offset the script sets and a scroll-driven animation
+samples the offset the compositor has rather than the one the script asked for.
+
+Setting the scroll while the page parses is worse than the problem it solved. The container's
+scroll range is not the one it will have: the app bar collapses as the page scrolls and the
+content it sits on shrinks with it, so a range that is not final clamps the offset. A scroll of
+100 pixels landed on an offset of 12, and which frame the picture was taken in decided whether
+the reference was the page scrolled to 100 or the page scrolled to 12.
+
+The script now sets the scroll when the page has loaded, when the layout is final, and it sets
+`scroll-behavior: auto` on the container first, so the scroll is where it was put rather than
+an animation towards it. The offset is the one the page asked for, the picture does not depend
+on which frame it was taken in, and the collapsing header's reference holds: `chrome_refs`
+writes it, and the reftest that takes it twice finds the same picture twice.
+
+**A second cause, still there.** The app bar's collapse shrinks the scroller's scroll range,
+and a browser clamps the scroll offset when the range shrinks under it, while ohmy does not.
+The offset the page asks for is therefore reachable in ohmy and not in Chrome; the harness's
 `.harness-spacer` is what keeps it reachable in both.
 
-**The fix.** The scroll is now set while the page is still parsing, before Chrome's first
-frame, so the compositor starts at the offset asked for and the animation samples it whole.
-The guides are untouched: the change is in the script the harness writes.
+### The band
+
+Every headless Chrome screenshot has a band at the bottom: a copy of the page's top painted
+over the last rows of the window. It is in every picture, its height moves from run to run, and
+it is not part of the page. It is what made fifteen of the twenty-four references
+unreproducible: two shots of one page differed by a thousand to three thousand pixels, all of
+them in the band, with differences of the full 255. The band is always at the bottom of the
+window and always a copy of the top of the page, so on a page whose bottom holds a line of
+text the two shots differ by exactly that line, and on a page whose bottom is empty they differ
+by nothing at all. Bands of 3, 4, 14, 16, 23 and 27 rows have been seen.
+
+No flag removes it. `--disable-gpu`, `--disable-features=SkiaGraphite`, `--disable-lcd-text`,
+`--disable-gpu-compositing`, `--headless=old`, `--deterministic-mode` and a longer
+`--virtual-time-budget` each fixed one page and not the others. The harness repairs the
+picture instead: the row above the band is copied down over the last thirty-two rows
+(`chrome::repair`), and the rows it covers are left out of the comparison
+(`compare::compare_above`). Two shots of one page then agree, and a reference is a picture of
+the page rather than a picture of the page and a band.
+
+Thirty-two rows is the tallest band seen, twenty-seven, with room for one that grows. A band
+taller than that shows: the two shots of such a page still differ, and `chrome_refs` names the
+page instead of writing a reference that moves.
+
+The cost is that the last thirty-two rows of a Chrome picture are not compared: they hold a
+copy of the row above rather than what Chrome drew there. For these pages that row is the
+background or the page's own edge, so little is lost, and the alternative, a reference that
+moves, costs the comparison altogether.
 
 **The guard.** `chrome_refs` shoots every page twice and writes a reference only when the two
 pictures agree; the pages Chrome draws two ways are named in the run and the run fails.

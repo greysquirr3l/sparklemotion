@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result};
 use image::RgbaImage;
 
-use crate::compare::{Difference, RENDERER_NOISE, compare, diff_image};
+use crate::chrome::GHOST_ROWS;
+use crate::compare::{Difference, RENDERER_NOISE, compare, compare_above, diff_image_above};
 use crate::fixture::{Fixture, Kind};
 use crate::paint::PaintScene;
 use crate::render::{Renderer, Route};
@@ -142,15 +143,17 @@ fn verdict(
     mismatch: bool,
     settings: &Settings,
 ) -> Result<Verdict> {
-    let floor = match fixture.kind {
-        Kind::Chrome { png: _ } | Kind::Recipe { png: _, state: _ } => RENDERER_NOISE,
+    // Chrome's ghost band covers the last rows of its pictures, so those rows are left out
+    // of the comparison: they are not part of the page.
+    let (floor, skipped) = match fixture.kind {
+        Kind::Chrome { png: _ } | Kind::Recipe { png: _, state: _ } => (RENDERER_NOISE, GHOST_ROWS),
         Kind::Wpt {
             reference: _,
             mismatch: _,
         }
-        | Kind::Paint { png: _ } => 0,
+        | Kind::Paint { png: _ } => (0, 0),
     };
-    let verdict = match compare(actual, expected, floor) {
+    let verdict = match compare_above(actual, expected, floor, skipped) {
         Ok(d) if mismatch && !d.within(fixture.tolerance) => Verdict::Pass,
         Ok(_) if mismatch => Verdict::Fail("renders the same as its mismatch reference".into()),
         Ok(d) if d.within(fixture.tolerance) => Verdict::Pass,
@@ -160,13 +163,15 @@ fn verdict(
     if verdict != Verdict::Pass
         && let Some(dir) = &settings.diffs
     {
-        write_evidence(dir, &fixture.id, actual, expected)?;
+        write_evidence(dir, &fixture.id, actual, expected, skipped)?;
     }
     Ok(verdict)
 }
 
 /// Writes `<id>.actual.png`, `<id>.expected.png` and `<id>.diff.png` into `dir`, with the
 /// id's `/` turned into `__` so every file lands in one flat directory.
+///
+/// The diff leaves out the bottom `skipped` rows, the ones the comparison left out.
 ///
 /// # Errors
 ///
@@ -176,13 +181,14 @@ pub fn write_evidence(
     id: &str,
     actual: &RgbaImage,
     expected: &RgbaImage,
+    skipped: u32,
 ) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let stem = id.replace('/', "__");
     for (suffix, image) in [
         ("actual", actual.clone()),
         ("expected", expected.clone()),
-        ("diff", diff_image(actual, expected)),
+        ("diff", diff_image_above(actual, expected, skipped)),
     ] {
         let path = dir.join(format!("{stem}.{suffix}.png"));
         image

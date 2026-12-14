@@ -112,31 +112,33 @@ impl State {
 
     /// The JavaScript that puts a page into this state, for the Chrome reference.
     ///
-    /// The scroll steps run while the page is still parsing, before Chrome's first frame; the
-    /// other steps run when the page has loaded.
-    ///
-    /// A scroll has to be set before the first frame. Chrome's compositor animates its scroll
-    /// offset towards the offset the script sets, and a scroll-driven animation samples the
-    /// offset the compositor has, not the one the script asked for. A scroll set after the
-    /// first frame is therefore sampled a little short of where it was set, and how short
-    /// depends on which frame the picture is taken in: the same page comes out two different
-    /// ways. Set before the first frame, the compositor starts at the offset asked for and the
-    /// animation samples it whole.
-    ///
-    /// The other steps need the page to have loaded, so the elements they name exist and the
+    /// Every step runs when the page has loaded: the elements they name exist by then, and the
     /// layout they are measured against is the final one.
+    ///
+    /// A scroll is made instant before it is set. Chrome's compositor animates a programmatic
+    /// scroll towards the offset the script sets, and a scroll-driven animation samples the
+    /// offset the compositor has, not the one the script asked for: a scroll that is animated
+    /// lands a little short of where it was set, and how short depends on which frame the
+    /// picture is taken in, so the same page comes out two different ways. With the behaviour
+    /// set to `auto` the scroll is where it was put.
+    ///
+    /// The scroll is set once the page has loaded rather than while it is still parsing. A
+    /// scroll set while the page parses is clamped by the scroll range the container has at
+    /// that moment, which is not the range it has when the picture is taken, so the page is
+    /// not scrolled as far as it was asked to be. Set after the load, the range is the final
+    /// one and the offset is the one asked for.
     #[must_use]
     pub fn script(&self) -> String {
-        let mut scroll = String::new();
         let mut body = String::new();
         // Writing to a String cannot fail, so the result of each write is ignored.
         for step in &self.steps {
             match step {
                 Step::Scroll { selector, offset } => {
                     let _ignored = write!(
-                        scroll,
+                        body,
                         "var el = document.querySelector({});\n\
-                         if (el) {{ el.getBoundingClientRect(); el.scrollTop = {}; }}\n",
+                         if (el) {{ el.getBoundingClientRect(); el.style.scrollBehavior = 'auto'; \
+                         el.scrollTop = {}; }}\n",
                         quote(selector),
                         offset
                     );
@@ -172,7 +174,6 @@ impl State {
              function run() {{\n{body}\n}}\n\
              if (document.readyState === 'complete') {{ run(); }}\n\
              else {{ window.addEventListener('load', run); }}\n\
-             {scroll}\
              }})();\n"
         )
     }
@@ -348,6 +349,34 @@ mod tests {
         assert!(script.contains(r#"el.value = "x""#), "{script}");
         assert!(script.contains("el.showPopover()"), "{script}");
         assert!(script.contains("addEventListener('load'"), "{script}");
+    }
+
+    #[test]
+    fn the_scroll_is_made_instant_and_waited_for() {
+        let state = State::parse("scroll:.scroller=50").expect("reads");
+        let script = state.script();
+        assert!(
+            script.contains("el.style.scrollBehavior = 'auto'"),
+            "the scroll is not animated: {script}"
+        );
+        assert!(
+            script.contains("addEventListener('load', run)"),
+            "the page is waited for: {script}"
+        );
+        // The scroll is set by the function the load event calls, and by nothing else: the
+        // layout is final by then, so the offset is the one the page asked for.
+        let run = script
+            .split_once("function run() {")
+            .expect("the run function")
+            .1;
+        let body = run
+            .split_once("\n}")
+            .expect("the body of the run function")
+            .0;
+        assert!(
+            body.contains("el.scrollTop = 50"),
+            "the scroll is set when the page has loaded: {script}"
+        );
     }
 
     #[test]

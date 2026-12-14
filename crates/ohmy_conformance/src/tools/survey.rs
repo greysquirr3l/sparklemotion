@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use image::RgbaImage;
-use ohmy_conformance::chrome::{self, Profile};
-use ohmy_conformance::compare::{RENDERER_NOISE, compare, diff_image};
+use ohmy_conformance::chrome::{self, GHOST_ROWS, Profile};
+use ohmy_conformance::compare::{RENDERER_NOISE, compare_above, diff_image_above};
 use ohmy_conformance::fixture::page_size;
 use ohmy_conformance::render::Renderer;
 use ohmy_conformance::survey::{
@@ -126,10 +126,10 @@ fn survey(args: &Args, renderer: &mut Renderer, profile: &Profile, page: &Path) 
                 Ok(None) => Verdict::NoChrome,
                 Ok(Some(chrome)) => {
                     side_by_side(&ohmy, &chrome).save(out("sbs"))?;
-                    match compare(&ohmy, &chrome, RENDERER_NOISE) {
+                    match compare_above(&ohmy, &chrome, RENDERER_NOISE, GHOST_ROWS) {
                         Err(mismatch) => Verdict::SizeMismatch(mismatch.to_string()),
                         Ok(difference) => {
-                            diff_image(&ohmy, &chrome).save(out("diff"))?;
+                            diff_image_above(&ohmy, &chrome, GHOST_ROWS).save(out("diff"))?;
                             Verdict::Diff {
                                 percent: percent_of(difference.pixels, size),
                                 max: difference.max_difference,

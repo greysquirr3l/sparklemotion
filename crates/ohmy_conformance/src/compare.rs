@@ -166,26 +166,87 @@ pub fn compare(
     Ok(difference)
 }
 
+/// Compares `actual` with `expected`, leaving out the bottom `skipped` rows of both.
+///
+/// The rows Chrome's ghost band covers are not part of the page, so they are not compared; the
+/// rows above them are. Skipping nothing compares the whole picture.
+///
+/// # Errors
+///
+/// Returns [`SizeMismatch`] when the images differ in size.
+///
+/// ```
+/// use image::{Rgba, RgbaImage};
+/// use ohmy_conformance::compare::compare_above;
+///
+/// let white = RgbaImage::from_pixel(4, 4, Rgba([255; 4]));
+/// let mut off = white.clone();
+/// off.put_pixel(0, 3, Rgba([0, 0, 0, 255]));
+/// assert_eq!(compare_above(&off, &white, 0, 1).map(|d| d.pixels), Ok(0));
+/// assert_eq!(compare_above(&off, &white, 0, 0).map(|d| d.pixels), Ok(1));
+/// ```
+pub fn compare_above(
+    actual: &RgbaImage,
+    expected: &RgbaImage,
+    floor: u8,
+    skipped: u32,
+) -> Result<Difference, SizeMismatch> {
+    if actual.dimensions() != expected.dimensions() {
+        return Err(SizeMismatch {
+            actual: actual.dimensions(),
+            expected: expected.dimensions(),
+        });
+    }
+    let mut difference = Difference {
+        pixels: 0,
+        max_difference: 0,
+    };
+    let mut left = actual.height();
+    for (got, want) in actual.rows().zip(expected.rows()) {
+        if left <= skipped {
+            break;
+        }
+        left -= 1;
+        for (a, b) in got.zip(want) {
+            let d = channel_difference(*a, *b);
+            if d > floor {
+                difference.pixels += 1;
+                difference.max_difference = difference.max_difference.max(d);
+            }
+        }
+    }
+    Ok(difference)
+}
+
 /// A picture of where two images differ: the reference faded to a light grey, with differing
 /// pixels in red, brighter the larger the difference. Areas outside the smaller image are
 /// marked as differing.
 #[must_use]
 pub fn diff_image(actual: &RgbaImage, expected: &RgbaImage) -> RgbaImage {
+    diff_image_above(actual, expected, 0)
+}
+
+/// A picture of where two images differ, leaving out the bottom `skipped` rows.
+///
+/// The rows left out are drawn as the reference's own grey: nobody compared them, so they are
+/// not marked as differing.
+#[must_use]
+pub fn diff_image_above(actual: &RgbaImage, expected: &RgbaImage, skipped: u32) -> RgbaImage {
     let width = actual.width().max(expected.width());
     let height = actual.height().max(expected.height());
+    let bottom = height.saturating_sub(skipped);
     RgbaImage::from_fn(width, height, |x, y| {
         match (
             actual.get_pixel_checked(x, y),
             expected.get_pixel_checked(x, y),
         ) {
             (Some(got), Some(want)) => {
+                if y >= bottom {
+                    return faded(*want);
+                }
                 let difference = channel_difference(*got, *want);
                 if difference == 0 {
-                    let [red, green, blue, _] = want.0;
-                    let luma = (u16::from(red) + u16::from(green) + u16::from(blue)) / 3;
-                    // Fade towards white so the red stands out.
-                    let faded = u8::try_from(192 + luma / 4).unwrap_or(u8::MAX);
-                    Rgba([faded, faded, faded, 255])
+                    faded(*want)
                 } else {
                     Rgba([128_u8.saturating_add(difference / 2), 0, 0, 255])
                 }
@@ -193,6 +254,15 @@ pub fn diff_image(actual: &RgbaImage, expected: &RgbaImage) -> RgbaImage {
             _ => Rgba([255, 0, 255, 255]),
         }
     })
+}
+
+/// A pixel faded towards white, so the red of a difference stands out.
+fn faded(pixel: Rgba<u8>) -> Rgba<u8> {
+    let [red, green, blue, _] = pixel.0;
+    let luma = (u16::from(red) + u16::from(green) + u16::from(blue)) / 3;
+    // Fade towards white so the red stands out.
+    let faded = u8::try_from(192 + luma / 4).unwrap_or(u8::MAX);
+    Rgba([faded, faded, faded, 255])
 }
 
 #[cfg(test)]
@@ -249,6 +319,17 @@ mod tests {
             Ok(1),
             "the 2-level change is noise"
         );
+    }
+
+    #[test]
+    fn compare_above_leaves_the_bottom_rows_out() {
+        let a = RgbaImage::from_pixel(2, 4, Rgba([10; 4]));
+        let mut b = a.clone();
+        b.put_pixel(0, 3, Rgba([200; 4]));
+        assert_eq!(compare_above(&b, &a, 0, 1).map(|d| d.pixels), Ok(0));
+        assert_eq!(compare_above(&b, &a, 0, 0).map(|d| d.pixels), Ok(1));
+        assert_eq!(compare_above(&b, &a, 0, 4).map(|d| d.pixels), Ok(0));
+        assert!(compare_above(&RgbaImage::new(1, 1), &a, 0, 0).is_err());
     }
 
     #[test]
