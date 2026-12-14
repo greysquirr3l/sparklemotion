@@ -27,8 +27,8 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | effects | 4 | 14 | 28% | 0 |
 | filter-effects | 14 | 25 | 56% | 0 |
 | paint | 5 | 5 | 100% | 0 |
-| recipes | 6 | 10 | 60% | 0 |
-| **all** | 111 | 230 | 48% | 0 |
+| recipes | 7 | 10 | 70% | 0 |
+| **all** | 112 | 230 | 48% | 0 |
 
 ## Results
 
@@ -315,9 +315,9 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `recipes/collapsing-header-scroll-200.html` | pass |
 | `recipes/collapsing-header-scroll-50.html` | pass |
 | `recipes/collapsing-header.html` | pass |
-| `recipes/floating-label-input-controls.html` | fail: 28276 pixels differ, by up to 255 |
-| `recipes/floating-label-input-filled.html` | fail: 8674 pixels differ, by up to 190 |
-| `recipes/floating-label-input-focused.html` | fail: 6624 pixels differ, by up to 190 |
-| `recipes/floating-label-input.html` | fail: 5740 pixels differ, by up to 190 |
+| `recipes/floating-label-input-controls.html` | fail: 19184 pixels differ, by up to 255 |
+| `recipes/floating-label-input-filled.html` | fail: 289 pixels differ, by up to 51 |
+| `recipes/floating-label-input-focused.html` | fail: 224 pixels differ, by up to 52 |
+| `recipes/floating-label-input.html` | pass |
 | `recipes/split-button-open.html` | pass |
 | `recipes/split-button.html` | pass |

@@ -11,6 +11,7 @@ recipes/collapsing-header-scroll-100.html
 recipes/collapsing-header-scroll-200.html
 recipes/collapsing-header-scroll-50.html
 recipes/collapsing-header.html
+recipes/floating-label-input.html
 recipes/split-button-open.html
 recipes/split-button.html
 wpt/css/compositing/isolation/isolation-establishes-stacking-context.html
