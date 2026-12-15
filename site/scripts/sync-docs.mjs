@@ -23,13 +23,21 @@ const PAGES = [
   { source: 'scroll-snap.md', target: 'guides/scroll-snap.md', title: 'Scroll snapping' },
 ];
 
-/** The site's path for a document that is pulled in, so the links between them work. */
-const sitePath = Object.fromEntries(
-  PAGES.map(({ target }) => [
-    target.replace(/\.md$/, ''),
-    '/sparklemotion/' + target.replace(/\.md$/, '/') + '/',
-  ]),
-);
+/**
+ * The site's path for a document that is pulled in, so the links between them work.
+ *
+ * A document links to its siblings by the name of the file in docs/, and that is not
+ * the name the site gives the page: docs/css-support-matrix.md is the site's
+ * guides/css-support. Both names are here, so either one is rewritten.
+ */
+const sitePath = new Map();
+for (const { source, target } of PAGES) {
+  const path = '/sparklemotion/' + target.replace(/\.md$/, '') + '/';
+  for (const name of [source, target.split('/').pop()]) {
+    sitePath.set(name, path);
+    sitePath.set(name.replace(/\.md$/, ''), path);
+  }
+}
 
 /** The first paragraph of a document, which becomes its description. */
 function description(body) {
@@ -45,14 +53,19 @@ function description(body) {
   return "'" + cut.replace(/'/g, "''") + "'";
 }
 
-/** A document's own links, rewritten to the site's paths. */
+/**
+ * A document's own links, rewritten to the site's paths.
+ *
+ * An image is left alone, and a link that names no document here is left alone too:
+ * it is either a link to the repository or a link to something the document itself
+ * defines.
+ */
 function links(body) {
-  let out = body;
-  for (const [slug, path] of Object.entries(sitePath)) {
-    const name = slug.split('/').pop();
-    out = out.replaceAll('](' + name + ')', '](' + path + ')');
-  }
-  return out;
+  return body.replace(/(?<!!)\]\(([^)#\s]+)(#[^)]*)?\)/g, (match, name, anchor) => {
+    const path = sitePath.get(name);
+    if (path === undefined) return match;
+    return '](' + path + (anchor === undefined ? '' : anchor) + ')';
+  });
 }
 
 let written = 0;
@@ -80,6 +93,22 @@ for (const page of PAGES) {
   await mkdir(dirname(target), { recursive: true });
   await writeFile(target, front + links(body));
   written += 1;
+}
+
+// A link to a sibling document that was not rewritten would be a dead link on the
+// site, and a dead link in a documentation site is a lie about where a thing is.
+// The build stops instead of shipping it.
+const dead = [];
+for (const page of PAGES) {
+  const file = join(site, 'src', 'content', 'docs', page.target);
+  const body = await readFile(file, 'utf8');
+  for (const [, name] of body.matchAll(/(?<!!)\]\(([^)#\s]+)\)/g)) {
+    if (!name.endsWith('.md') || name.includes('://') || name.startsWith('/')) continue;
+    dead.push(page.target + ' -> ' + name);
+  }
+}
+if (dead.length > 0) {
+  throw new Error('links to a document that was not rewritten:\n  ' + dead.join('\n  '));
 }
 
 console.log('synced ' + written + ' documents from docs/');
