@@ -4,6 +4,7 @@
     reason = "inline CSS such as `a{height:1px}` looks like a format argument"
 )]
 
+mod controls;
 mod fonts;
 #[cfg(feature = "serde")]
 mod golden;

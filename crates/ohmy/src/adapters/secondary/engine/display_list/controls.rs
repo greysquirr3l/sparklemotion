@@ -1,11 +1,14 @@
 //! The native look of check boxes, radio buttons and range sliders.
 //!
 //! The engine lays these controls out but paints nothing for them, so the builder draws their
-//! platform-neutral look inside the content box: a box or circle with a check or dot in
-//! `accent-color` when checked, and a track with a thumb for a range. `appearance: none` turns
-//! the look off, leaving what the author's CSS paints. `accent-color` is read from the property
-//! the CSS shim moves it to (`--ohmy-accent-color`), which is registered as a colour so it reads
-//! back computed.
+//! look inside the content box. `appearance: none` turns the look off, leaving what the
+//! author's CSS paints. `accent-color` is read from the property the CSS shim moves it to
+//! (`--ohmy-accent-color`), which is registered as a colour so it reads back computed.
+//!
+//! The shapes are Chrome's own: the measurements come from Chrome's rendering of the controls,
+//! and Chrome draws them the same way on macOS and on Linux, so a page with a check box in it
+//! looks the same in ohmy as in Chrome. Chrome paints the inside of a check box and of a radio
+//! button white, whatever colour the page is, and so does the engine.
 
 use blitz_dom::{Node, local_name};
 
@@ -14,7 +17,9 @@ use crate::domain::fill::{Fill, FillItem};
 use crate::domain::geometry::{CornerRadii, Point, Px, Radius, Rect, RoundedRect};
 use crate::domain::ids::NodeId;
 use crate::domain::item::DisplayItem;
-use crate::domain::path::{LineCap, LineJoin, Path, PathCommand, PathItem, PathPaint, Stroke};
+use crate::domain::path::{
+    FillRule, LineCap, LineJoin, Path, PathCommand, PathItem, PathPaint, Stroke,
+};
 
 use super::Ctx;
 use super::geometry::BoxGeom;
@@ -32,8 +37,18 @@ fn outline() -> Rgba {
     Rgba::srgb8(0x76, 0x76, 0x76, 0xff)
 }
 
+/// The track of a slider, and the line that bounds it.
 fn track() -> Rgba {
-    Rgba::srgb8(0xd9, 0xd9, 0xd9, 0xff)
+    Rgba::srgb8(0xef, 0xef, 0xef, 0xff)
+}
+
+fn track_edge() -> Rgba {
+    Rgba::srgb8(0xb2, 0xb2, 0xb2, 0xff)
+}
+
+/// The line that bounds the part of a slider's track that is filled.
+fn filled_edge() -> Rgba {
+    Rgba::srgb8(0x5b, 0x6a, 0x83, 0xff)
 }
 
 /// A computed colour as `rgb(r, g, b)` or `rgba(r, g, b, a)`.
@@ -41,8 +56,8 @@ pub(super) fn parse_rgb(text: &str) -> Option<Rgba> {
     let inner = text
         .trim()
         .strip_prefix("rgba(")
-        .or_else(|| text.trim().strip_prefix("rgb("))?
-        .strip_suffix(')')?;
+        .or_else(|| text.trim().strip_prefix("rgb("))?;
+    let inner = inner.strip_suffix(')')?;
     let parts: Vec<f32> = inner
         .split(',')
         .map(|p| p.trim().parse::<f32>().ok())
@@ -113,26 +128,69 @@ fn square(content: Rect) -> Rect {
     )
 }
 
+/// A circle, as the path that draws one: four curves, each a quarter of the circle.
+fn circle(centre: Point, radius: f32) -> Path {
+    // The control point of a quarter circle drawn as a curve: four thirds of the difference
+    // between the radius and the chord.
+    const K: f32 = 0.552_284_8;
+    let (x, y) = (centre.x.0, centre.y.0);
+    let (kx, ky) = (radius * K, radius * K);
+    let p = |x: f32, y: f32| Point::new(Px(x), Px(y));
+    Path {
+        commands: vec![
+            PathCommand::MoveTo(p(x + radius, y)),
+            PathCommand::CubicTo(
+                p(x + radius, y + ky),
+                p(x + kx, y + radius),
+                p(x, y + radius),
+            ),
+            PathCommand::CubicTo(
+                p(x - kx, y + radius),
+                p(x - radius, y + ky),
+                p(x - radius, y),
+            ),
+            PathCommand::CubicTo(
+                p(x - radius, y - ky),
+                p(x - kx, y - radius),
+                p(x, y - radius),
+            ),
+            PathCommand::CubicTo(
+                p(x + kx, y - radius),
+                p(x + radius, y - ky),
+                p(x + radius, y),
+            ),
+            PathCommand::Close,
+        ],
+    }
+}
+
+/// A check box, as Chrome draws it: a rounded square in the accent colour with a tick in it
+/// when the box is checked.
+///
+/// The measurements are Chrome's, in the fraction of the box's side they hold: the corners are
+/// turned by an eighth of the side, and the tick runs through the three points of the box that
+/// Chrome's own drawing runs through.
 fn checkbox(ctx: &mut Ctx<'_>, id: NodeId, area: Rect, checked: bool, accent: Rgba) {
+    let side = area.size.width.0.min(area.size.height.0);
     if checked {
-        fill(ctx, id, rounded(area, 3.0), accent);
+        fill(ctx, id, rounded(area, side * 0.154), accent);
         let at = |fx: f32, fy: f32| {
             Point::new(
-                Px(area.origin.x.0 + area.size.width.0 * fx),
-                Px(area.origin.y.0 + area.size.height.0 * fy),
+                Px(area.origin.x.0 + side * fx),
+                Px(area.origin.y.0 + side * fy),
             )
         };
         ctx.emit(DisplayItem::Path(PathItem {
             node: id,
             path: Path {
                 commands: vec![
-                    PathCommand::MoveTo(at(0.22, 0.52)),
-                    PathCommand::LineTo(at(0.42, 0.72)),
-                    PathCommand::LineTo(at(0.78, 0.3)),
+                    PathCommand::MoveTo(at(0.242, 0.542)),
+                    PathCommand::LineTo(at(0.381, 0.731)),
+                    PathCommand::LineTo(at(0.762, 0.246)),
                 ],
             },
             paint: PathPaint::Stroke(Stroke {
-                width: Px((area.size.width.0 * 0.14).max(1.5)),
+                width: Px(side * 0.155),
                 fill: Fill::Solid(white()),
                 dashes: Vec::new(),
                 cap: LineCap::Round,
@@ -140,20 +198,62 @@ fn checkbox(ctx: &mut Ctx<'_>, id: NodeId, area: Rect, checked: bool, accent: Rg
             }),
         }));
     } else {
-        fill(ctx, id, rounded(area, 3.0), outline());
-        fill(ctx, id, rounded(inset(area, 1.0), 2.0), white());
+        // An empty box: the grey of the border round it, and the white of the control inside
+        // it. The turn of the corner is a pixel smaller inside, so that the two corners share
+        // a centre.
+        fill(ctx, id, rounded(area, side * 0.154), outline());
+        fill(
+            ctx,
+            id,
+            rounded(inset(area, 1.0), side * 0.154 - 1.0),
+            white(),
+        );
     }
 }
 
+/// A radio button, as Chrome draws it: a white inside, a ring round it, and a filled dot in
+/// the ring when the button is checked.
 fn radio(ctx: &mut Ctx<'_>, id: NodeId, area: Rect, checked: bool, accent: Rgba) {
-    let half = area.size.width.0 / 2.0;
+    let side = area.size.width.0.min(area.size.height.0);
+    let centre = Point::new(
+        Px(area.origin.x.0 + side / 2.0),
+        Px(area.origin.y.0 + side / 2.0),
+    );
+    // The inside of the button is white, as Chrome paints it: the page's own colour does not
+    // show through the ring. The disc reaches a little past the ring's inner edge, so that
+    // the ring covers the edge of it.
+    ctx.emit(DisplayItem::Path(PathItem {
+        node: id,
+        path: circle(centre, side * 0.4585),
+        paint: PathPaint::Fill {
+            fill: Fill::Solid(white()),
+            rule: FillRule::NonZero,
+        },
+    }));
+    // The ring is a line round a circle a little smaller than the button, so that the white
+    // inside it shows through.
+    ctx.emit(DisplayItem::Path(PathItem {
+        node: id,
+        path: circle(centre, side * 0.4585),
+        paint: PathPaint::Stroke(Stroke {
+            width: Px(side * 0.0646),
+            fill: Fill::Solid(if checked { accent } else { outline() }),
+            dashes: Vec::new(),
+            cap: LineCap::Butt,
+            join: LineJoin::Miter,
+        }),
+    }));
     if checked {
-        fill(ctx, id, rounded(area, half), accent);
-        let dot = inset(area, area.size.width.0 * 0.3);
-        fill(ctx, id, rounded(dot, dot.size.width.0 / 2.0), white());
-    } else {
-        fill(ctx, id, rounded(area, half), outline());
-        fill(ctx, id, rounded(inset(area, 1.0), half - 1.0), white());
+        // The dot in the ring, drawn as the circle it is: a filled shape with a corner radius
+        // of its own is not round enough, and the button is a circle.
+        ctx.emit(DisplayItem::Path(PathItem {
+            node: id,
+            path: circle(centre, side * 0.2992),
+            paint: PathPaint::Fill {
+                fill: Fill::Solid(accent),
+                rule: FillRule::NonZero,
+            },
+        }));
     }
 }
 
@@ -177,28 +277,54 @@ fn range_fraction(node: &Node) -> f32 {
     }
 }
 
+/// A slider, as Chrome draws it: a track across the control, the part of the track up to the
+/// thumb filled with the accent colour, and the thumb on it.
+///
+/// The track is half as tall as the control and a pixel in from its edges, the filled part is
+/// bounded by a darker line, and the thumb is a circle a little smaller than the control's
+/// height.
 fn range(ctx: &mut Ctx<'_>, node: &Node, id: NodeId, content: Rect, accent: Rgba) {
-    let thumb = content.size.height.0.clamp(8.0, 16.0);
-    let height = 4.0_f32;
-    let y = content.origin.y.0 + (content.size.height.0 - height) / 2.0;
-    let left = content.origin.x.0 + thumb / 2.0;
-    let width = (content.size.width.0 - thumb).max(0.0);
-    let x = left + width * range_fraction(node);
-    let bar = Rect::from_xywh(left, y, width, height);
-    fill(ctx, id, rounded(bar, 2.0), track());
+    let height = content.size.height.0;
+    let thumb = height - 2.0;
+    let track_height = height / 2.0;
+    let y = content.origin.y.0 + (height - track_height) / 2.0;
+    let left = content.origin.x.0 + 1.0;
+    let width = (content.size.width.0 - 2.0).max(0.0);
+    let track_rect = Rect::from_xywh(left, y, width, track_height);
+    // The track: a line round it, and the pale grey of the track inside the line.
     fill(
         ctx,
         id,
-        rounded(Rect::from_xywh(left, y, x - left, height), 2.0),
+        rounded(track_rect, track_height / 2.0),
+        track_edge(),
+    );
+    fill(
+        ctx,
+        id,
+        rounded(inset(track_rect, 1.0), (track_height - 2.0) / 2.0),
+        track(),
+    );
+    // The thumb's place on the track: the value's share of the track the thumb may travel.
+    let travel = (width - thumb).max(0.0);
+    let x = left + thumb / 2.0 + travel * range_fraction(node);
+    // The filled part of the track, up to the thumb.
+    let filled = Rect::from_xywh(left, y, (x - left).max(0.0), track_height);
+    fill(ctx, id, rounded(filled, track_height / 2.0), filled_edge());
+    fill(
+        ctx,
+        id,
+        rounded(inset(filled, 1.0), (track_height - 2.0) / 2.0),
         accent,
     );
-    let knob = Rect::from_xywh(
-        x - thumb / 2.0,
-        content.origin.y.0 + (content.size.height.0 - thumb) / 2.0,
-        thumb,
-        thumb,
-    );
-    fill(ctx, id, rounded(knob, thumb / 2.0), accent);
+    let knob = Point::new(Px(x), Px(content.origin.y.0 + height / 2.0));
+    ctx.emit(DisplayItem::Path(PathItem {
+        node: id,
+        path: circle(knob, height * 0.4625),
+        paint: PathPaint::Fill {
+            fill: Fill::Solid(accent),
+            rule: FillRule::NonZero,
+        },
+    }));
 }
 
 /// Paints the native look of `node` when it is a check box, radio button or range input and
@@ -264,8 +390,9 @@ pub(super) fn paint(ctx: &mut Ctx<'_>, node: &Node, geom: &BoxGeom, id: NodeId) 
 
 #[cfg(test)]
 mod tests {
-    use super::parse_rgb;
+    use super::{circle, parse_rgb};
     use crate::domain::color::Rgba;
+    use crate::domain::geometry::{Point, Px};
 
     #[test]
     fn computed_colours_parse() {
@@ -278,5 +405,29 @@ mod tests {
             Some(Rgba::srgb8(0, 0, 255, 128))
         );
         assert_eq!(parse_rgb("auto"), None);
+    }
+
+    #[test]
+    fn a_circle_is_a_path_that_starts_and_ends_where_it_should() {
+        let path = circle(Point::new(Px(5.0), Px(7.0)), 3.0);
+        let points: Vec<_> = path
+            .commands
+            .iter()
+            .filter_map(|command| match command {
+                crate::domain::path::PathCommand::MoveTo(p)
+                | crate::domain::path::PathCommand::CubicTo(_, _, p) => Some(*p),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            points.first().copied(),
+            Some(Point::new(Px(8.0), Px(7.0))),
+            "the circle starts at its right"
+        );
+        assert_eq!(
+            points.last().copied(),
+            Some(Point::new(Px(8.0), Px(7.0))),
+            "and comes back to it"
+        );
     }
 }
