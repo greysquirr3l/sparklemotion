@@ -144,7 +144,7 @@ fn a_radio_button_is_a_ring_with_a_dot_in_it() {
     assert_eq!(paths.len(), 3, "the white inside, the ring and the dot");
     // The inside is white, as Chrome paints it: the page's own colour does not show through
     // the ring.
-    let PathPaint::Fill { fill, .. } = &paths[0].paint else {
+    let PathPaint::Fill { fill, rule: _ } = &paths[0].paint else {
         panic!("the inside is a fill");
     };
     assert_eq!(
@@ -165,7 +165,7 @@ fn a_radio_button_is_a_ring_with_a_dot_in_it() {
         6,
         "the ring is a circle: four curves round a centre"
     );
-    let PathPaint::Fill { fill, .. } = &paths[2].paint else {
+    let PathPaint::Fill { fill, rule: _ } = &paths[2].paint else {
         panic!("the dot is a fill");
     };
     assert_eq!(*fill, Fill::Solid(Rgba::srgb8(0x41, 0x5f, 0x91, 255)));
@@ -179,7 +179,7 @@ fn an_empty_radio_button_is_a_grey_ring_round_white() {
     );
     let paths = paths(&b);
     assert_eq!(paths.len(), 2, "the white inside and the ring");
-    let PathPaint::Fill { fill, .. } = &paths[0].paint else {
+    let PathPaint::Fill { fill, rule: _ } = &paths[0].paint else {
         panic!("the inside is a fill");
     };
     assert_eq!(
@@ -217,7 +217,7 @@ fn a_slider_is_a_track_with_a_thumb_on_it() {
     );
     let paths = paths(&b);
     assert_eq!(paths.len(), 1, "the thumb");
-    let PathPaint::Fill { fill, .. } = &paths[0].paint else {
+    let PathPaint::Fill { fill, rule: _ } = &paths[0].paint else {
         panic!("the thumb is a fill");
     };
     assert_eq!(
