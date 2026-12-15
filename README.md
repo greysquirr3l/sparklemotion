@@ -1,0 +1,123 @@
+# Sparklemotion
+
+Desktop UI for Rust, from HTML and CSS, painted by GPUI.
+
+There are two ways to write the interface, and an app can mix them.
+
+**Native mode.** An `html!` macro writes GPUI elements in HTML-like syntax. It
+lowers to GPUI's builder calls at compile time: there is no virtual DOM, no CSS
+runtime and no method registry, so the compiler decides whether every call is
+valid.
+
+**Document mode.** Real HTML and real CSS, laid out by a Rust engine (Blitz's DOM
+and layout, Stylo's cascade, Parley's text) and painted by GPUI. A document is a
+GPUI element, so it sits beside native elements in the same frame, and it can hold
+a live GPUI view in a slot that CSS lays out.
+
+## The names
+
+The project is Sparklemotion. The crate is still `ohmy` and the repository is
+still `gpui_ohmy`. The rename has not reached either yet, so the code says
+`ohmy` and the prose says Sparklemotion.
+
+## A document in a window
+
+```rust
+use gpui::{App, Bounds, WindowBounds, WindowOptions, px, size};
+use ohmy::adapters::primary::document::HtmlDocument;
+
+const PAGE: &str = r#"<!doctype html>
+<html>
+  <body>
+    <main>
+      <h1>Hello from Sparklemotion</h1>
+      <p>The engine laid this page out and GPUI painted it.</p>
+    </main>
+  </body>
+</html>"#;
+
+const STYLE: &str = r"
+html, body { margin: 0; }
+body { font: 15px/1.5 system-ui, sans-serif; padding: 24px; }
+h1 { font-size: 24px; margin: 0 0 8px; }
+";
+
+fn main() {
+    gpui_platform::application().run(|cx: &mut App| {
+        let page = HtmlDocument::new(PAGE, STYLE, cx).expect("the document parses");
+        let bounds = Bounds::centered(None, size(px(800.0), px(520.0)), cx);
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            },
+            |_window, cx| cx.new(|_| page),
+        )
+        .expect("the window opens");
+        cx.activate(true);
+    });
+}
+```
+
+The full example, with native elements around the document and the error handling
+it deserves, is `crates/ohmy/examples/document_basic.rs`.
+
+## The crate is not published yet
+
+The library is not on crates.io, so a clone and a path dependency is the way in:
+
+```toml
+[dependencies]
+ohmy = { path = "../gpui_ohmy/crates/ohmy", features = ["document"] }
+gpui = { package = "gpui-pre", version = "=0.3.15" }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15", features = ["font-kit"] }
+```
+
+GPUI has to be the same GPUI: the library hands out GPUI types, so an app on a
+different build of the GPUI family gets types that do not match. The repository
+pins one exact release, `0.3.15`, and `font-kit` is not optional in practice:
+without it GPUI installs a text system that draws no text and the window comes
+up blank. Rust 1.100.1 or newer.
+
+## What is in the repository
+
+| Path | What it is |
+| --- | --- |
+| `crates/ohmy` | The library: the macro, the engine adapter, the GPUI view. |
+| `crates/ohmy_macros` | The `html!` and `html_document!` macros. |
+| `crates/ohmy_conformance` | The reftest harness. Renders fixtures offscreen and compares them with Chrome. |
+| `docs/` | The documentation, starting at [docs/architecture.md](docs/architecture.md). |
+| `site/` | The documentation site (Astro and Starlight). |
+
+## How it is checked
+
+Every fixture is rendered offscreen and compared with a reference picture taken
+from headless Chrome. The differences are reported with pixel counts, and
+[docs/conformance.md](docs/conformance.md) is written by the test run, so it
+cannot drift from what the engine does. Where the engine differs from Chrome,
+the difference is written down rather than described away.
+
+Before a commit:
+
+```bash
+cargo fmt --all --check
+cargo build --workspace --all-targets --all-features
+cargo test --workspace --all-features
+cargo clippy --workspace --all-targets --all-features --locked
+cargo deny --all-features check
+```
+
+## Documentation
+
+The site in `site/` is the public face of these documents: the quickstart, the
+guides, and the pages an AI agent should read before changing anything. It is
+built from the documents in `docs/`, so the support matrix on the site is the
+same file the test generates.
+
+Start at [docs/architecture.md](docs/architecture.md) for how the engine is put
+together, and `site/src/content/docs/for-agents/working-agreement.md` for the
+rules this repository follows.
+
+## Licence
+
+MIT or Apache-2.0, at your option.
