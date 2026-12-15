@@ -1,0 +1,166 @@
+[package]
+name = "sparklemotion"
+description = "Render desktop UI with GPUI from an html! macro or from standards-based HTML and CSS documents."
+readme = "README.md"
+keywords = ["gpui", "html", "css", "ui", "desktop"]
+categories = ["gui", "rendering"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[features]
+default = []
+document = ["dep:regex", "dep:euclid", "dep:blitz-dom", "dep:blitz-html", "dep:blitz-traits", "dep:stylo_dom", "dep:stylo_static_prefs", "dep:libc", "dep:parley", "dep:cssparser", "dep:style", "dep:usvg", "dep:resvg"]
+raster-effects = ["dep:tiny-skia", "dep:rayon"]
+hot-reload = []
+serde = ["dep:serde"]
+
+[[example]]
+name = "document_basic"
+required-features = ["document"]
+
+# The three CSS guides in one window, as tabs.
+[[example]]
+name = "css_recipes"
+required-features = ["document"]
+
+[[example]]
+name = "hybrid_editor"
+required-features = ["document"]
+
+[[example]]
+name = "spike_coexist"
+required-features = ["document"]
+
+# Diagnostics for hostile input. They print what the engine did with a document that used
+# to crash the process, and are how a regression in the scans is noticed.
+[[example]]
+name = "probe_hostile"
+required-features = ["document"]
+
+[[example]]
+name = "probe_sweep"
+required-features = ["document"]
+
+# The Pattern Lab pages in one window, with their scripts re-created as typed Rust handlers.
+[[example]]
+name = "pattern_lab"
+path = "examples/pattern_lab/main.rs"
+required-features = ["document"]
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+gpui_platform = { workspace = true, features = ["test-support"] }
+trybuild = "1.0.125"
+serde_json = "1.0.154"
+# Property tests on stable. Already in Cargo.lock through gpui-pre test support.
+proptest = "1.12.0"
+# spike_paint only. Already in Cargo.lock through gpui-pre and blitz-dom, so it adds no crate
+# to the graph.
+harfrust = "0.12.0"
+# The performance benchmarks (benches/). Already in Cargo.lock through gpui-pre's
+# gpui-pre-bench-metrics, so it adds no crate to the graph.
+criterion = "0.8.2"
+
+# The performance benchmarks. They measure the engine, not a window, so they need no GPUI
+# runtime and no display; the harness runs them against a headless document.
+[[bench]]
+name = "document"
+harness = false
+required-features = ["document"]
+
+# The CPU rasteriser on the borders it draws for GPUI (benches/raster.rs).
+[[bench]]
+name = "raster"
+harness = false
+required-features = ["raster-effects"]
+
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dev-dependencies]
+# Heap profiling for the allocation tests (tests/*_alloc.rs, document_idle.rs).
+dhat = "0.3.3"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+gpui_wgpu = { package = "gpui-pre-wgpu", version = "=0.3.15" }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# Real CoreText shaping for the paint tests. Already in Cargo.lock through gpui-pre-platform.
+gpui_apple = { package = "gpui-pre-apple", version = "=0.3.15", features = ["font-kit"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFDictionary", "CFString"] }
+objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn", "CVBase"] }
+
+[lints]
+workspace = true
+
+[dependencies]
+gpui.workspace = true
+sparklemotion_macros = { version = "0.1.0", path = "../sparklemotion_macros" }
+# Blitz's default features minus `svg` (Sparklemotion draws SVG itself, see `usvg` below). With `svg` on, usvg resolves `<image href>` inside any SVG
+# the engine meets by calling Path::exists and std::fs::read on the path, with no allowlist,
+# which reads local files (and blocks on a FIFO). Blitz has no hook to replace that resolver, so
+# SVG stays off. Re-check this list when Blitz is bumped: a new default feature is not picked up.
+blitz-dom = { version = "=0.3.0-beta.4", optional = true, default-features = false, features = [
+    "floats",
+    "woff",
+    "accessibility",
+    "system-fonts",
+    "file-input",
+    "custom-widget",
+    "text-transform-icu",
+] }
+blitz-html = { version = "=0.3.0-beta.4", optional = true }
+blitz-traits = { version = "=0.3.0-beta.4", optional = true }
+stylo_dom = { version = "0.22.0", optional = true }
+# The version and features blitz-dom 0.3.0-beta.4 uses. layout_snapshot reads the inline layout
+# once per paragraph instead of once per span, which needs the line and run types.
+parley = { version = "=0.12.0", optional = true, default-features = false, features = ["std"] }
+# Pinned to the version already in Cargo.lock; it carries the Stylo preference that turns on :has().
+stylo_static_prefs = { version = "=0.22.0", optional = true }
+# Reads font files: the engine reads the family name, weight, style, colour tables and variation
+# axes of the fonts a display list uses, and the paint backend reads a face's cmap to check that
+# GPUI picked the same face. The version fontique 0.12 already uses, so it adds no crate to the lock
+# file. Not a blitz crate, so the native-only build may link it. Bounds-checked, which matters
+# because font bytes come from the document.
+read-fonts = "0.41.0"
+# The geometry types `blitz_dom::resolve_2d_transform` takes, to resolve an element's transform
+# from its computed style. The version Stylo and Blitz already use, so it adds no crate.
+euclid = { version = "=0.22.14", optional = true }
+# The tokenizer Stylo uses, at the version already in Cargo.lock. The CSS rewriting passes tokenize
+# with it so they edit only real number tokens and `@import` keywords.
+cssparser = { version = "=0.38.0", optional = true }
+# Matches `pattern` attributes in constraint validation. Linear time, so a hostile pattern cannot
+# blow up. The version already in Cargo.lock.
+regex = { version = "=1.13.2", optional = true }
+# Stylo (lib name `style`), the version and default features blitz-dom 0.3.0-beta.4 uses, so there is
+# one copy. The display list builder reads computed values: colours, gradients, shadows, filters.
+style = { package = "stylo", version = "=0.22.0", optional = true }
+# Decodes the image resources of a display list into GPUI's BGRA frames. The version and a
+# superset of these features are already in Cargo.lock through gpui-pre, so this adds no crate
+# to the tree.
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+# The CPU rasteriser for the paint GPUI cannot draw. tiny-skia is the version already in
+# Cargo.lock through resvg, so it adds no crate to the graph; the png-format feature it
+# enables by default is not wanted here, so it is off.
+tiny-skia = { version = "=0.12.0", optional = true, default-features = false, features = ["std", "simd"] }
+# Spreads a blur over cores on rayon's global pool, whose threads outlive the call: a blur that
+# started its own threads spent about as long starting them as blurring. The version gpui-pre links
+# through its sum tree, so it adds no crate.
+rayon = { version = "=1.12.0", optional = true }
+# Reads glyph outlines and advances at a run's variable-font axis values: the rasteriser draws text
+# from the outlines, and the paint backend checks that the face GPUI picked has the run's advances.
+# The version gpui-pre already links through usvg, on the same read-fonts as above, so it adds no
+# crate, not even to the native-only build. Not ttf-parser: 0.25 finds no outlines in macOS's San
+# Francisco.
+skrifa = { version = "=0.44.0", default-features = false, features = ["std"] }
+# SVG, parsed and drawn by Sparklemotion with options that read no files (see `engine/svg.rs`): the versions
+# gpui-pre already links, so they add no crate. Blitz's own SVG support stays off (above).
+usvg = { version = "=0.49.0", optional = true, default-features = false, features = ["text", "svgz"] }
+resvg = { version = "=0.49.0", optional = true, default-features = false, features = ["text", "raster-images"] }
+thiserror = "2.0.21"
+serde = { version = "1.0.228", optional = true, features = ["derive", "rc"] }
+
+# FileLoader opens with O_NONBLOCK | O_NOFOLLOW. Already in Cargo.lock through gpui-pre.
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2.191", optional = true }

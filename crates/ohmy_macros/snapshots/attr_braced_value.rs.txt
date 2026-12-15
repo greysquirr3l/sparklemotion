@@ -1,6 +1,0 @@
-fn snapshot() {
-    let _ = {
-        use ::ohmy::__gpui::prelude::*;
-        ::ohmy::__gpui::div().gap(px(4.))
-    };
-}

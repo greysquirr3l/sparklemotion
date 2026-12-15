@@ -1,0 +1,121 @@
+/* The reftest face: every glyph is a box of the same size, so Chrome and Sparklemotion lay the
+   page out the same way. Part of the harness, not of the guide. */
+@font-face { font-family: Ahem; src: url(../wpt/fonts/Ahem.ttf) }
+* { font-family: Ahem }
+
+/* The reset the guide asks for: "the minimal container and reset styles needed so the sticky
+   header works out of the box". Part of the harness, not of the guide. */
+html, body { margin: 0 }
+
+/* Scroll container that drives the animation timeline */
+.scroller {
+  height: 100dvh; /* Required so the container actually overflows and scrolls */
+  overflow-y: auto;
+  scroll-timeline-name: --page;
+  background: #ffffff;
+}
+
+/* Large M3 top app bar that collapses on scroll */
+.appbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  height: 152px;
+  display: grid;
+  align-content: end;
+  padding: 16px;
+  font-size: 32px;
+  background: #ffffff;
+
+  /* Link the keyframe animation directly to scroll progress */
+  animation: collapse linear both;
+  animation-timeline: --page;
+  animation-range: 0 100px;
+}
+
+.appbar h1 {
+  margin: 0;
+  font-size: inherit; /* Inherits the animated font-size from .appbar */
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.content {
+  padding: 16px;
+}
+
+/* Compact scrolled state (Material 3 surface container tint) */
+@keyframes collapse {
+  to {
+    height: 64px;
+    font-size: 22px;
+    background: #e9eef6;
+  }
+}
+
+/* Full-page viewport scrolling (No `.scroller` Wrapper) */
+.appbar {
+  position: sticky;
+  top: 0;
+  height: 152px;
+  display: grid;
+  align-content: end;
+  padding: 16px;
+  font-size: 32px;
+  animation: collapse linear both;
+  animation-timeline: scroll(root);
+  animation-range: 0 100px;
+}
+
+/* Default fallback: start with a clean, compact sticky bar */
+.appbar {
+  position: sticky;
+  top: 0;
+  height: 64px;
+  font-size: 22px;
+  background: #e9eef6;
+  display: grid;
+  align-content: end;
+  padding: 16px;
+}
+
+/* Enhance with the collapsing scroll animation when supported and motion is allowed */
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .appbar {
+      height: 152px;
+      font-size: 32px;
+      background: #ffffff;
+      animation: collapse linear both;
+      animation-timeline: --page;
+      animation-range: 0 100px;
+    }
+  }
+}
+
+@keyframes collapse {
+  to {
+    height: 64px;
+    font-size: 22px;
+    background: #e9eef6;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+  }
+}
+
+/* From the guide's accessibility checklist: "Set `scroll-padding-top: 80px` on `.scroller`". */
+.scroller {
+  scroll-padding-top: 80px;
+
+  /* Part of the harness, not of the guide. Chrome's scroll anchoring keeps the content still
+     while the bar shrinks, which moves the scroll offset the animation reads, so the two
+     engines disagree about how far the page has been scrolled. Anchoring is off so that both
+     engines scroll the same distance. docs/css-recipes.md says so. */
+  overflow-anchor: none;
+}
+
+/* Part of the harness, not of the guide: the scrollable content the collapsing header's page
+   needs, so the scroll offset under test stays reachable when the app bar shrinks its height.
+   A browser clamps the scroll offset when the scroll range shrinks under it; Sparklemotion does not.
+   docs/css-recipes.md says so. */
+.harness-spacer { height: 200px }

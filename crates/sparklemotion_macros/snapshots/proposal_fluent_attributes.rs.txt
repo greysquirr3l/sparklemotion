@@ -1,0 +1,10 @@
+fn snapshot() {
+    let _ = {
+        use ::sparklemotion::__gpui::prelude::*;
+        ::sparklemotion::__gpui::div()
+            .id("button")
+            .flex()
+            .bg(background)
+            .on_mouse_down(MouseButton::Left, handler)
+    };
+}

@@ -1,0 +1,6 @@
+# Font files the imported tests use, kept out of git; restore them with
+# `cargo run -p sparklemotion_conformance --bin fetch_wpt_fonts`.
+fonts/Ahem.ttf
+fonts/ahem.css
+fonts/mplus-1p-regular.woff
+fonts/noto/NotoNaskhArabic-regular.woff2

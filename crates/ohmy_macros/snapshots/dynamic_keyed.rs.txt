@@ -1,6 +1,0 @@
-fn snapshot() {
-    let _ = {
-        use ::ohmy::__gpui::prelude::*;
-        ::ohmy::adapters::primary::html::keyed(id, view)
-    };
-}

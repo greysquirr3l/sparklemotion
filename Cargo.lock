@@ -3942,73 +3942,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ohmy"
-version = "0.1.0"
-dependencies = [
- "blitz-dom",
- "blitz-html",
- "blitz-traits",
- "criterion",
- "cssparser",
- "dhat",
- "euclid",
- "gpui-pre",
- "gpui-pre-apple",
- "gpui-pre-platform",
- "gpui-pre-wgpu",
- "harfrust 0.12.0",
- "image",
- "libc",
- "objc2-core-foundation",
- "objc2-core-video",
- "ohmy_macros",
- "parley",
- "proptest",
- "rayon",
- "read-fonts 0.41.0",
- "regex",
- "resvg",
- "serde",
- "serde_json",
- "skrifa 0.44.0",
- "stylo",
- "stylo_dom",
- "stylo_static_prefs",
- "thiserror 2.0.21",
- "tiny-skia",
- "trybuild",
- "usvg",
-]
-
-[[package]]
-name = "ohmy_conformance"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "gpui-pre",
- "gpui-pre-apple",
- "gpui-pre-platform",
- "gpui-pre-wgpu",
- "image",
- "ohmy",
- "serde",
- "serde_json",
- "sha2",
- "toml 1.2.3+spec-1.1.0",
-]
-
-[[package]]
-name = "ohmy_macros"
-version = "0.1.0"
-dependencies = [
- "cssparser",
- "prettyplease",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5409,6 +5342,73 @@ checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "sparklemotion"
+version = "0.1.0"
+dependencies = [
+ "blitz-dom",
+ "blitz-html",
+ "blitz-traits",
+ "criterion",
+ "cssparser",
+ "dhat",
+ "euclid",
+ "gpui-pre",
+ "gpui-pre-apple",
+ "gpui-pre-platform",
+ "gpui-pre-wgpu",
+ "harfrust 0.12.0",
+ "image",
+ "libc",
+ "objc2-core-foundation",
+ "objc2-core-video",
+ "parley",
+ "proptest",
+ "rayon",
+ "read-fonts 0.41.0",
+ "regex",
+ "resvg",
+ "serde",
+ "serde_json",
+ "skrifa 0.44.0",
+ "sparklemotion_macros",
+ "stylo",
+ "stylo_dom",
+ "stylo_static_prefs",
+ "thiserror 2.0.21",
+ "tiny-skia",
+ "trybuild",
+ "usvg",
+]
+
+[[package]]
+name = "sparklemotion_conformance"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "gpui-pre",
+ "gpui-pre-apple",
+ "gpui-pre-platform",
+ "gpui-pre-wgpu",
+ "image",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sparklemotion",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "sparklemotion_macros"
+version = "0.1.0"
+dependencies = [
+ "cssparser",
+ "prettyplease",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 # Performance
 
-ohmy renders documents at 120 fps. This page says what a frame is allowed to cost, which
+Sparklemotion renders documents at 120 fps. This page says what a frame is allowed to cost, which
 layer spent the time, how to measure it, and which parts of the work are known to miss the
 budget.
 
@@ -31,7 +31,7 @@ walk to `native_paint`, so neither is counted twice.
 
 ## What the numbers are
 
-Measured on an M-series Mac with `cargo bench -p ohmy --features document`, release build.
+Measured on an M-series Mac with `cargo bench -p sparklemotion --features document`, release build.
 Criterion reports a confidence interval; the middle figure is the estimate.
 
 | Benchmark | Time | Notes |
@@ -109,7 +109,7 @@ build.
 with no analysis, which is what a sampling profiler wants:
 
 ```bash
-cargo bench -p ohmy --features document --bench document -- \
+cargo bench -p sparklemotion --features document --bench document -- \
     layers/build_display_list --profile-time 10
 ```
 
@@ -117,7 +117,7 @@ Then attach a profiler to the running process. [samply](https://github.com/rustd
 is the quickest:
 
 ```bash
-samply record -- cargo bench -p ohmy --features document --bench document -- \
+samply record -- cargo bench -p sparklemotion --features document --bench document -- \
     layers/build_display_list --profile-time 10
 ```
 
@@ -131,7 +131,7 @@ leave on.
 dhat names the source of every allocation. A test that runs under it writes a report:
 
 ```bash
-cargo test -p ohmy --all-features --test document_alloc
+cargo test -p sparklemotion --all-features --test document_alloc
 ```
 
 The report lands in `target/dhat/heaps/`. The gates use `Profiler::builder().testing()`,
@@ -167,7 +167,7 @@ a 600 × 400 CSS-pixel area — the size of a dialog — at a 16-pixel blur:
 | A `filter: blur(16px)` group | ~4.5-6.9 ms (was ~10.3-11.7 ms) | ~18 ms | At 2x |
 | A `backdrop-filter: blur(16px)` panel | ~6.8-9.4 ms (was ~14.5-17.4 ms) | ~38 ms | Borderline at 1x, yes at 2x |
 
-The same four workloads are a criterion benchmark, `raster_effects_600x400` in `benches/raster.rs`, so a change can be compared against a saved baseline (`cargo bench -p ohmy --features raster-effects --bench raster -- raster_effects`). `tests/raster_budget.rs` and the benchmark build their display lists from one file, `tests/support/raster_workloads.rs`. A blurred element whose blur or content changes every frame cannot be cached, so each frame of such an animation costs one "blurred group" raster, and of a backdrop blur one "blurred backdrop" raster. On the M-series Mac, release: a plain fill 0.22 ms at 1x and 0.85 ms at 2x, a clipped hexagon 0.95 ms and 3.5 ms, a blurred group 4.0 ms and 14.5 ms, a blurred backdrop 7.1 ms and 25 ms. These move with the machine's load by 10 to 20 percent from run to run.
+The same four workloads are a criterion benchmark, `raster_effects_600x400` in `benches/raster.rs`, so a change can be compared against a saved baseline (`cargo bench -p sparklemotion --features raster-effects --bench raster -- raster_effects`). `tests/raster_budget.rs` and the benchmark build their display lists from one file, `tests/support/raster_workloads.rs`. A blurred element whose blur or content changes every frame cannot be cached, so each frame of such an animation costs one "blurred group" raster, and of a backdrop blur one "blurred backdrop" raster. On the M-series Mac, release: a plain fill 0.22 ms at 1x and 0.85 ms at 2x, a clipped hexagon 0.95 ms and 3.5 ms, a blurred group 4.0 ms and 14.5 ms, a blurred backdrop 7.1 ms and 25 ms. These move with the machine's load by 10 to 20 percent from run to run.
 
 **Blur is the effect closest to the budget.** It was over it until the blur was reworked
 (2026-12-08): the box passes divide by a multiply and a shift, the passes down the columns move
@@ -215,7 +215,7 @@ frame. The cost is the figures above, every frame: 5-9 ms at 1x and 18-38 ms on 
 Run the measurement with:
 
 ```bash
-cargo test -p ohmy --all-features --release --test raster_budget -- --nocapture
+cargo test -p sparklemotion --all-features --release --test raster_budget -- --nocapture
 ```
 
 A debug build runs the convolution about a hundred times slower, so only a release build says
@@ -258,17 +258,17 @@ the numbers before and after.
 
 ```bash
 # Every benchmark.
-cargo bench -p ohmy --features document
+cargo bench -p sparklemotion --features document
 
 # One benchmark.
-cargo bench -p ohmy --features document --bench document -- hover
+cargo bench -p sparklemotion --features document --bench document -- hover
 
 # With the full statistics.
-cargo bench -p ohmy --features document --bench document -- --verbose
+cargo bench -p sparklemotion --features document --bench document -- --verbose
 
 # Comparing against a saved run.
-cargo bench -p ohmy --features document --bench document -- --save-baseline before
-cargo bench -p ohmy --features document --bench document -- --baseline before
+cargo bench -p sparklemotion --features document --bench document -- --save-baseline before
+cargo bench -p sparklemotion --features document --bench document -- --baseline before
 ```
 
 Benchmarks only run in release builds. `cargo bench --workspace --all-features --no-run`

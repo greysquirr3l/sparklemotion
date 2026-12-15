@@ -1,0 +1,41 @@
+fn snapshot() {
+    let _ = {
+        let mut nodes = ::std::vec::Vec::new();
+        {
+            let out = &mut nodes;
+            {
+                let mut element = ::sparklemotion::domain::template::TemplateElement::new(
+                    "style",
+                );
+                {
+                    let out = &mut element.children;
+                    out.push(
+                        ::sparklemotion::domain::template::TemplateNode::Text(
+                            ::std::borrow::Cow::Borrowed("p { color: teal }"),
+                        ),
+                    );
+                }
+                out.push(
+                    ::sparklemotion::domain::template::TemplateNode::Element(element),
+                );
+            }
+            {
+                let mut element = ::sparklemotion::domain::template::TemplateElement::new(
+                    "my-card",
+                );
+                {
+                    let out = &mut element.children;
+                    out.push(
+                        ::sparklemotion::domain::template::TemplateNode::Text(
+                            ::std::borrow::Cow::Borrowed("custom"),
+                        ),
+                    );
+                }
+                out.push(
+                    ::sparklemotion::domain::template::TemplateNode::Element(element),
+                );
+            }
+        }
+        ::sparklemotion::adapters::primary::document::DocumentTemplate::new(nodes)
+    };
+}

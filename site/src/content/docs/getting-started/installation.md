@@ -14,7 +14,7 @@ dependency is the way in:
 
 ```toml
 [dependencies]
-ohmy = { path = "../gpui_ohmy/crates/ohmy", features = ["document"] }
+sparklemotion = { path = "../sparklemotion/crates/sparklemotion", features = ["document"] }
 ```
 
 ## GPUI has to be the same GPUI

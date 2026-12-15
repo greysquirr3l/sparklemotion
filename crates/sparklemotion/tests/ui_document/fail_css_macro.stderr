@@ -1,0 +1,5 @@
+error: CSS syntax error at $DIR/tests/ui_document/fail_css_macro.rs:1:61: `}` closes nothing
+ --> tests/ui_document/fail_css_macro.rs:1:41
+  |
+1 | const THEME: &str = sparklemotion::css!("a { color: teal; } }");
+  |                                         ^^^^^^^^^^^^^^^^^^^^^^

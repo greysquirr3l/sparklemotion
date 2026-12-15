@@ -11,7 +11,7 @@
 # index nor the network.
 #
 # It is deliberately a shell script. The Rust mirror tool lives in
-# ohmy_conformance, which depends on gpui-pre, so it cannot be built in the
+# sparklemotion_conformance, which depends on gpui-pre, so it cannot be built in the
 # situation this script exists for. The script needs only tar and a SHA-256
 # tool, both of which are present before any Rust build works.
 #
@@ -123,7 +123,7 @@ done < "$family_file"
 
 if [ -n "$missing" ]; then
     echo "restore-gpui: missing mirrored archives:$missing" >&2
-    echo "restore-gpui: fetch them with 'cargo run -p ohmy_conformance --bin mirror_gpui -- sync' while crates.io still serves them" >&2
+    echo "restore-gpui: fetch them with 'cargo run -p sparklemotion_conformance --bin mirror_gpui -- sync' while crates.io still serves them" >&2
     exit 1
 fi
 

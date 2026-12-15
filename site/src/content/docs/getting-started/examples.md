@@ -3,7 +3,7 @@ title: The examples
 description: What the repository's examples show, and which one to run first.
 ---
 
-Every example is in `crates/ohmy/examples/`, and every one runs against the repository
+Every example is in `crates/sparklemotion/examples/`, and every one runs against the repository
 rather than against a published crate. The quickest way to see what the library does is to
 run one.
 
@@ -16,7 +16,7 @@ is resized. The toolbar buttons edit the document from Rust: one sets a CSS vari
 changes a class.
 
 ```bash
-cargo run -p ohmy --example document_basic --features document,raster-effects
+cargo run -p sparklemotion --example document_basic --features document,raster-effects
 ```
 
 ## The CSS guides
@@ -25,7 +25,7 @@ cargo run -p ohmy --example document_basic --features document,raster-effects
 elements; the pages behind them are HTML the engine lays out and GPUI paints.
 
 ```bash
-cargo run -p ohmy --example css_recipes --features document
+cargo run -p sparklemotion --example css_recipes --features document
 ```
 
 ## A CSS shell around a native widget
@@ -36,7 +36,7 @@ so the editor is a real GPUI widget, with real focus and real key handling, whil
 around it is HTML and CSS.
 
 ```bash
-cargo run -p ohmy --example hybrid_editor --features document
+cargo run -p sparklemotion --example hybrid_editor --features document
 ```
 
 ## Pages with their scripts re-created as Rust
@@ -47,7 +47,7 @@ a link itself; it emits a typed navigate event, and the example decides what to 
 against an allowlisted directory.
 
 ```bash
-cargo run -p ohmy --example pattern_lab --features document
+cargo run -p sparklemotion --example pattern_lab --features document
 ```
 
 ## The diagnostics
@@ -57,8 +57,8 @@ the engine did with each one. `probe_sweep` sweeps the CSS and table values that
 reach an abort inside the engine and reports which of them still do.
 
 ```bash
-cargo run -p ohmy --example probe_hostile --features document
-cargo run -p ohmy --example probe_sweep --features document --release
+cargo run -p sparklemotion --example probe_hostile --features document
+cargo run -p sparklemotion --example probe_sweep --features document --release
 ```
 
 ## The spikes

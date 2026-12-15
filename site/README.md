@@ -81,7 +81,7 @@ configured subdirectory of the working gh-pages clone, commits, pushes, and
 then polls the live URL.
 
 The commit it makes names the source commit it published, for example
-`deploy: publish site from greysquirr3l/gpui_ohmy@4cf64f1 (main)`. The site
+`deploy: publish site from greysquirr3l/sparklemotion@4cf64f1 (main)`. The site
 is a directory inside the repository rather than a repository of its own, so
 the script asks git where it is instead of looking for a `.git` beside it.
 
@@ -117,7 +117,7 @@ and the build succeeded. The deploy script detects this on the fourth 404 and
 says what to run:
 
 ```bash
-gh api -X DELETE repos/greysquirr3l/gpui_ohmy/pages
+gh api -X DELETE repos/greysquirr3l/sparklemotion/pages
 ```
 
 ## The pages

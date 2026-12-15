@@ -87,11 +87,11 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: wpt-fonts
         with:
-          path: crates/ohmy_conformance/fixtures/wpt/fonts
-          key: wpt-fonts-${{ hashFiles('crates/ohmy_conformance/fixtures/wpt/FONT-FILES', 'crates/ohmy_conformance/fixtures/wpt/MANIFEST') }}
+          path: crates/sparklemotion_conformance/fixtures/wpt/fonts
+          key: wpt-fonts-${{ hashFiles('crates/sparklemotion_conformance/fixtures/wpt/FONT-FILES', 'crates/sparklemotion_conformance/fixtures/wpt/MANIFEST') }}
       - name: Fetch WPT fonts
         if: steps.wpt-fonts.outputs.cache-hit != 'true'
-        run: cargo run -p ohmy_conformance --bin fetch_wpt_fonts --locked
+        run: cargo run -p sparklemotion_conformance --bin fetch_wpt_fonts --locked
       - run: cargo test --workspace --all-features --locked
 
   # The benchmarks must build. Their numbers move on every machine and every
@@ -146,14 +146,14 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-alloc-
       - name: Run the allocation gates
         run: |
-          cargo test -p ohmy --all-features --locked \
+          cargo test -p sparklemotion --all-features --locked \
             --test document_idle --test document_alloc \
             --test paint_alloc --test raster_budget
       # The raster workloads are measured in release, because a debug build runs the
       # convolution about a hundred times slower and its numbers say nothing about a frame.
       - name: Measure the raster workloads
         run: |
-          cargo test -p ohmy --all-features --release --locked \
+          cargo test -p sparklemotion --all-features --release --locked \
             --test raster_budget -- --nocapture
 
   deny:
@@ -203,7 +203,7 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-check-
       - run: cargo l --locked
       - name: Fetch WPT fonts
-        run: cargo run -p ohmy_conformance --bin fetch_wpt_fonts --locked
+        run: cargo run -p sparklemotion_conformance --bin fetch_wpt_fonts --locked
       # Software Vulkan (lavapipe) for the headless renderer once Linux pixel
       # tests land; the CPU-side tests run now.
       - run: sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
@@ -233,7 +233,7 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-check-
       - run: cargo check --workspace --all-targets --all-features --locked --target x86_64-pc-windows-msvc
       - name: Fetch WPT fonts
-        run: cargo run -p ohmy_conformance --bin fetch_wpt_fonts --locked --target x86_64-pc-windows-msvc
+        run: cargo run -p sparklemotion_conformance --bin fetch_wpt_fonts --locked --target x86_64-pc-windows-msvc
       # Windows has no headless GPUI renderer yet, so the pixel tests stay
       # macOS-only; every CPU-side test runs here.
       - run: cargo test --workspace --all-features --locked --target x86_64-pc-windows-msvc

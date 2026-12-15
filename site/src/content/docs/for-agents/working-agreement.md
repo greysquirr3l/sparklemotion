@@ -9,7 +9,7 @@ expensive way, and breaking one of them costs a day.
 ## The engine is fixed, never the author's CSS
 
 When a page in a fixture renders differently from Chrome, the engine is wrong, not the
-page. The Chrome references in `crates/ohmy_conformance/fixtures/` are authoritative, and
+page. The Chrome references in `crates/sparklemotion_conformance/fixtures/` are authoritative, and
 the guides' CSS is copied into the fixtures character for character so that nobody can
 quietly bend a stylesheet to fit the engine.
 

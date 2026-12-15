@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="sparklemotion-recipe" content="">
+<!-- The rounded corners are antialiased differently by Skia and Metal.
+-->
+<meta name=fuzzy content="maxDifference=0-200;totalPixels=0-2500">
+<link rel="stylesheet" href="split-button.css">
+<div class="split">
+  <button type="button">Save</button>
+  <button type="button" popovertarget="m" class="chev" aria-label="More save options">⌄</button>
+</div>
+
+<div id="m" popover class="menu">
+  <button type="button">Save as draft</button>
+  <button type="button">Save &amp; publish</button>
+  <button type="button">Export copy</button>
+</div>
+
+<p>
+  <button type="button" class="btn">Filled</button>
+  <button type="button" class="btn btn--tonal">Tonal</button>
+  <button type="button" class="btn btn--outlined">Outlined</button>
+</p>

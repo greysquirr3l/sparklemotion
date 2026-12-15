@@ -1,0 +1,18 @@
+fn snapshot() {
+    let _ = {
+        use ::sparklemotion::__gpui::prelude::*;
+        ::sparklemotion::adapters::primary::html::scoped({
+            let element = view;
+            let mut element = element.flex();
+            ::sparklemotion::__gpui::ParentElement::extend(
+                &mut element,
+                ::core::iter::once(
+                    ::sparklemotion::__gpui::IntoElement::into_any_element(
+                        ::sparklemotion::__gpui::text!("inside"),
+                    ),
+                ),
+            );
+            element
+        })
+    };
+}

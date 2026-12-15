@@ -20,21 +20,21 @@ happened here more than once.
 ## The goldens
 
 The engine's display lists are compared with checked-in JSON, one per fixture page, in
-`crates/ohmy/tests/golden/`. When a change is meant to alter a list:
+`crates/sparklemotion/tests/golden/`. When a change is meant to alter a list:
 
 ```bash
-OHMY_BLESS=1 cargo test -p ohmy --features document,serde display_list::tests::golden
+SPARKLEMOTION_BLESS=1 cargo test -p sparklemotion --features document,serde display_list::tests::golden
 ```
 
-Read the diff before committing it. `OHMY_BLESS` rewrites only when it is exactly `1`.
+Read the diff before committing it. `SPARKLEMOTION_BLESS` rewrites only when it is exactly `1`.
 
 ## The conformance report
 
-`docs/conformance.md` and `crates/ohmy_conformance/expected-passes.txt` are the macOS
+`docs/conformance.md` and `crates/sparklemotion_conformance/expected-passes.txt` are the macOS
 machine's own run. On that machine:
 
 ```bash
-OHMY_BLESS=1 cargo test -p ohmy_conformance --test conformance
+SPARKLEMOTION_BLESS=1 cargo test -p sparklemotion_conformance --test conformance
 ```
 
 The bless rewrites both files; read the diff and commit them from the machine that has the
@@ -57,7 +57,7 @@ tool names the page and fails.
 The WPT fonts are not in git. If a test fails with a missing font, fetch them:
 
 ```bash
-cargo run -p ohmy_conformance --bin fetch_wpt_fonts
+cargo run -p sparklemotion_conformance --bin fetch_wpt_fonts
 ```
 
 ## The macOS machine

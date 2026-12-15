@@ -1,0 +1,34 @@
+fn snapshot() {
+    let _ = {
+        use ::sparklemotion::__gpui::prelude::*;
+        {
+            let mut element = ::sparklemotion::__gpui::div().flex().flex_col().gap_2();
+            ::sparklemotion::__gpui::ParentElement::extend(
+                &mut element,
+                ::core::iter::once(
+                    ::sparklemotion::__gpui::IntoElement::into_any_element(
+                        ::sparklemotion::__gpui::text!(format!("Count: {count}")),
+                    ),
+                ),
+            );
+            ::sparklemotion::__gpui::ParentElement::extend(
+                &mut element,
+                ::core::iter::once(
+                    ::sparklemotion::__gpui::IntoElement::into_any_element(
+                        ::sparklemotion::__gpui::svg().path("icons/add.svg"),
+                    ),
+                ),
+            );
+            ::sparklemotion::__gpui::ParentElement::extend(
+                &mut element,
+                ::core::iter::once(
+                    ::sparklemotion::__gpui::IntoElement::into_any_element(
+                        ::sparklemotion::__gpui::img(image_source)
+                            .object_fit(ObjectFit::Cover),
+                    ),
+                ),
+            );
+            element
+        }
+    };
+}

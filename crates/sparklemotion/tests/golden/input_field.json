@@ -1,0 +1,274 @@
+{
+  "items": {
+    "items": [
+      {
+        "Fill": {
+          "node": 0,
+          "shape": {
+            "rect": {
+              "origin": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 280.0,
+                "height": 48.0
+              }
+            },
+            "radii": {
+              "top_left": {
+                "x": 4.0,
+                "y": 4.0
+              },
+              "top_right": {
+                "x": 4.0,
+                "y": 4.0
+              },
+              "bottom_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_left": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "fill": {
+            "Solid": {
+              "r": 0.886274516582489,
+              "g": 0.886274516582489,
+              "b": 0.9137254953384399,
+              "a": 1.0,
+              "space": "Srgb"
+            }
+          }
+        }
+      },
+      {
+        "BoxShadow": {
+          "node": 0,
+          "shape": {
+            "rect": {
+              "origin": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 280.0,
+                "height": 48.0
+              }
+            },
+            "radii": {
+              "top_left": {
+                "x": 4.0,
+                "y": 4.0
+              },
+              "top_right": {
+                "x": 4.0,
+                "y": 4.0
+              },
+              "bottom_right": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "bottom_left": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            }
+          },
+          "layers": [
+            {
+              "kind": "Inset",
+              "offset_x": 0.0,
+              "offset_y": -1.0,
+              "blur": 0.0,
+              "spread": 0.0,
+              "color": {
+                "r": 0.2666666805744171,
+                "g": 0.27843138575553894,
+                "b": 0.30588236451148987,
+                "a": 1.0,
+                "space": "Srgb"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "GlyphRun": {
+          "node": 1,
+          "font": 0,
+          "synthesis": {
+            "embolden": false,
+            "skew_degrees": null
+          },
+          "variations": [],
+          "size": 16.0,
+          "origin": {
+            "x": 16.0,
+            "y": 31.0
+          },
+          "glyphs": {
+            "count": 8,
+            "positions": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                9.59375,
+                0.0
+              ],
+              [
+                19.203125,
+                0.0
+              ],
+              [
+                28.796875,
+                0.0
+              ],
+              [
+                38.40625,
+                0.0
+              ],
+              [
+                48.0,
+                0.0
+              ],
+              [
+                57.59375,
+                0.0
+              ],
+              [
+                67.203125,
+                0.0
+              ]
+            ]
+          },
+          "color": {
+            "r": 0.2666666805744171,
+            "g": 0.27843138575553894,
+            "b": 0.30588236451148987,
+            "a": 1.0,
+            "space": "Srgb"
+          },
+          "decorations": [],
+          "shadows": []
+        }
+      }
+    ],
+    "places": [
+      {
+        "spatial": 1,
+        "clip": null
+      },
+      {
+        "spatial": 1,
+        "clip": null
+      },
+      {
+        "spatial": 1,
+        "clip": null
+      }
+    ],
+    "spatial": [
+      {
+        "parent": null,
+        "node": 2,
+        "kind": {
+          "Root": {
+            "viewport": {
+              "origin": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 800.0,
+                "height": 600.0
+              }
+            }
+          }
+        }
+      },
+      {
+        "parent": 0,
+        "node": 2,
+        "kind": {
+          "Scroll": {
+            "scrollport": {
+              "origin": {
+                "x": 0.0,
+                "y": 0.0
+              },
+              "size": {
+                "width": 800.0,
+                "height": 600.0
+              }
+            },
+            "content_size": {
+              "width": 800.0,
+              "height": 48.0
+            },
+            "offset": {
+              "x": 0.0,
+              "y": 0.0
+            }
+          }
+        }
+      },
+      {
+        "parent": 1,
+        "node": 3,
+        "kind": {
+          "ReferenceFrame": {
+            "transform": {
+              "Affine": {
+                "a": 0.0,
+                "b": 0.0,
+                "c": 0.0,
+                "d": 1.0,
+                "e": 140.0,
+                "f": 0.0
+              }
+            }
+          }
+        }
+      }
+    ],
+    "clips": [
+      {
+        "parent": null,
+        "spatial": 1,
+        "node": 4,
+        "shape": {
+          "Rect": {
+            "origin": {
+              "x": 16.0,
+              "y": 24.0
+            },
+            "size": {
+              "width": 248.0,
+              "height": 16.0
+            }
+          }
+        }
+      }
+    ]
+  },
+  "resources": [
+    {
+      "id": 0,
+      "font": {
+        "face_index": 0,
+        "family_name": "Sparklemotion Golden",
+        "weight": 400,
+        "style": "Normal",
+        "is_color": false,
+        "variations": []
+      }
+    }
+  ],
+  "diagnostics": []
+}

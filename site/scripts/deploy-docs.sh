@@ -15,7 +15,7 @@
 #       "pagesRepo": "../../../greysquirr3l.github.io",  // path to the gh-pages clone
 #       "subdir": "sparklemotion",                      // path inside the pages repo
 #       "liveUrl": "https://greysquirr3l.github.io/sparklemotion/",
-#       "sourceRepo": "greysquirr3l/gpui_ohmy" // (optional) for commit message
+#       "sourceRepo": "greysquirr3l/sparklemotion" // (optional) for commit message
 #     }
 #
 #   Flags override config: --pages-repo, --subdir, --live-url, --source-repo,

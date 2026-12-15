@@ -12,7 +12,7 @@ cargo metadata --format-version 1 --locked \
   | jq -r '.packages[] | . as $p | .dependencies[] | select(.req|startswith("=")) | "\($p.name) \($p.version) -> \(.name) \(.req)"'
 ```
 
-## What ohmy pins
+## What Sparklemotion pins
 
 The workspace manifest pins the GPUI family exactly:
 
@@ -21,7 +21,7 @@ The workspace manifest pins the GPUI family exactly:
 | `gpui` | `gpui-pre` | `=0.3.15` |
 | `gpui_platform` | `gpui-pre-platform` | `=0.3.15` |
 
-> **Enable `font-kit` on `gpui_platform`.** Applications that use ohmy must depend on
+> **Enable `font-kit` on `gpui_platform`.** Applications that use Sparklemotion must depend on
 > `gpui-pre-platform` with `features = ["font-kit"]`. Without it, on macOS
 > `MacPlatform::new` logs "compiled without the `font-kit` feature, so no text will be
 > rendered" and installs `NoopTextSystem`: no text is drawn anywhere, `all_font_names()` is
@@ -36,8 +36,8 @@ The workspace manifest pins the GPUI family exactly:
 
 ## gpui-kit
 
-`gpui-kit` 0.12.0 (current as of 2026-11-30) pins `gpui-pre =0.3.15`. ohmy
-uses the same version so an application can depend on ohmy and gpui-kit
+`gpui-kit` 0.12.0 (current as of 2026-11-30) pins `gpui-pre =0.3.15`. Sparklemotion
+uses the same version so an application can depend on Sparklemotion and gpui-kit
 together and share one GPUI.
 
 ## Exact pins inside gpui-pre's resolved tree
@@ -98,7 +98,7 @@ never active.
 The `wasm-bindgen` family only builds for wasm targets. On macOS, Linux, and
 Windows these pins sit in `Cargo.lock` but are not compiled.
 
-### Dev-only exact pins (not built for ohmy)
+### Dev-only exact pins (not built for Sparklemotion)
 
 `bumpalo` (`blink-alloc =0.4.0`, `quickcheck =1.0.3`, `rayon =1.10.0`,
 `rayon-core =1.12.1`), `data-url` (`unicode-width =0.1.12`), `nom`
@@ -121,7 +121,7 @@ cooldown, or sooner if an advisory explains the yank.
 ## `serde_json` 1.0.157 (security fix, taken out of cooldown)
 
 `serde_json` is a transitive dependency of `gpui-pre` (`gpui-pre`, `gpui-pre-http-client`,
-`gpui-pre-macos`, `schemars`) and a direct dependency of `ohmy_conformance`. The lockfile held
+`gpui-pre-macos`, `schemars`) and a direct dependency of `sparklemotion_conformance`. The lockfile held
 1.0.154.
 
 RUSTSEC-2026-0649 ("Deserializing RawValue from Map skips JSON validation") was published
@@ -129,8 +129,8 @@ against every version before 1.0.157: code that deserializes a `serde_json::valu
 from a `Map<String, Value>` holding untrusted data could get a `RawValue` that is not one JSON
 value, which lets a caller splice extra keys into JSON it builds around it. The bug needs the
 `raw_value` feature, and `gpui-pre`, its HTTP client and its macOS backend all turn it on, so
-whether GPUI ever deserializes a `RawValue` from a `Map` could not be ruled out from ohmy's side.
-ohmy's own code never uses `RawValue`.
+whether GPUI ever deserializes a `RawValue` from a `Map` could not be ruled out from Sparklemotion's side.
+Sparklemotion's own code never uses `RawValue`.
 
 On 2026-12-08 the lockfile moved to 1.0.157, published 47 hours earlier, so the resolve needed
 `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`. The cooldown keeps fresh releases out of a
@@ -161,7 +161,7 @@ below.
 
 `pin-project-lite` is a transitive dependency of `gpui-pre` (through
 `async-channel`, `tokio`, `futures-util`, `zbus` and others). It is not a
-direct dependency of ohmy and no workspace manifest names it.
+direct dependency of Sparklemotion and no workspace manifest names it.
 
 On 2026-12-02 the upstream maintainer published 0.2.19 and, in the same hour,
 yanked every published version from 0.1.0 up to and including 0.2.18. The
@@ -264,10 +264,10 @@ kept outside git and verified against the SHA-256 in `Cargo.lock`.
 
 ```sh
 # While crates.io still serves the family:
-cargo run -p ohmy_conformance --bin mirror_gpui -- sync
+cargo run -p sparklemotion_conformance --bin mirror_gpui -- sync
 
 # Check the mirror against the lockfile, with no network:
-cargo run -p ohmy_conformance --bin mirror_gpui -- verify
+cargo run -p sparklemotion_conformance --bin mirror_gpui -- verify
 ```
 
 `mirror/gpui-pre/` holds one archive per family member (21 archives, 6.5 MB).
@@ -292,7 +292,7 @@ cargo --config mirror/gpui-pre-patch.toml build --offline --workspace
 ```
 
 The script is a shell script rather than a Rust tool on purpose. The Rust
-mirror tool lives in `ohmy_conformance`, which depends on `gpui-pre`, so it
+mirror tool lives in `sparklemotion_conformance`, which depends on `gpui-pre`, so it
 cannot be built in the situation the restore path exists for. The script needs
 only `tar` and a SHA-256 tool, both of which are present before any Rust build
 works.
@@ -322,7 +322,7 @@ upstream history. Treat it as third-party code:
 1. The `gpui-pre` pin is exact because the family pins itself exactly.
 2. Move the pin only in a dedicated change that does nothing else.
 3. The new version must match the `gpui-pre` version pinned by the current
-   `gpui-kit` release, so applications can use ohmy and gpui-kit together.
+   `gpui-kit` release, so applications can use Sparklemotion and gpui-kit together.
 4. In that change, update both workspace keys (`gpui`, `gpui_platform`),
    refresh `Cargo.lock`, re-run the command above, update this file and the
    gpui-kit release noted here, and re-read the vendored source for API

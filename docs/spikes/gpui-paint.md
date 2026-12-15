@@ -12,7 +12,7 @@ Answer: yes, with a narrow raster layer. See the Conclusion at the end.
 
 ## What was built
 
-- `crates/ohmy/examples/spike_paint.rs` plus modules in `crates/ohmy/examples/spike_paint/`.
+- `crates/sparklemotion/examples/spike_paint.rs` plus modules in `crates/sparklemotion/examples/spike_paint/`.
   `PaintSpike` implements `gpui::Element` directly (`request_layout` through
   `Window::request_measured_layout`, a hitbox registered in `prepaint`, painting in `paint`).
   It never calls `div()` to paint; a `div().opacity(0.5)` wrapper is used only to test opacity.
@@ -21,12 +21,12 @@ Answer: yes, with a narrow raster layer. See the Conclusion at the end.
   `CVPixelBuffer`).
 - `spike_paint/rss_probe.sh` samples `ps` RSS and `footprint` graphics memory every 5 s.
 - Inter Regular (SIL OFL 1.1) is fetched by `scripts/fetch-fonts.sh` from the `cosmic-text` crate
-  in the cargo registry into `crates/ohmy/examples/assets/`. It is gitignored by repo policy
+  in the cargo registry into `crates/sparklemotion/examples/assets/`. It is gitignored by repo policy
   (fonts never enter git); only the OFL licence text, `Inter-LICENSE`, is tracked. The example
-  reads the font at run time from `--font <path>`, else `OHMY_SPIKE_FONT`, else that default
+  reads the font at run time from `--font <path>`, else `SPARKLEMOTION_SPIKE_FONT`, else that default
   path. If the file is missing it prints `[glyphs] font not found at <path>; run
   scripts/fetch-fonts.sh`, skips the glyph cells and runs everything else.
-- Dev-dependencies added to `crates/ohmy/Cargo.toml` (example only, all versions already in
+- Dev-dependencies added to `crates/sparklemotion/Cargo.toml` (example only, all versions already in
   `Cargo.lock`, no new crates resolved, 7-day cooldown untouched): `image 0.25.10`
   (needed to build a `RenderImage` frame), `harfrust 0.12.0` and `read-fonts 0.41.0` (external
   shaping), and on macOS `objc2-core-foundation 0.3.2` and `objc2-core-video 0.3.2`
@@ -158,7 +158,7 @@ feature on `gpui-pre-platform`, so `MacPlatform::new` installed `NoopTextSystem`
 terminal gave the same result (`has_inter=false count=0`). The T04 glyph check was therefore
 invalid, and the printed `ids_agree=false` is not evidence about the approach. The workspace now
 enables `font-kit`; the check has not been re-run since and must be. To check, run
-`cargo run --release -p ohmy --example spike_paint -- --mode gallery --seconds 5` in a normal
+`cargo run --release -p sparklemotion --example spike_paint -- --mode gallery --seconds 5` in a normal
 terminal and read the `[glyphs]` lines (`ids_agree`, `max_pos_delta_px`); the gallery's labels
 and the headline in cell 12 should also appear.
 
@@ -202,7 +202,7 @@ Instruments and samply were not used.
 The GO is conditional on one check the user must run. Text painting from externally shaped
 glyph ids is unproven: the earlier check ran against `NoopTextSystem` (the `font-kit` feature
 was missing) and is invalid, so it must be re-run now that `font-kit` is enabled. The check is
-`cargo run --release -p ohmy --example spike_paint -- --mode gallery --seconds 5` in a normal
+`cargo run --release -p sparklemotion --example spike_paint -- --mode gallery --seconds 5` in a normal
 terminal, reading the `[glyphs]` lines (`ids_agree`, `max_pos_delta_px`). T09 (paint-native)
 must not build on external glyph ids until it passes; if it fails, text goes through GPUI's own
 `shape_line`. This check has not passed yet (it has not been valid yet).

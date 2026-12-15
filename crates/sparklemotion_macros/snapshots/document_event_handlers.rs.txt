@@ -1,0 +1,41 @@
+fn snapshot() {
+    let _ = {
+        let mut nodes = ::std::vec::Vec::new();
+        {
+            let out = &mut nodes;
+            {
+                let mut element = ::sparklemotion::domain::template::TemplateElement::new(
+                    "button",
+                );
+                element
+                    .listeners
+                    .push((
+                        ::sparklemotion::domain::template::Listen::Click,
+                        ::sparklemotion::adapters::primary::document::event_handler(|
+                            _,
+                            _,
+                            _|
+                        {}),
+                    ));
+                element
+                    .listeners
+                    .push((
+                        ::sparklemotion::domain::template::Listen::Submit,
+                        ::sparklemotion::adapters::primary::document::event_handler(save),
+                    ));
+                {
+                    let out = &mut element.children;
+                    out.push(
+                        ::sparklemotion::domain::template::TemplateNode::Text(
+                            ::std::borrow::Cow::Borrowed("Save"),
+                        ),
+                    );
+                }
+                out.push(
+                    ::sparklemotion::domain::template::TemplateNode::Element(element),
+                );
+            }
+        }
+        ::sparklemotion::adapters::primary::document::DocumentTemplate::new(nodes)
+    };
+}

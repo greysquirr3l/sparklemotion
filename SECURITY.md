@@ -10,7 +10,7 @@ Only the latest release and `main` get fixes while the crate is pre-1.0.
 
 ## Untrusted-content model
 
-ohmy is meant to render HTML and CSS documents that may come from untrusted
+Sparklemotion is meant to render HTML and CSS documents that may come from untrusted
 sources, and to treat every document as hostile input. `docs/security.md` has the
 threat model, every limit with its default and reason, the measured cost of hostile
 documents, and what is not covered. This section keeps the enforced items and the
@@ -118,7 +118,7 @@ What T07 did not finish, and the gaps it leaves open. T27 closes this section.
 - `HtmlDocument` (T11) must expose the load-error list the engine document keeps.
 - Parsing once at the adapter boundary into typed values: resource URLs are typed
   (`ResourceUrl`) and limits are typed, but HTML and CSS values are still parsed by
-  Blitz and Stylo, not converted to ohmy's domain types until the display-list task.
+  Blitz and Stylo, not converted to Sparklemotion's domain types until the display-list task.
 - Decode failures that Blitz does not report (CSS background images, fonts with a sound
   header and corrupt tables) are not surfaced.
 

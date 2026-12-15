@@ -1,0 +1,6 @@
+fn snapshot() {
+    let _ = {
+        use ::sparklemotion::__gpui::prelude::*;
+        ::sparklemotion::__gpui::div().when(enabled, |this| this.flex())
+    };
+}

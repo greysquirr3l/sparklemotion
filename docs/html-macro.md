@@ -5,10 +5,10 @@ discussion 62629). It lowers HTML-like syntax to GPUI's fluent builder calls.
 There is no virtual DOM, no CSS runtime and no method registry: rustc decides
 whether each method call is valid.
 
-The macro lives in `crates/ohmy_macros` (parser and lowering, no GPUI
+The macro lives in `crates/sparklemotion_macros` (parser and lowering, no GPUI
 dependency). Runtime support (`keyed`, `scoped`, `NamespaceElement`) lives in
-`crates/ohmy/src/adapters/primary/html`. Generated code reaches GPUI through
-`::ohmy::__gpui`, so a crate that renames its `gpui` dependency still works.
+`crates/sparklemotion/src/adapters/primary/html`. Generated code reaches GPUI through
+`::sparklemotion::__gpui`, so a crate that renames its `gpui` dependency still works.
 
 ## Lowering
 
@@ -36,7 +36,7 @@ Children are added with `ParentElement::extend(&mut el, once(child.into_any_elem
 The root keeps its concrete type (`Div`, `Stateful<Div>`, `Svg`, `Img`,
 `NamespaceElement<_>`); erasure happens only at the child boundary.
 
-The root block opens with `use ::ohmy::__gpui::prelude::*;`, so attribute
+The root block opens with `use ::sparklemotion::__gpui::prelude::*;`, so attribute
 methods resolve without the caller importing the GPUI traits. The glob also
 brings in the prelude's other items, such as `FluentBuilder`. Inside that block
 the macro wraps the root element in a second, nested block that holds the
@@ -45,7 +45,7 @@ illustrative expansion has a single block; the snapshots show the real shape.
 
 ## Diagnostics
 
-Each points at the offending span. All are pinned in `crates/ohmy/tests/ui`.
+Each points at the offending span. All are pinned in `crates/sparklemotion/tests/ui`.
 
 - empty input, multiple roots, fragments (`<>`)
 - unknown intrinsic tag (suggests `<@{expr}>`)
@@ -85,7 +85,7 @@ the proposal's initial design, as taken by this implementation.
 
 1. **Macro name: `html!`, `ui!` or `view!`?** Chosen: `html!`. Document mode
    (T16) builds on the same name. If upstream picks another name, add a
-   re-export in `ohmy` (`pub use ohmy_macros::html as ui;`); the parser and
+   re-export in `sparklemotion` (`pub use sparklemotion_macros::html as ui;`); the parser and
    lowering do not change.
 2. **Should `if` without `else` produce zero children?** Chosen: no. `else` is
    required, and the error says to write `else {}`. If upstream allows a
@@ -105,22 +105,22 @@ the proposal's initial design, as taken by this implementation.
    reports a misplaced `on_click`. If upstream adds reordering, `lower.rs` can
    sort attributes by a small table (concrete-only, `id`, stateful-only).
 6. **Version `gpui_html` with GPUI, or independently?** Chosen: independent
-   versions; `ohmy` and `ohmy_macros` are `0.1.0` and pin GPUI exactly through
+   versions; `sparklemotion` and `sparklemotion_macros` are `0.1.0` and pin GPUI exactly through
    the `gpui-pre` family. If upstream aligns versions, only the manifests
    change.
 
 ## Tests
 
-- `crates/ohmy_macros/src/tests.rs` and `snapshots/`: expansion snapshots for
-  each syntax form (`OHMY_BLESS=1` rewrites them).
-- `crates/ohmy/tests/html_compile_fail.rs` and `tests/ui/`: trybuild
+- `crates/sparklemotion_macros/src/tests.rs` and `snapshots/`: expansion snapshots for
+  each syntax form (`SPARKLEMOTION_BLESS=1` rewrites them).
+- `crates/sparklemotion/tests/html_compile_fail.rs` and `tests/ui/`: trybuild
   diagnostics. Regenerate `.stderr` files with `TRYBUILD=overwrite` on the
   pinned toolchain (1.100.1).
-- `crates/ohmy/tests/html_proposal_examples.rs`: every code example from the
+- `crates/sparklemotion/tests/html_proposal_examples.rs`: every code example from the
   proposal with the `html!` input copied verbatim (only free variables and a
   test-local `Button` are supplied), compiled and rendered headlessly. The
   proposal's hand-written "Expansion model" block is compiled there too.
-- `crates/ohmy/tests/html_conformance.rs`: each form compiled and rendered in
+- `crates/sparklemotion/tests/html_conformance.rs`: each form compiled and rendered in
   GPUI's headless test window.
 
 ## Deviations from the proposal's expansion model
@@ -128,16 +128,16 @@ the proposal's initial design, as taken by this implementation.
 The proposal says its expansion is "conceptual". These are the places where
 the generated tokens differ from it, and why.
 
-- Paths go through `::ohmy::__gpui` instead of `::gpui`, so a renamed `gpui`
-  dependency still works. The block opens with `use ::ohmy::__gpui::prelude::*;`
+- Paths go through `::sparklemotion::__gpui` instead of `::gpui`, so a renamed `gpui`
+  dependency still works. The block opens with `use ::sparklemotion::__gpui::prelude::*;`
   as in the proposal.
 - The proposal says the macro resolves the facade's actual Cargo dependency
   name, which would support a renamed facade dependency. This implementation
-  does not: `lower.rs` hardcodes `::ohmy::...` paths and `ohmy_macros` has no
+  does not: `lower.rs` hardcodes `::sparklemotion::...` paths and `sparklemotion_macros` has no
   dependency-name resolution (no `proc-macro-crate`). A crate that renames its
-  `ohmy` dependency fails to compile the macro output, so renaming `ohmy` is
+  `sparklemotion` dependency fails to compile the macro output, so renaming `sparklemotion` is
   unsupported. Renaming `gpui` works, because every GPUI path goes through
-  `::ohmy::__gpui`.
+  `::sparklemotion::__gpui`.
 - The output wraps the root in a nested block inside the prelude block. The
   proposal's expansion model shows one block. The
   `proposal_expansion_model_input` snapshot records the output for the
@@ -155,10 +155,10 @@ the generated tokens differ from it, and why.
 # html_document! (document mode)
 
 Document mode is a second macro, `html_document!`, so the native `html!` keeps the
-proposal's semantics exactly. Both share one parser (`crates/ohmy_macros/src/parse`):
+proposal's semantics exactly. Both share one parser (`crates/sparklemotion_macros/src/parse`):
 a `Mode` flag widens names, allows `class`/`style`, ends void elements at `>`, and takes
 several top-level nodes. `if`/`for` and braced children are the same grammar. Lowering is
-separate (`lower_document.rs`). The macro and `css!` are exported from `ohmy` under the
+separate (`lower_document.rs`). The macro and `css!` are exported from `sparklemotion` under the
 `document` feature.
 
 The input is the content of `<body>`. It evaluates to a `DocumentTemplate`: plain data
@@ -230,10 +230,10 @@ constant at the tag's span; `#![deny(deprecated)]` turns it into an error
 
 Warning: a property name the engine does not know (`colr: red`, with "did you mean `color`?"),
 in `<style>` literals, `style` literals and `css!`. Custom properties and vendor-prefixed names
-pass. The names come from `crates/ohmy_macros/src/css_properties.rs`, generated from Stylo's
+pass. The names come from `crates/sparklemotion_macros/src/css_properties.rs`, generated from Stylo's
 property table, the CSS shim's and a short list of standard properties neither compiles; the
 test `css_property_list_of_the_macros_matches_the_engine` fails when it drifts (rewrite with
-`OHMY_BLESS=1`), and `golden_pages_use_only_known_properties` holds the check to zero warnings
+`SPARKLEMOTION_BLESS=1`), and `golden_pages_use_only_known_properties` holds the check to zero warnings
 on the golden pages. Values are not checked: that needs the engine, which a proc macro cannot
 link.
 
@@ -249,7 +249,7 @@ link.
   Rust 1.88), which terminals and editors make clickable. A non-raw string
   with escapes cannot be mapped exactly, so its messages name the line and column within the
   string.
-- Inline `<svg>` is drawn by ohmy, not Blitz (whose SVG support reads local files named by
+- Inline `<svg>` is drawn by Sparklemotion, not Blitz (whose SVG support reads local files named by
   `<image href>`; see `docs/security.md`). Write SVG names in lower case (`viewbox`,
   `<lineargradient>`): the engine restores the capitals SVG needs when it draws. Document CSS
   does not style the inside of an `<svg>`; `<style>` inside it and `currentColor` do.

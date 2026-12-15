@@ -1,11 +1,11 @@
 #!/bin/sh
-# Copies Inter-Regular.ttf into crates/ohmy/examples/assets/ from the
+# Copies Inter-Regular.ttf into crates/sparklemotion/examples/assets/ from the
 # cosmic-text crate in the local cargo registry. Fonts are gitignored by repo
 # policy, so a fresh clone runs this once. Safe to run again.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-dest_dir="$root/crates/ohmy/examples/assets"
+dest_dir="$root/crates/sparklemotion/examples/assets"
 dest="$dest_dir/Inter-Regular.ttf"
 
 if [ ! -f "$dest_dir/Inter-LICENSE" ]; then

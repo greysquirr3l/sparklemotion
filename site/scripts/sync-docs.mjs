@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const site = dirname(dirname(fileURLToPath(import.meta.url)));
 const repo = dirname(site);
-const BLOB = 'https://github.com/greysquirr3l/gpui_ohmy/blob/main/docs/';
+const BLOB = 'https://github.com/greysquirr3l/sparklemotion/blob/main/docs/';
 
 /** The documents to pull in, where they go, and what they are called. */
 const PAGES = [

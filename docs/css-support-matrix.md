@@ -1,6 +1,6 @@
 # CSS support matrix (blitz-dom 0.3.0-beta.4)
 
-Which CSS the engine adapter (`crates/ohmy/src/adapters/secondary/engine/`) really applies,
+Which CSS the engine adapter (`crates/sparklemotion/src/adapters/secondary/engine/`) really applies,
 checked against blitz-dom 0.3.0-beta.4 and its Stylo 0.22. The guides in `~/Projects` and the
 pattern_lab pages use recent CSS; later tasks must not assume a feature works because it
 parses.
@@ -9,8 +9,8 @@ The table below is generated. `engine::tests::matrix` probes every row twice aga
 engine, once with the engine alone (`EngineOptions::raw_css`) and once with the CSS shim in
 front of it (the default, see `docs/css-shim.md`), and fails when this file differs from what
 it observes. After an intended change (for example a blitz bump), run
-`OHMY_BLESS=1 cargo test -p ohmy --features document engine::tests::matrix`, then read the
-diff. The same test fails when any answer with the shim claims support that ohmy lacks.
+`SPARKLEMOTION_BLESS=1 cargo test -p sparklemotion --features document engine::tests::matrix`, then read the
+diff. The same test fails when any answer with the shim claims support that Sparklemotion lacks.
 
 ## How a status is decided
 
@@ -37,7 +37,7 @@ the capability and the row. `@supports` for at-rules has no condition syntax in 
 so those rows show `-`.
 
 With the shim, an at-rule the shim takes out (`@starting-style`, `@container`) counts as
-parsed: it reaches ohmy in `css_extracted_rules`, but nothing applies it yet.
+parsed: it reaches Sparklemotion in `css_extracted_rules`, but nothing applies it yet.
 
 ## What the engine cannot be given, and what the shim does instead
 
@@ -47,7 +47,7 @@ parsed: it reaches ohmy in `css_extracted_rules`, but nothing applies it yet.
   re-runs when they change. T14 still has to honour the preference for animations it drives.
 - **`:focus-visible` and `:focus-within`**: Blitz's selector matcher answers false for both
   (`match_non_ts_pseudo_class` in `blitz-dom/src/stylo.rs`). The shim rewrites them to
-  `[data-ohmy-focus-visible]` and `[data-ohmy-focus-within]`, and `set_state` mirrors
+  `[data-sparklemotion-focus-visible]` and `[data-sparklemotion-focus-within]`, and `set_state` mirrors
   `FocusVisible` and `Focus` into those attributes, so both work.
 - **`:placeholder-shown`, `:user-valid`, `:user-invalid`, `:popover-open`**: also hard-coded
   false. The shim rewrites them to mirror attributes, which the form controls (T13) and the top
@@ -57,7 +57,7 @@ parsed: it reaches ohmy in `css_extracted_rules`, but nothing applies it yet.
   in normal flow, so those rows stay unsupported there. `HtmlDocument::capabilities()` turns
   `PopoverOpen`, `Open`, `AnchorPositioning` and `AppRegion` on, because the view drives the
   top layer: popovers opened by `popovertarget` or `show_popover`, modal dialogs with a
-  `<ohmy-backdrop>` sibling for `::backdrop`, and `anchor()` / `anchor-size()` resolved for
+  `<sparklemotion-backdrop>` sibling for `::backdrop`, and `anchor()` / `anchor-size()` resolved for
   top-layer elements after layout (see `docs/architecture.md`, "Window integration"). In a
   window, `@supports selector(:popover-open)`, `selector(:open)`, `(anchor-name: --a)` and
   `(top: anchor(bottom))` are true. Anchoring an element outside the top layer,
@@ -108,7 +108,7 @@ Outside the generated table, these are known and not being chased:
 - The system colour `ButtonFace` resolves to 220 per channel (`#dcdcdc`) in the engine, where
   Chrome gives 239 (`#efefef`). Other system colours were not compared.
 - `background-clip: text` is dropped by Stylo's servo build at parse time. The CSS shim moves it
-  to `--ohmy-background-clip: text`, and the display list builder paints those backgrounds cut to
+  to `--sparklemotion-background-clip: text`, and the display list builder paints those backgrounds cut to
   the element's glyphs (`ClipShape::Text`, drawn by the rasteriser; without one the painter
   paints the glyphs in the background's colour). Blocks, inline elements (sliced across lines as
   Chrome does) and blocks whose text sits in nested blocks all work. The `background`
@@ -132,11 +132,11 @@ Totals for the engine alone: 28 supported, 13 parsed-but-ignored, 18 unsupported
 | Feature | Engine | With the shim | `@supports` probe | Engine answer | Answer with the shim | Gap owner | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `:has()` | supported | supported | `selector(:has(a))` | true; honest | true; honest | - | `div:has(> .x)` resizes only the div that has the block child, and again when the class is added later |
-| `:focus-within` | parsed-but-ignored | supported | `selector(:focus-within)` | true; DEFECT: claims support | true; honest | - | focus set on a child; the parent matches only through the shim's `data-ohmy-focus-within` mirror |
-| `:focus-visible` | parsed-but-ignored | supported | `selector(:focus-visible)` | true; DEFECT: claims support | true; honest | - | focus and focus-visible set on a button; it matches only through the shim's `data-ohmy-focus-visible` mirror |
-| `:placeholder-shown` | parsed-but-ignored | supported | `selector(:placeholder-shown)` | true; DEFECT: claims support | true; honest | - | an empty input with a placeholder matches through the shim's `data-ohmy-placeholder-shown` mirror, and stops once it has a value |
-| `:user-invalid` | parsed-but-ignored | supported | `selector(:user-invalid)` | true; DEFECT: claims support | true; honest | - | a required empty input matches through the shim's `data-ohmy-user-invalid` mirror only after the user interacted with it |
-| `:user-valid` | parsed-but-ignored | supported | `selector(:user-valid)` | true; DEFECT: claims support | true; honest | - | a valid input matches through the shim's `data-ohmy-user-valid` mirror only after the user interacted with it |
+| `:focus-within` | parsed-but-ignored | supported | `selector(:focus-within)` | true; DEFECT: claims support | true; honest | - | focus set on a child; the parent matches only through the shim's `data-sparklemotion-focus-within` mirror |
+| `:focus-visible` | parsed-but-ignored | supported | `selector(:focus-visible)` | true; DEFECT: claims support | true; honest | - | focus and focus-visible set on a button; it matches only through the shim's `data-sparklemotion-focus-visible` mirror |
+| `:placeholder-shown` | parsed-but-ignored | supported | `selector(:placeholder-shown)` | true; DEFECT: claims support | true; honest | - | an empty input with a placeholder matches through the shim's `data-sparklemotion-placeholder-shown` mirror, and stops once it has a value |
+| `:user-invalid` | parsed-but-ignored | supported | `selector(:user-invalid)` | true; DEFECT: claims support | true; honest | - | a required empty input matches through the shim's `data-sparklemotion-user-invalid` mirror only after the user interacted with it |
+| `:user-valid` | parsed-but-ignored | supported | `selector(:user-valid)` | true; DEFECT: claims support | true; honest | - | a valid input matches through the shim's `data-sparklemotion-user-valid` mirror only after the user interacted with it |
 | `:popover-open` | parsed-but-ignored | parsed-but-ignored | `selector(:popover-open)` | true; DEFECT: claims support | false; honest | T19 (popover) | a popover element with `open` and every state set never matches |
 | `translate` | supported | supported | `(translate: 10px 20px)` | true; honest | true; honest | - | resolved element transform |
 | `scale` | supported | supported | `(scale: 2)` | true; honest | true; honest | - | resolved element transform |
@@ -151,8 +151,8 @@ Totals for the engine alone: 28 supported, 13 parsed-but-ignored, 18 unsupported
 | `position: sticky` | parsed-but-ignored | parsed-but-ignored | `(position: sticky)` | true; DEFECT: claims support | false; honest | T12 (scroll state) | viewport scrolled 100px; the sticky header stays at the top |
 | `scroll-padding-top` | unsupported | unsupported | `(scroll-padding-top: 10px)` | false; honest | false; honest | T12 (scroll state) | computed value reaches the style; scrolling itself is not exercised |
 | `caret-color` | supported | supported | `(caret-color: red)` | true; honest | true; honest | - | computed value reaches the style; the caret is painted by T13 |
-| `accent-color` | unsupported | supported | `(accent-color: red)` | false; honest | true; honest | - | the engine drops the declaration; the shim moves it to `--ohmy-accent-color`, whose computed colour the display list paints check boxes, radio buttons and range sliders with |
-| `field-sizing: content` | unsupported | supported | `(field-sizing: content)` | false; honest | true; honest | - | a five-line textarea with `field-sizing: content` grows past its default two rows; the shim moves the declaration to `--ohmy-field-sizing` and the engine sizes the field on resolve |
+| `accent-color` | unsupported | supported | `(accent-color: red)` | false; honest | true; honest | - | the engine drops the declaration; the shim moves it to `--sparklemotion-accent-color`, whose computed colour the display list paints check boxes, radio buttons and range sliders with |
+| `field-sizing: content` | unsupported | supported | `(field-sizing: content)` | false; honest | true; honest | - | a five-line textarea with `field-sizing: content` grows past its default two rows; the shim moves the declaration to `--sparklemotion-field-sizing` and the engine sizes the field on resolve |
 | `scroll-timeline-name` | unsupported | supported | `(scroll-timeline-name: --s)` | false; honest | true; honest | - | a named scroll timeline is half way at half the scroll range |
 | `animation-timeline` | parsed-but-ignored | supported | `(animation-timeline: scroll())` | true; DEFECT: claims support | true; honest | - | `scroll()` follows the nearest scroller, and a duration does not put it on the clock |
 | `animation-range` | unsupported | supported | `(animation-range: entry 0% exit 100%)` | false; honest | true; honest | - | `0 100px` is half way at 50px of scroll |
@@ -182,9 +182,9 @@ Totals for the engine alone: 28 supported, 13 parsed-but-ignored, 18 unsupported
 | `attr()` | supported | supported | `(content: attr(data-x))` | true; honest | true; honest | - | `content: attr(data-x)` gives the span a width |
 | `clamp()`/`min()`/`max()`/`calc()` with units | supported | supported | `(width: clamp(10px, 50vw, 300px))` | true; honest | true; honest | - | four widths resolve to 300, 100, 100 and 180 |
 | `<video>` with a poster | unknown (only the box size is observable; poster painting is a T08/T09 concern) | unknown (only the box size is observable; poster painting is a T08/T09 concern) | - | n/a | n/a | T08 | a 100x50 box is laid out; the poster image is not observable through the API |
-| `scroll-snap-type` | unsupported | supported | `(scroll-snap-type: y mandatory)` | false; honest | true; honest | - | the engine drops the declaration; the shim moves it to `--ohmy-scroll-snap-type`, which the display list builder reads to collect the snap areas of the container |
-| `scroll-snap-align` | unsupported | supported | `(scroll-snap-align: center)` | false; honest | true; honest | - | the shim moves the declaration to `--ohmy-scroll-snap-align`, which says how each area sits in the snapport |
-| `scroll-snap-stop: always` | unsupported | supported | `(scroll-snap-stop: always)` | false; honest | true; honest | - | the shim moves the declaration to `--ohmy-scroll-snap-stop`, which stops a scroll at the area it names |
+| `scroll-snap-type` | unsupported | supported | `(scroll-snap-type: y mandatory)` | false; honest | true; honest | - | the engine drops the declaration; the shim moves it to `--sparklemotion-scroll-snap-type`, which the display list builder reads to collect the snap areas of the container |
+| `scroll-snap-align` | unsupported | supported | `(scroll-snap-align: center)` | false; honest | true; honest | - | the shim moves the declaration to `--sparklemotion-scroll-snap-align`, which says how each area sits in the snapport |
+| `scroll-snap-stop: always` | unsupported | supported | `(scroll-snap-stop: always)` | false; honest | true; honest | - | the shim moves the declaration to `--sparklemotion-scroll-snap-stop`, which stops a scroll at the area it names |
 | CSS nesting | supported | supported | `selector(&)` | true; honest | true; honest | - | `&.n` nested in `#t` raises the box |
 | `@starting-style` | unsupported | supported | - | n/a | n/a | - | opacity transitions from the starting value, half way at 0.5s |
 | nested `@starting-style` | unsupported | supported | - | n/a | n/a | - | same, with the rule nested inside `#t` |
@@ -213,11 +213,11 @@ None.
 - `font-optical-sizing` is parsed-but-ignored but `@supports (font-optical-sizing: none)` is true. Fix: css-parity (variable fonts).
 <!-- matrix:end -->
 
-## SVG: drawn by ohmy
+## SVG: drawn by Sparklemotion
 
 Inline `<svg>`, an `<img>` whose bytes are SVG (or gzipped SVG), and a CSS `url()` to one are
 drawn. Blitz's own SVG support stays compiled out, because it parses with
-`usvg::Options::default()`, whose `<image href>` resolver reads any local path. ohmy parses
+`usvg::Options::default()`, whose `<image href>` resolver reads any local path. Sparklemotion parses
 and draws SVG with usvg and resvg itself, with options whose resolver reads no file and takes
 only raster `data:` images (see `docs/security.md`, "SVG"). Nothing in the matrix above is
 probed through SVG.

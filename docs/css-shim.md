@@ -1,12 +1,12 @@
 # The CSS shim
 
-`crates/ohmy/src/adapters/secondary/css_shim/` sits between author CSS and the engine. Blitz
+`crates/sparklemotion/src/adapters/secondary/css_shim/` sits between author CSS and the engine. Blitz
 beta.4 and its Stylo 0.22 parse several features they never implement, and answer
 `@supports` true for them; others are compiled out of Stylo's servo build and dropped by the
 parser. The shim rewrites author CSS so that:
 
 - what the engine cannot match reaches it in a form it can,
-- what ohmy must implement itself is taken out and reported,
+- what Sparklemotion must implement itself is taken out and reported,
 - every `@supports` and `@media` answer is truthful.
 
 It was added after the T06 evaluation found about 20 such features in the CSS guides and the
@@ -14,7 +14,7 @@ pattern_lab pages. The alternatives were to accept the gaps or fork Blitz; the u
 shim.
 
 The shim has no Blitz or Stylo types. It tokenises with `cssparser` 0.38, the tokenizer Stylo
-uses, so ohmy and the engine agree on where every token starts and ends.
+uses, so Sparklemotion and the engine agree on where every token starts and ends.
 
 ## Where it runs
 
@@ -27,7 +27,7 @@ Every author stylesheet and `style` attribute passes through it before the engin
 | `style` attributes in the HTML source | same | the output is held to `max_inline_style_bytes` again |
 | `set_text` and `append_text` under `<style>` | `engine/mutation.rs` | |
 | `set_attribute(node, "style", ...)` | `engine/mutation.rs` | |
-| `set_style_property` | `engine/mutation.rs` | a dropped property is set as `--ohmy-<property>` |
+| `set_style_property` | `engine/mutation.rs` | a dropped property is set as `--sparklemotion-<property>` |
 | linked and imported stylesheets | `engine/admission.rs` | shimmed once, with the media features the document was created with (see "Known gaps") |
 | `EngineDocument::supports` | `engine/query.rs` | the condition is rewritten like an `@supports` prelude |
 
@@ -41,7 +41,7 @@ Every change is a byte-range edit of the original text. Nothing is re-serialised
 or reordered, and anything the shim does not recognise passes through untouched. CSS the shim
 has nothing to rewrite comes out byte for byte as it went in: a property test checks that on
 random CSS, and `shim_fixture_*` checks it on the guide fixtures and on any page in
-`OHMY_FIXTURE_DIR`.
+`SPARKLEMOTION_FIXTURE_DIR`.
 
 ### Pseudo-classes the engine never matches
 
@@ -51,14 +51,14 @@ nested rules. Pseudo-elements (`::placeholder`), strings and comments are left a
 
 | Pseudo-class | Rewritten to | Who sets the attribute |
 | --- | --- | --- |
-| `:focus-within` | `[data-ohmy-focus-within]` | the engine, on `set_state(_, Focus, _)`: on the element and every ancestor, cleared from ancestors that no longer contain a focused element |
-| `:focus-visible` | `[data-ohmy-focus-visible]` | the engine, on `set_state(_, FocusVisible, _)` |
-| `:placeholder-shown` | `[data-ohmy-placeholder-shown]` | the engine, on every `resolve` after a change: an `input` or `textarea` with a `placeholder` (a single space counts) and an empty value, not while an IME composition is open |
-| `:user-valid`, `:user-invalid` | `[data-ohmy-user-valid]`, `[data-ohmy-user-invalid]` | the engine, on `resolve`, for a control recorded with `mark_interacted` (the document view records changing and leaving a field, toggling, choosing, and trying to submit) |
-| `:valid`, `:invalid` | `[data-ohmy-valid]`, `[data-ohmy-invalid]` | the engine, on `resolve`, from constraint validation (`required`, `pattern`, `minlength`, `maxlength`, `min`, `max`, `step`, `type=email/url/number`) |
-| `:required`, `:optional` | `[data-ohmy-required]`, `[data-ohmy-optional]` | the engine, on `resolve`, on `input`, `textarea` and `select` |
-| `:popover-open` | `[data-ohmy-popover-open]` | T19 (window-integration) |
-| `:open` | `[data-ohmy-open]` | T19 |
+| `:focus-within` | `[data-sparklemotion-focus-within]` | the engine, on `set_state(_, Focus, _)`: on the element and every ancestor, cleared from ancestors that no longer contain a focused element |
+| `:focus-visible` | `[data-sparklemotion-focus-visible]` | the engine, on `set_state(_, FocusVisible, _)` |
+| `:placeholder-shown` | `[data-sparklemotion-placeholder-shown]` | the engine, on every `resolve` after a change: an `input` or `textarea` with a `placeholder` (a single space counts) and an empty value, not while an IME composition is open |
+| `:user-valid`, `:user-invalid` | `[data-sparklemotion-user-valid]`, `[data-sparklemotion-user-invalid]` | the engine, on `resolve`, for a control recorded with `mark_interacted` (the document view records changing and leaving a field, toggling, choosing, and trying to submit) |
+| `:valid`, `:invalid` | `[data-sparklemotion-valid]`, `[data-sparklemotion-invalid]` | the engine, on `resolve`, from constraint validation (`required`, `pattern`, `minlength`, `maxlength`, `min`, `max`, `step`, `type=email/url/number`) |
+| `:required`, `:optional` | `[data-sparklemotion-required]`, `[data-sparklemotion-optional]` | the engine, on `resolve`, on `input`, `textarea` and `select` |
+| `:popover-open` | `[data-sparklemotion-popover-open]` | T19 (window-integration) |
+| `:open` | `[data-sparklemotion-open]` | T19 |
 
 ```css
 /* before */
@@ -67,20 +67,20 @@ nested rules. Pseudo-elements (`::placeholder`), strings and comments are left a
 .split:has(+ :popover-open) .chev { rotate: 180deg }
 
 /* after */
-.field[data-ohmy-focus-within] label,
-.field:has(input:not([data-ohmy-placeholder-shown])) label { translate: 0 -10px }
-.split:has(+ [data-ohmy-popover-open]) .chev { rotate: 180deg }
+.field[data-sparklemotion-focus-within] label,
+.field:has(input:not([data-sparklemotion-placeholder-shown])) label { translate: 0 -10px }
+.split:has(+ [data-sparklemotion-popover-open]) .chev { rotate: 180deg }
 ```
 
 The mirror attributes are ordinary attributes, so `attribute()` and `dataset()` show them
-(`dataset` lists `ohmy-focus-within`). `css_shim::mirror_attribute(":focus-within")` gives an
+(`dataset` lists `sparklemotion-focus-within`). `css_shim::mirror_attribute(":focus-within")` gives an
 attribute's name.
 
 ### Properties the engine drops
 
 Stylo's servo build drops these at parse time. Each declaration of one is renamed to
-`--ohmy-<property>` with its value as written, so it cascades and the owning task reads it back
-with `computed_style(node, "--ohmy-<property>")`.
+`--sparklemotion-<property>` with its value as written, so it cascades and the owning task reads it back
+with `computed_style(node, "--sparklemotion-<property>")`.
 
 | Properties | Inherit | Owner |
 | --- | --- | --- |
@@ -95,19 +95,19 @@ with `computed_style(node, "--ohmy-<property>")`.
 One declaration is added rather than moved: after an `animation-timeline` that names a scroll
 or view timeline the shim writes `animation-duration:0s`. The engine would otherwise run an
 animation that has a duration on the clock as well, and an engine animation outranks the inline
-overrides ohmy writes for the scroll-driven one (`engine/timelines.rs`). A single-iteration
+overrides Sparklemotion writes for the scroll-driven one (`engine/timelines.rs`). A single-iteration
 scroll-driven animation spans its whole range whatever its duration says, so nothing is lost;
 a later `animation` shorthand resets the timeline to `auto` along with the duration.
 
 Two more properties move though the engine parses them: `appearance` and `-webkit-appearance`.
 Stylo keeps them behind a Servo pref that is off, so they parse and are never applied. The document
-view reads `--ohmy-appearance` (and `--ohmy--webkit-appearance`) to turn a control's native look
-off for `appearance: none`; `@supports` keeps the engine's answer. `--ohmy-accent-color` is
+view reads `--sparklemotion-appearance` (and `--sparklemotion--webkit-appearance`) to turn a control's native look
+off for `appearance: none`; `@supports` keeps the engine's answer. `--sparklemotion-accent-color` is
 registered as `auto | <color>`, so it reads back computed (`rgb(..)`) for the code that paints
 with it.
 
 A declaration of any property whose value calls `anchor()` or `anchor-size()` moves the same
-way (`top: anchor(bottom)` becomes `--ohmy-top: anchor(bottom)`). Its real property is then
+way (`top: anchor(bottom)` becomes `--sparklemotion-top: anchor(bottom)`). Its real property is then
 not set at all, so the engine does not apply a wrong value.
 
 ```css
@@ -116,8 +116,8 @@ not set at all, so the engine does not apply a wrong value.
 .tip { position: absolute; top: anchor(bottom); left: 0 }
 
 /* after */
-.f { --ohmy-accent-color: #415f91; --ohmy-field-sizing: content }
-.tip { position: absolute; --ohmy-top: anchor(bottom); left: 0 }
+.f { --sparklemotion-accent-color: #415f91; --sparklemotion-field-sizing: content }
+.tip { position: absolute; --sparklemotion-top: anchor(bottom); left: 0 }
 ```
 
 Every name is registered once per document with `@property` in a user-agent stylesheet
@@ -137,15 +137,15 @@ stylesheet and returned as `ExtractedRule`s. `EngineDocument::css_extracted_rule
 them, for T14 and an optional container-query polyfill. The engine would otherwise parse
 `@starting-style` and never apply it, and Blitz's container-size query is a stub.
 
-ohmy adds the `@starting-style` rules back as one generated stylesheet
+Sparklemotion adds the `@starting-style` rules back as one generated stylesheet
 (`engine/starting_style.rs`), each rule matching only an element marked
-`data-ohmy-starting` through `:where()`, so it adds no specificity and keeps its `@media` and
+`data-sparklemotion-starting` through `:where()`, so it adds no specificity and keeps its `@media` and
 `@supports` headers. A resolve after an edit marks the elements those rules match that are
 appearing (never styled, or not displayed at the last resolve) for one cascade and unmarks them
 for a second at the same time, so the engine transitions from the starting values.
 
 `@keyframes` rules stay in the stylesheet and are also reported (`css_keyframes(name)`), for the
-scroll-driven animations ohmy runs itself (`engine/timelines.rs`).
+scroll-driven animations Sparklemotion runs itself (`engine/timelines.rs`).
 
 ```rust
 pub struct ExtractedRule {
@@ -157,7 +157,7 @@ pub struct ExtractedRule {
 ```
 
 `ExtractedStyle::selectors` is the path of enclosing style rules, outermost first, in the form
-the engine matches (`.a[data-ohmy-focus-within]`). A declaration has its `name`, its `value` as
+the engine matches (`.a[data-sparklemotion-focus-within]`). A declaration has its `name`, its `value` as
 written, and an `important` flag.
 
 ### `@supports`
@@ -181,7 +181,7 @@ false.
 /* after, today */
 @supports (not (display: block)) { .appbar { animation: collapse linear both } }
 @supports not (not (display: block)) { .appbar { position: fixed } }
-@supports selector([data-ohmy-focus-visible]) { ... }
+@supports selector([data-sparklemotion-focus-visible]) { ... }
 ```
 
 ### `@media`
@@ -205,8 +205,8 @@ Blitz never computes `::placeholder` styles and draws no placeholder. The displa
 paints an empty field's `placeholder` itself, laid out with a copy of the field's own editor
 (see `display_list/placeholder.rs`), in Chrome's `#757575`. A rule whose selectors use
 `::placeholder`, `::-webkit-input-placeholder` or `::-moz-placeholder` loses the pseudo-element,
-so it selects the field, and its declarations move to `--ohmy-placeholder-<property>`.
-`--ohmy-placeholder-color` is registered as a colour and is the colour the placeholder is
+so it selects the field, and its declarations move to `--sparklemotion-placeholder-<property>`.
+`--sparklemotion-placeholder-color` is registered as a colour and is the colour the placeholder is
 painted in. `opacity` scales that colour's alpha, and `font-style` and `font-weight` restyle the
 copied editor; other properties are kept but not read. The copy is laid out with a clone of the
 document's font context, whose collection is shared with Blitz's, so a placeholder in an
@@ -218,7 +218,7 @@ Stylo's servo build has no `text` value for `background-clip` and drops the decl
 gradient-text idiom painted a block. A
 `background-clip`, `-webkit-background-clip` or `background` declaration whose value has the
 `text` keyword keeps the rest of its value for Stylo (in `background-clip` each `text` becomes
-`border-box`; in `background` it is left out) and gains `--ohmy-background-clip` (registered, not
+`border-box`; in `background` it is left out) and gains `--sparklemotion-background-clip` (registered, not
 inherited) with one entry per layer, `text` or `border-box`:
 
 ```css
@@ -226,9 +226,9 @@ inherited) with one entry per layer, `text` or `border-box`:
 .b { background: linear-gradient(red, blue) text }
 /* becomes */
 .a { background-clip: padding-box, border-box, padding-box, border-box, /* ...32 entries */;
-     --ohmy-background-clip: border-box, text }
+     --sparklemotion-background-clip: border-box, text }
 .b { background: linear-gradient(red, blue) ; background-clip: border-box, /* ...32 entries */;
-     --ohmy-background-clip: text }
+     --sparklemotion-background-clip: text }
 ```
 
 Only the layers listed as `text` are cut to the glyphs; the others paint with their own box
@@ -250,8 +250,8 @@ narrower than Chrome, which uses the font size. The engine turns on Stylo's
 user-agent rule gives every element
 
 ```css
-font-variation-settings: var(--ohmy-opsz, "opsz" calc(1em / 1px)),
-  var(--ohmy-font-variation-settings, var(--ohmy-opsz, "opsz" calc(1em / 1px)));
+font-variation-settings: var(--sparklemotion-opsz, "opsz" calc(1em / 1px)),
+  var(--sparklemotion-font-variation-settings, var(--sparklemotion-opsz, "opsz" calc(1em / 1px)));
 ```
 
 so the optical size is recomputed from each element's own font size. Both custom properties are
@@ -259,27 +259,27 @@ registered to inherit, so author values inherit and cascade as the real properti
 
 | Author writes | The shim writes |
 | --- | --- |
-| `font-variation-settings: <list>` | `--ohmy-font-variation-settings: <list>` (its own `opsz` comes later and wins) |
-| `font-variation-settings: normal` | `--ohmy-font-variation-settings: initial` |
+| `font-variation-settings: <list>` | `--sparklemotion-font-variation-settings: <list>` (its own `opsz` comes later and wins) |
+| `font-variation-settings: normal` | `--sparklemotion-font-variation-settings: initial` |
 | `font-optical-sizing: ...` | unchanged, and the sheet is noted as using it |
 | `font: ...` | the shorthand, then the author axes reset and the composed value again |
 
 `font-optical-sizing` is left for Stylo, which cascades it in full: `var()`, the `font`
 shorthand's reset, inline styles. After each cascade of a document that uses it
 (`engine/optical.rs`), the engine compares every element's computed value with its parent's and
-sets `data-ohmy-opsz="auto"` or `"none"` where they differ, then cascades once more if a mark
-changed. User-agent rules turn the mark into the `opsz` entry: `none` holds `"ohmy" 0`, an axis no
+sets `data-sparklemotion-opsz="auto"` or `"none"` where they differ, then cascades once more if a mark
+changed. User-agent rules turn the mark into the `opsz` entry: `none` holds `"spkl" 0`, an axis no
 font has, and `auto` unsets it. Documents that never mention the property skip the pass.
 
 `set_style_property` and `remove_style_property` go through the same mapping
 (`css_shim::inline_declarations`, `css_shim::inline_names`): an inline `font-variation-settings`
 lands in its custom property, an inline `font` shorthand resets the author's axes, and removing a
 property also removes what was written in its place. Removing a moved property such as
-`accent-color` used to leave its `--ohmy-*` copy behind.
+`accent-color` used to leave its `--sparklemotion-*` copy behind.
 
 ## The capability table
 
-`Capabilities` (`css_shim/capabilities.rs`) says what ohmy and the engine really implement. A
+`Capabilities` (`css_shim/capabilities.rs`) says what Sparklemotion and the engine really implement. A
 document takes it from `EngineOptions::capabilities`, and `css_capabilities()` returns it.
 
 | Capability | Covers | Today | Owner |
@@ -313,7 +313,7 @@ document's `scroll-padding-top` from the custom properties the shim moves the pa
 so the shorthand and the logical names are read as well as the longhand, and the lengths in
 them are resolved against the viewport and the font sizes.
 `engine::tests::matrix` renders the support matrix for the engine alone and with the shim, and
-fails on any `@supports` answer that claims support the engine and ohmy lack.
+fails on any `@supports` answer that claims support the engine and Sparklemotion lack.
 
 ## Cache
 
@@ -362,7 +362,7 @@ input).
   it, so `prefers-reduced-motion` in a linked sheet keeps its first answer. Inline `<style>`
   and `add_stylesheet` sheets do follow the change.
 - **`@import ... supports(...) <media>`**: the conditions of an `@import` are not rewritten.
-- **`text-wrap: nowrap`**: the shorthand is moved to `--ohmy-text-wrap` with every other value,
+- **`text-wrap: nowrap`**: the shorthand is moved to `--sparklemotion-text-wrap` with every other value,
   although the engine supports `text-wrap-mode`. Rewriting `nowrap` and `wrap` to
   `text-wrap-mode` is a possible later improvement.
 - **A sheet split over several text nodes**: each text node is shimmed alone, so a rule that

@@ -19,7 +19,7 @@
     "pagesRepo": "../../../greysquirr3l.github.io",
     "subdir": "sparklemotion",
     "liveUrl": "https://greysquirr3l.github.io/sparklemotion/",
-    "sourceRepo": "greysquirr3l/gpui_ohmy"
+    "sourceRepo": "greysquirr3l/sparklemotion"
   },
   "dependencies": {
     "@astrojs/check": "^0.9.4",

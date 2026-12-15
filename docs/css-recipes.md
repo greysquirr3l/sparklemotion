@@ -1,8 +1,8 @@
-# The CSS guides in ohmy
+# The CSS guides in Sparklemotion
 
 The three modern-CSS guides in `~/Projects` (collapsing header, floating-label input, split
-button), copied into `crates/ohmy_conformance/fixtures/recipes/` as they are written, rendered
-by ohmy and compared with headless Chrome in the same state.
+button), copied into `crates/sparklemotion_conformance/fixtures/recipes/` as they are written, rendered
+by Sparklemotion and compared with headless Chrome in the same state.
 
 This is the honest report: what matches Chrome, what differs, and why.
 
@@ -35,9 +35,9 @@ carries a `<meta charset>` and the wrapper that declares the state and the toler
 
 What the harness adds, and why:
 
-- **The Ahem face.** Every glyph is a box of the same size, so Chrome and ohmy lay the page
+- **The Ahem face.** Every glyph is a box of the same size, so Chrome and Sparklemotion lay the page
   out the same way and the comparison is about the CSS, not about the fonts. The text that
-  differs is Ahem's edges, antialiased by Skia in Chrome and by Metal in ohmy.
+  differs is Ahem's edges, antialiased by Skia in Chrome and by Metal in Sparklemotion.
 - **`html, body { margin: 0 }`** (and `padding: 8px` for the button page). The reset the
   guides ask for; without it the pages start at the browser's margin and the two engines
   disagree about where the page begins.
@@ -48,12 +48,12 @@ What the harness adds, and why:
   scroll offset the animation reads: a scroll of 100px ends at an offset of 12px, and which
   frame is captured depends on when the screenshot is taken. With anchoring off, both engines
   scroll the same distance and the mid-scroll states mean what they say. Chrome's anchoring is
-  a browser feature ohmy does not implement; it is switched off here so the comparison is
+  a browser feature Sparklemotion does not implement; it is switched off here so the comparison is
   about the guide.
 - **A `.harness-spacer` div, 200 pixels tall**, in the collapsing header's fixtures: the
   fifth thing the harness adds to the guides. The app bar's collapse shrinks the scroller's
   scroll range, and a browser clamps the scroll offset when the range shrinks under it, while
-  ohmy does not. The spacer keeps the offset under test reachable in both engines, so the two
+  Sparklemotion does not. The spacer keeps the offset under test reachable in both engines, so the two
   scroll the same distance.
 - **Scrollbars off** for the recipe renders, because Chrome is screenshotted with
   `--hide-scrollbars`. The other conformance areas are untouched.
@@ -82,7 +82,7 @@ that settles the numbers: the controls page's tolerance was measured against Lin
 split button's corners differ by up to 190 on macOS, so the macOS run may ask for a wider
 tolerance or for a fix in the engine. What is to run on the machine, and what to watch for in
 the numbers, is written down in
-[issue 17](https://github.com/greysquirr3l/gpui_ohmy/issues/17).
+[issue 17](https://github.com/greysquirr3l/sparklemotion/issues/17).
 
 ## The reference that moved
 
@@ -110,8 +110,8 @@ on which frame it was taken in, and the collapsing header's reference holds: `ch
 writes it, and the reftest that takes it twice finds the same picture twice.
 
 **A second cause, still there.** The app bar's collapse shrinks the scroller's scroll range,
-and a browser clamps the scroll offset when the range shrinks under it, while ohmy does not.
-The offset the page asks for is therefore reachable in ohmy and not in Chrome; the harness's
+and a browser clamps the scroll offset when the range shrinks under it, while Sparklemotion does not.
+The offset the page asks for is therefore reachable in Sparklemotion and not in Chrome; the harness's
 `.harness-spacer` is what keeps it reachable in both.
 
 ### The band
@@ -149,7 +149,7 @@ moves, costs the comparison altogether.
 
 **The guard.** `chrome_refs` shoots every page twice and writes a reference only when the two
 pictures agree; the pages Chrome draws two ways are named in the run and the run fails.
-`crates/ohmy_conformance/tests/recipes.rs` takes a recipe's reference twice and requires the
+`crates/sparklemotion_conformance/tests/recipes.rs` takes a recipe's reference twice and requires the
 two to be the same bytes, so a reference that cannot hold cannot be committed.
 
 ## Collapsing header
@@ -178,8 +178,8 @@ reads the same file the same way, so the two agree.
   the scrolled states, where the text moves by a fraction of a pixel. About 15 400 pixels at
   rest and 19 900 when scrolled differ, all of them on the edges of the glyph boxes.
 - At 50 pixels of scroll the interpolated bar colour is rounded one 255th differently:
-  `rgb(244, 246, 250)` in ohmy against `rgb(244, 247, 251)` in Chrome. Chrome rounds the
-  half up, ohmy rounds it down.
+  `rgb(244, 246, 250)` in Sparklemotion against `rgb(244, 247, 251)` in Chrome. Chrome rounds the
+  half up, Sparklemotion rounds it down.
 
 Both are renderer and rounding differences, and the declared tolerance covers them: the
 pixels that differ are the antialiased edges of the text, and the largest difference on any
@@ -224,7 +224,7 @@ them for elements in the top layer), `:popover-open`, `transition-behavior: allo
 
 **What matches Chrome.** The label floats up and shrinks from 16px to 12px when the field has
 the focus, and turns the brand blue while it does (`.field:focus-within label` through the
-shim's `data-ohmy-focus-within` mirror). The focus ring (`input:focus-visible`), the caret
+shim's `data-sparklemotion-focus-within` mirror). The focus ring (`input:focus-visible`), the caret
 colour and the `:user-valid`/`:user-invalid` rules all reach the computed style.
 
 **What the engine does now.** The nine gaps this page had are closed:
@@ -328,20 +328,20 @@ Each guide ends with a checklist. What the engine can be asked, it answers:
 
 ## The tests
 
-- `crates/ohmy/src/adapters/primary/document/recipes_tests.rs` drives the three guides in
+- `crates/sparklemotion/src/adapters/primary/document/recipes_tests.rs` drives the three guides in
   GPUI's test harness: the bar collapses as the page scrolls (152, 108, 64, 64), the title
   shrinks with it, the label floats when the field has the focus, the field takes the keyboard
   and keeps what is typed, the chevron opens the menu and turns, the menu sits under its
   anchor, Escape closes it, and the three checklist items above are checked. Run them with
-  `cargo test -p ohmy --features document recipes`.
-- `crates/ohmy_conformance/tests/recipes.rs` checks the fixtures themselves: that every
+  `cargo test -p sparklemotion --features document recipes`.
+- `crates/sparklemotion_conformance/tests/recipes.rs` checks the fixtures themselves: that every
   guide is a fixture with the states above, that every fixture has a Chrome reference, that a
   recipe's Chrome reference is the same picture twice, and that the checklist items hold in
   the markup. The two reference checks need Chrome, so they run on macOS only. Run them with
-  `cargo test -p ohmy_conformance recipes`.
-- `crates/ohmy/examples/css_recipes.rs` shows the three guides in one window, as tabs, with
+  `cargo test -p sparklemotion_conformance recipes`.
+- `crates/sparklemotion/examples/css_recipes.rs` shows the three guides in one window, as tabs, with
   one theme in front of them. Run it with
-  `cargo run -p ohmy --example css_recipes --features document`.
+  `cargo run -p sparklemotion --example css_recipes --features document`.
 
 ## What the report does not cover
 

@@ -1,10 +1,10 @@
 # Untrusted content: threat model, limits, and what is not covered
 
-ohmy renders HTML and CSS that may come from someone else. This page says what the engine
+Sparklemotion renders HTML and CSS that may come from someone else. This page says what the engine
 adapter does about that, which limits exist and what they default to, and what a hostile
 document can still cost before a limit stops it. The code is under
-`crates/ohmy/src/adapters/secondary/engine/`; the tests are the ones whose names contain
-`hardening` (`cargo test -p ohmy --features document hardening`).
+`crates/sparklemotion/src/adapters/secondary/engine/`; the tests are the ones whose names contain
+`hardening` (`cargo test -p sparklemotion --features document hardening`).
 
 Scope: this covers the engine adapter (the `document` feature). The GPUI view, input, and the
 `html!` macro do not parse untrusted text and are not covered here. `SECURITY.md` has the
@@ -104,7 +104,7 @@ The pre-scan (`html_scan.rs`, `css_scan.rs`) resolves every `href`, `src`, `acti
 `formaction`, `poster`, `data` and `background` value against the base URL with the same
 `Url::join` Blitz uses, and every `@import` target (after CSS escapes) the same way. A value
 that fails is cut out before Blitz sees the text: the attribute is renamed to
-`data-ohmy-refused`, the `@import` becomes an unknown at-rule, and one
+`data-sparklemotion-refused`, the `@import` becomes an unknown at-rule, and one
 `LoadError::Unresolvable` is recorded. The rest of the document renders. The mutation API
 refuses such a value with `EngineError::UnresolvableUrl` instead. `srcset` is not read by
 Blitz and is not checked.
@@ -132,7 +132,7 @@ holding markup; a `<script>` that contains `<!--` is escaped, a `<script` inside
 level where `</script>` closes only that level, and `-->` leaves both (`script_end`), so the scan
 no longer ends the script at the first `</script`; and `<![CDATA[` is a section ending at `]]>`
 when the current node is foreign (an integration point with no HTML child open counts) and a bogus
-comment ending at the first `>` everywhere else; a `<style>` in foreign content takes the text of all its children as its stylesheet, so one that holds markup is renamed to `ohmy-x` and stops being CSS; an `=` where an attribute name should start is part of the name (`<a="<img src=x>`); an element in foreign content has the namespace of the current node (`<math><svg>` holds a MathML element), and an end tag inside an integration point closes only the HTML elements open there. The scan tracks the open foreign elements
+comment ending at the first `>` everywhere else; a `<style>` in foreign content takes the text of all its children as its stylesheet, so one that holds markup is renamed to `sparklemotion-x` and stops being CSS; an `=` where an attribute name should start is part of the name (`<a="<img src=x>`); an element in foreign content has the namespace of the current node (`<math><svg>` holds a MathML element), and an end tag inside an integration point closes only the HTML elements open there. The scan tracks the open foreign elements
 (`foreignObject`, `desc` and `title` in `svg`, `mi`, `mo`, `mn`, `ms`, `mtext` in `math` are
 integration points whose children are HTML, so `style` there is raw text) to decide these. Others
 may exist; containment is what catches them.
@@ -158,7 +158,7 @@ second evaluation found, and on real pages (below).
 
 CSS is read with the `cssparser` tokenizer that Stylo uses (`engine/css_tokens.rs`; the crate
 is a direct dependency of the `document` feature, pinned to the version already in
-`Cargo.lock`). ohmy and Stylo therefore agree on where a token starts and ends. The first
+`Cargo.lock`). Sparklemotion and Stylo therefore agree on where a token starts and ends. The first
 version of the number clamp scanned bytes, took the digits of `#e2e8f0` for the number
 `2e8`, and rewrote it to `#e33554428f0`; `#3e2723`, `U+1E9E`, `.col-99999999` and a negative
 length (its sign was part of the edit and flipped) were damaged the same way. That bug is the
@@ -167,8 +167,8 @@ reason these passes are token-aware.
 | Pass | Changes | Never touches |
 | --- | --- | --- |
 | CSS number clamp (`css_lengths.rs`, `css_tokens.rs`): `style` attributes, `<style>` text, `add_stylesheet`, loaded sheets, `set_style_property`, `set_attribute("style")`, `set_text` under `<style>` | the digits of a `Number`, `Percentage` or `Dimension` token whose magnitude is over the bound for its unit: pixels and unitless numbers 2 097 152, `pt` and `mm` 524 288, `in` 21 845, and `%`, `cm`, `pc`, the font-relative, viewport and container units 52 428. The sign and the unit stay (`-99999999px` becomes `-2097152px`, `1e30EM` becomes `52428EM`) | hex colours (`#9e9e9e`, `#99999999`), identifiers (`.col-99999999`, `k1e99`, `Foo99999999999`), `unicode-range` (`U+1E9E`), strings, comments, `url()`, at-rule names, integers on `z-index` and `order` (Stylo reads them as an `i32` and saturates; tested), anything under the bound |
-| `@import` cut (`css_scan.rs`) | the `@import` keyword of a rule whose target is empty or does not resolve against the base URL, which becomes the unknown at-rule `@ohmy-x`. The target is read from the string or `url()` token, so escapes (`@\69mport`, `\2f`) are decoded as Stylo decodes them | `@import` in a comment, string, `url()` or custom property; an `@import` that resolves |
-| URL cut (`html_scan.rs`) | the attribute name of a `href`, `src`, `action`, `formaction`, `poster`, `data` or `background` whose value does not resolve, renamed to `data-ohmy-refused`. The value stays | the same attribute names inside comments, raw-text elements (`script`, `style`, `textarea`, `title`, `xmp`, `noembed`, ...) and other attribute values; `data-href` and similar names; a value that resolves |
+| `@import` cut (`css_scan.rs`) | the `@import` keyword of a rule whose target is empty or does not resolve against the base URL, which becomes the unknown at-rule `@sparklemotion-x`. The target is read from the string or `url()` token, so escapes (`@\69mport`, `\2f`) are decoded as Stylo decodes them | `@import` in a comment, string, `url()` or custom property; an `@import` that resolves |
+| URL cut (`html_scan.rs`) | the attribute name of a `href`, `src`, `action`, `formaction`, `poster`, `data` or `background` whose value does not resolve, renamed to `data-sparklemotion-refused`. The value stays | the same attribute names inside comments, raw-text elements (`script`, `style`, `textarea`, `title`, `xmp`, `noembed`, ...) and other attribute values; `data-href` and similar names; a value that resolves |
 | Table span limit (`html_scan.rs`) | nothing: a row wider than `max_table_columns` is refused as a whole | `colspan` and `rowspan` text in comments, scripts, attribute values or other attributes (`data-colspan`) |
 | HTML length attributes (`html_lengths.rs`): in the source and through `set_attribute` | the digits of `width` and `height` on table parts, `hr`, `img`, `object`, `embed`, `iframe`, `video`, `marquee`, `input` (`%` allowed); `hspace` and `vspace` on `img`, `object`, `embed`, `marquee`, `input`; `border` on `img`, `object`, `input`; `marginwidth`, `marginheight`, `leftmargin` and `topmargin` on `body`; `width` and `height` on `svg`; and, as a whole value, `rows` and `cols` on `textarea` and `width` and `height` on `img`, `canvas`, `video`, `embed`, `iframe` and `svg` when Rust reads them as an `f32` that is not finite or is over the bound. Same bounds as the CSS clamp, sign and unit kept | attributes Blitz does not read (`cellpadding`, `cellspacing`, `<font size>`, `<input size>`, `<table border>`), `colspan` and `rowspan`, anything in range, `1e30` on an attribute that Blitz reads as `1px` |
 
@@ -198,14 +198,14 @@ byte, and a big number among safe tokens is the only thing that changes),
 in `engine/tests/hardening/`.
 
 **Real pages.** `hardening_rewrite_real_pages_come_through_byte_for_byte` reads every `.html`
-and `.css` under the directory named by `OHMY_FIXTURE_DIR` and checks that each `<style>` text,
+and `.css` under the directory named by `SPARKLEMOTION_FIXTURE_DIR` and checks that each `<style>` text,
 `style` attribute and stylesheet is byte for byte what the file holds after the load. It prints
 a skip message when the variable is not set (the pattern_lab pages are in a private
 repository). Run against the six pattern_lab pages: all six pass, with the widest sibling run
-and selector weight printed for each (`OHMY_FIXTURE_DIR=... cargo test -p ohmy --features
+and selector weight printed for each (`SPARKLEMOTION_FIXTURE_DIR=... cargo test -p sparklemotion --features
 document --lib -- hardening_rewrite_real_pages --nocapture`).
 
-### SVG: drawn by ohmy, never by Blitz
+### SVG: drawn by Sparklemotion, never by Blitz
 
 blitz-dom parses SVG (an `<img>` of SVG bytes, a CSS `url()` to one, an inline `<svg>`) with
 `usvg::Options::default()`. That options value resolves an `<image href>` by calling
@@ -214,11 +214,11 @@ holding `<image href="/some/file">` decoded any readable image file into the ren
 pointing the href at a FIFO hung `from_html` for good. The same happens through an inline
 `<svg><image href=...>`, a CSS `background:url(data:image/svg+xml,...)`, and any SVG a loader
 returns. Blitz has no hook to replace the resolver and the crate cannot be patched here, so
-blitz-dom is still built without its `svg` feature (`crates/ohmy/Cargo.toml` lists the other
+blitz-dom is still built without its `svg` feature (`crates/sparklemotion/Cargo.toml` lists the other
 default features by hand; re-check the list when Blitz is bumped).
 
 Sanitising SVG before Blitz parses it was rejected: it would have to agree with usvg's XML
-parser on every form of `href`, which cannot be shown safe. Instead ohmy parses and draws SVG
+parser on every form of `href`, which cannot be shown safe. Instead Sparklemotion parses and draws SVG
 itself (`engine/svg.rs`) with the usvg and resvg that gpui-pre already links, and builds the
 `usvg::Options` it parses with:
 
@@ -228,7 +228,7 @@ itself (`engine/svg.rs`) with the usvg and resvg that gpui-pre already links, an
   refuses `image/svg+xml` and `text/plain`, which usvg would parse as nested SVG; each image is
   held to 16 Mpx read from its header, before decoding;
 - a fetched SVG is parsed with DTDs refused and at most 100 000 XML nodes; an inline `<svg>` is
-  written out by ohmy from the DOM, which bounds it already;
+  written out by Sparklemotion from the DOM, which bounds it already;
 - a drawing is at most 4096 px a side and 16 Mpx; text uses the system fonts.
 
 The usvg library touches the file system in exactly one place, that default string resolver
@@ -245,7 +245,7 @@ style the inside of an inline `<svg>` (Stylo's servo build has no `fill`/`stroke
 Tests: `hardening_svg_*` in `engine/tests/hardening/svg.rs`. Each case puts a FIFO at the
 path and runs the load on a thread with a 60 s deadline; the FIFO is the detector, because an
 SVG that reads the path opens it and blocks. With Blitz's `svg` feature turned on, four of the
-five cases time out (checked by turning it on once); with ohmy drawing SVG, all finish. The
+five cases time out (checked by turning it on once); with Sparklemotion drawing SVG, all finish. The
 tests do not read a marker file's access time, which is unreliable on filesystems mounted
 `noatime`. `engine/tests/svg.rs` checks that a PNG file named by `href`, `xlink:href` or a
 `file:` URL draws nothing while the same PNG as a `data:` URL draws, that nested SVG and
@@ -419,7 +419,7 @@ built nodes. That only matters near the limits.
 
 ### Memory
 
-Measured on the development machine (macOS, aarch64, debug build, `cargo test -p ohmy
+Measured on the development machine (macOS, aarch64, debug build, `cargo test -p sparklemotion
 --features document --test hardening_memory -- --nocapture`):
 
 | Document | Result | Memory |
@@ -477,7 +477,7 @@ shape can exceed the defaults where the table says so). `resolve` is the cascade
 What this shows:
 
 - Layout of 20 000 simple nodes is a fraction of a second, and `layout_snapshot` is linear.
-  The quadratic cost in `layout_snapshot` was ohmy's own: it asked Blitz for the box of each
+  The quadratic cost in `layout_snapshot` was Sparklemotion's own: it asked Blitz for the box of each
   inline element, and Blitz walks the whole paragraph for each answer. `engine/snapshot.rs`
   now reads each paragraph once. `rect_of` on a single inline element is still proportional to
   its paragraph, so calling it in a loop over every span of a large paragraph is quadratic.
@@ -723,9 +723,9 @@ limit (`append_element` x 5 000 followed by `resolve` used to abort an 8 MiB sta
   elapsed time, except hang guards of 60 s or more (`hostile.rs`, `svg.rs`, `layout.rs`, and the
   two FIFO guards in `loader/tests.rs`) and the ratio test in `incremental.rs`, which requires
   the median of 7 incremental resolves to be 10 times below the median of 7 full builds.
-- **Dev tools.** `crates/ohmy/examples/probe_hostile.rs` (one-line documents that used to crash
+- **Dev tools.** `crates/sparklemotion/examples/probe_hostile.rs` (one-line documents that used to crash
   the process) and `probe_sweep.rs` (CSS and table values that reached an abort) are probes for
-  a person to run, not tests: `cargo run -p ohmy --example probe_hostile --features document`.
+  a person to run, not tests: `cargo run -p sparklemotion --example probe_hostile --features document`.
   Both need the `document` feature, so `--no-default-features` builds skip them.
 
 ## The CSS shim (T17) and the final review (T27)
@@ -757,7 +757,7 @@ limit (`append_element` x 5 000 followed by `resolve` used to abort an 8 MiB sta
     thread, is not attributed to the engine call. Fontique keeps font state that is global to
     the process, and a panic that unwinds through it may leave that state half-updated for the
     next document. Neither has been tested.
-  - **Scan/parser disagreements still known.** Long property runs (`PROPTEST_CASES=50000 cargo test --release -p ohmy --features document --lib
+  - **Scan/parser disagreements still known.** Long property runs (`PROPTEST_CASES=50000 cargo test --release -p sparklemotion --features document --lib
     hardening_prop_random_html`, about 25 to 35 minutes) found a new one on most iterations, and
     each one before the cut-off was fixed with a regression test. The generators now emit a wide
     mix of raw-text, foreign-content and comment syntax, so more probably exist. Two are left

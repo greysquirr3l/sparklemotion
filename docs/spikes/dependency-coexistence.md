@@ -9,13 +9,13 @@ Answer: yes. See the Conclusion at the end.
 
 ## What was built
 
-- `crates/ohmy/Cargo.toml`: optional `blitz-dom` and `blitz-html`, both tied to the
+- `crates/sparklemotion/Cargo.toml`: optional `blitz-dom` and `blitz-html`, both tied to the
   `document` feature (`document = ["dep:blitz-dom", "dep:blitz-html"]`).
-- `crates/ohmy/examples/spike_coexist.rs` (`required-features = ["document"]`):
+- `crates/sparklemotion/examples/spike_coexist.rs` (`required-features = ["document"]`):
   parses an HTML string with `blitz_html::HtmlDocument::from_html`, calls
   `resolve(0.0)` (Stylo cascade, Taffy and Parley layout), prints the layout tree to
   stdout, then opens a GPUI window in the same process.
-- `crates/ohmy/src/adapters/secondary.rs`: a `#[cfg(feature = "document")]` attribute plus one
+- `crates/sparklemotion/src/adapters/secondary.rs`: a `#[cfg(feature = "document")]` attribute plus one
   `use blitz_html as _;`. Without it, `cargo::unused_dependencies = "deny"` fails
   the build (the lint only counts the library target for a normal dependency). T06
   replaces it with the real engine module.
@@ -59,7 +59,7 @@ pin applies.
 First build with only the two dependencies added:
 
 ```
-$ cargo build -p ohmy --features document
+$ cargo build -p sparklemotion --features document
    Compiling stylo_taffy v0.3.0-beta.4
 error[E0063]: missing fields `clear` and `float` in initializer of `taffy::Style<_>`
    --> stylo_taffy-0.3.0-beta.4/src/convert.rs:966:5
@@ -84,7 +84,7 @@ the blitz build again.
 
 ## Duplicate versions: `cargo tree -d`
 
-Command: `cargo tree -d -p ohmy --features document`. Full output:
+Command: `cargo tree -d -p sparklemotion --features document`. Full output:
 
 ```text
 convert_case v0.10.0
@@ -95,17 +95,17 @@ convert_case v0.10.0
         │   │   └── gpui-pre-macos v0.3.15
         │   │       └── gpui-pre-platform v0.3.15
         │   │           [dev-dependencies]
-        │   │           └── ohmy v0.1.0 (/Users/ncampbell/gpui_ohmy/crates/ohmy)
+        │   │           └── sparklemotion v0.1.0 (/Users/ncampbell/sparklemotion/crates/sparklemotion)
         │   ├── gpui-pre-macos v0.3.15 (*)
         │   ├── gpui-pre-platform v0.3.15 (*)
-        │   └── ohmy v0.1.0 (/Users/ncampbell/gpui_ohmy/crates/ohmy)
+        │   └── sparklemotion v0.1.0 (/Users/ncampbell/sparklemotion/crates/sparklemotion)
         │   [dev-dependencies]
-        │   └── ohmy v0.1.0 (/Users/ncampbell/gpui_ohmy/crates/ohmy)
+        │   └── sparklemotion v0.1.0 (/Users/ncampbell/sparklemotion/crates/sparklemotion)
         ├── selectors v0.41.0
         │   ├── blitz-dom v0.3.0-beta.4
         │   │   ├── blitz-html v0.3.0-beta.4
-        │   │   │   └── ohmy v0.1.0 (/Users/ncampbell/gpui_ohmy/crates/ohmy)
-        │   │   └── ohmy v0.1.0 (/Users/ncampbell/gpui_ohmy/crates/ohmy)
+        │   │   │   └── sparklemotion v0.1.0 (/Users/ncampbell/sparklemotion/crates/sparklemotion)
+        │   │   └── sparklemotion v0.1.0 (/Users/ncampbell/sparklemotion/crates/sparklemotion)
         │   ├── stylo v0.22.0
         │   │   ├── blitz-dom v0.3.0-beta.4 (*)
         │   │   └── stylo_taffy v0.3.0-beta.4
@@ -194,7 +194,7 @@ hashbrown v0.17.2
 │   │   ├── schemars v1.2.3 (*)
 │   │   └── trybuild v1.0.125
 │   │       [dev-dependencies]
-│   │       └── ohmy v0.1.0 (/Users/ncampbell/gpui_ohmy/crates/ohmy)
+│   │       └── sparklemotion v0.1.0 (/Users/ncampbell/sparklemotion/crates/sparklemotion)
 │   └── stylo v0.22.0 (*)
 ├── parley v0.12.0 (*)
 └── parley_engine v0.12.0 (*)
@@ -545,8 +545,8 @@ syn v2.0.119
 │   └── stylo_traits v0.22.0 (*)
 ├── num-derive v0.4.2 (proc-macro)
 │   └── stylo v0.22.0 (*)
-├── ohmy_macros v0.1.0 (proc-macro) (/Users/ncampbell/gpui_ohmy/crates/ohmy_macros)
-│   └── ohmy v0.1.0 (/Users/ncampbell/gpui_ohmy/crates/ohmy)
+├── sparklemotion_macros v0.1.0 (proc-macro) (/Users/ncampbell/sparklemotion/crates/sparklemotion_macros)
+│   └── sparklemotion v0.1.0 (/Users/ncampbell/sparklemotion/crates/sparklemotion)
 ├── phf_macros v0.14.0 (proc-macro)
 │   └── phf v0.14.0
 │       ├── cssparser v0.38.0 (*)
@@ -783,7 +783,7 @@ pollster, roxmltree, objc2 0.5 and 0.6, hashbrown, indexmap, serde, toml, usvg
   `warn`, none `error`). That is the level set in `deny.toml`.
 
 No type crosses between duplicated crates. The example imports only `blitz_dom`,
-`blitz_html`, `gpui` and `gpui_platform`; `grep -c taffy crates/ohmy/examples/spike_coexist.rs`
+`blitz_html`, `gpui` and `gpui_platform`; `grep -c taffy crates/sparklemotion/examples/spike_coexist.rs`
 prints 0. The only values handed from blitz to GPUI code are a `usize` node count
 and a `String`.
 
@@ -834,10 +834,10 @@ build. No crate needs nightly.
 ## Build time
 
 Measured with a fresh target directory so the numbers include every dependency (a
-`cargo clean -p ohmy` only drops the workspace crate):
+`cargo clean -p sparklemotion` only drops the workspace crate):
 
 ```
-CARGO_TARGET_DIR=/tmp/t03-dev cargo build -p ohmy --features document --example spike_coexist
+CARGO_TARGET_DIR=/tmp/t03-dev cargo build -p sparklemotion --features document --example spike_coexist
 ```
 
 | Build | Wall time |
@@ -853,8 +853,8 @@ number is one run, no repeats, and other shell commands ran in the background.
 ## Release binary size
 
 ```
-cargo build --release -p ohmy --example hello                                   # no blitz
-cargo build --release -p ohmy --features document --example spike_coexist       # with blitz
+cargo build --release -p sparklemotion --example hello                                   # no blitz
+cargo build --release -p sparklemotion --features document --example spike_coexist       # with blitz
 ```
 
 | Binary | Bytes | MiB |
@@ -872,17 +872,17 @@ system-fonts; T06 can trim them.
 ## `--no-default-features` links no blitz crates
 
 ```
-$ cargo tree -p ohmy --no-default-features -e normal -f '{lib}'
+$ cargo tree -p sparklemotion --no-default-features -e normal -f '{lib}'
 ```
 
-The output contains `gpui`, `ohmy_macros` and their dependencies. It contains no
+The output contains `gpui`, `sparklemotion_macros` and their dependencies. It contains no
 `blitz_*`, `stylo*`, `parley`, `fontique`, `html5ever` or `markup5ever` entry. The only
-match for `taffy` is gpui's own copy. `cargo build -p ohmy --no-default-features`
+match for `taffy` is gpui's own copy. `cargo build -p sparklemotion --no-default-features`
 exits 0.
 
 ## What running the example showed
 
-`timeout 10 cargo run -p ohmy --features document --example spike_coexist` printed the
+`timeout 10 cargo run -p sparklemotion --features document --example spike_coexist` printed the
 layout tree (25 nodes) to stdout, then stayed running until the timeout killed it:
 exit status 124. Excerpt:
 
@@ -924,8 +924,8 @@ All run from the repo root after the final change:
 | `cargo test --workspace --all-features` | 0 |
 | `cargo clippy --workspace --all-targets --all-features` | 0 (0 warnings) |
 | `cargo deny check` | 0 |
-| `cargo build -p ohmy --no-default-features` | 0 |
-| `cargo build -p ohmy --example spike_coexist --features document` | 0 |
+| `cargo build -p sparklemotion --no-default-features` | 0 |
+| `cargo build -p sparklemotion --example spike_coexist --features document` | 0 |
 
 ## Conclusion
 
@@ -952,6 +952,6 @@ stable Rust 1.100.1, and the example runs both engines in one process.
 The out-of-process fallback is not needed.
 
 Note for T06: its verify check
-`grep -rlE "blitz_(dom|html|traits)" crates/ohmy/src | grep -v adapters/secondary/engine`
+`grep -rlE "blitz_(dom|html|traits)" crates/sparklemotion/src | grep -v adapters/secondary/engine`
 would match this spike's `#[cfg(feature = "document")] use blitz_html as _;` in
-`crates/ohmy/src/adapters/secondary.rs`. T06 must remove that line.
+`crates/sparklemotion/src/adapters/secondary.rs`. T06 must remove that line.

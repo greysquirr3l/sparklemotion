@@ -1,30 +1,30 @@
-# What ohmy needs to render the Ania Kubow CSS walkthroughs
+# What Sparklemotion needs to render the Ania Kubow CSS walkthroughs
 
 Source: the 80 walkthroughs in `~/Projects/other/ania-kubow-walkthroughs/walkthroughs/`
-(7 Jun to 7 Dec 2026). Each one's "Full example" page was rendered through ohmy at `HEAD`
+(7 Jun to 7 Dec 2026). Each one's "Full example" page was rendered through Sparklemotion at `HEAD`
 (`ebe5a49`, without the uncommitted T21 work) and through headless Chrome, at 800x600, scale 1,
 then compared by eye side by side. Every bug below was cut down to a minimal page and checked
 again; "likely location" means the code was read but not changed.
 
 ## How it was checked, and its limits
 
-- ohmy: `ohmy_conformance::render::Renderer::html` (the T20 harness path: headless Metal,
+- Sparklemotion: `sparklemotion_conformance::render::Renderer::html` (the T20 harness path: headless Metal,
   CoreText, `HtmlDocument::capabilities()`, raster effects on). Engine diagnostics and the
   classifier's raster reasons came from `build_display_list()` and
   `classify_list(&list.resolved())`.
 - Chrome: the same flags `chrome_refs` uses, with `--virtual-time-budget=2000`.
-- Animated pages are not comparable frame for frame: ohmy's headless clock stays at t=0 and Chrome
+- Animated pages are not comparable frame for frame: Sparklemotion's headless clock stays at t=0 and Chrome
   is about 2 s in. Hover, click and scroll were not exercised; static "simulated state" demos
   stand in for them.
 - 75 of the 80 pages use `system-ui`. Because of bug 1 below, the comparison was run twice: as
   written, and with `system-ui`/`-apple-system`/`BlinkMacSystemFont` swapped for Helvetica, so
   the other gaps were not hidden behind missing text.
-- Evidence (left ohmy, right Chrome): `/tmp/ak-out/*.sbs.png` (as written) and
+- Evidence (left Sparklemotion, right Chrome): `/tmp/ak-out/*.sbs.png` (as written) and
   `/tmp/ak-out-h/*.sbs.png` (Helvetica). The extracted pages are in `/tmp/ak-pages*`, the survey
-  was run with `cargo run -p ohmy_conformance --bin survey`, and the minimal pages are in
+  was run with `cargo run -p sparklemotion_conformance --bin survey`, and the minimal pages are in
   `/tmp/ak-min*`, `/tmp/ak-z`, `/tmp/ak-tr*`, `/tmp/ak-sc`, `/tmp/ak-cp`, `/tmp/ak-b`.
 
-## Part 1: bugs in what ohmy already claims to do (fix these first)
+## Part 1: bugs in what Sparklemotion already claims to do (fix these first)
 
 These are not missing features. Each one breaks pages that use only "supported" CSS, and
 together they cause most of the visible differences.
@@ -58,7 +58,7 @@ together they cause most of the visible differences.
   covers it. Other axes (`wdth`, `GRAD`, `font-variation-settings`) are still dropped on the
   native path.
 - **Optical size, fixed (2026-12-08).** CoreText, and so Chrome on macOS, sets SF's `opsz` from
-  the font size; ohmy laid SF out at the default `opsz` 28, about 4-5% narrower (bold `H` at 20px:
+  the font size; Sparklemotion laid SF out at the default `opsz` 28, about 4-5% narrower (bold `H` at 20px:
   14.59px against 15.41px). Two causes: Stylo's `layout.variable_fonts.enabled` pref was off, so
   `font-variation-settings` and `font-optical-sizing` were dropped from every page, and Blitz
   never applies `font-optical-sizing`. The engine now sets the pref, and the shim plus a
@@ -84,7 +84,7 @@ together they cause most of the visible differences.
 ### 4. Paint order: hoisted absolute boxes paint over later positioned siblings
 
 - **Seen in:** `<div style="position:absolute">` (blob) followed by
-  `<div style="position:relative">` (glass panel), both `z-index: auto`. ohmy puts the blob on
+  `<div style="position:relative">` (glass panel), both `z-index: auto`. Sparklemotion puts the blob on
   top; CSS 2 Appendix E step 8 paints them in tree order. Two `relative` siblings are fine.
   Pages: Android blur, and any blob-behind-glass layout.
 - **Likely location:** `engine/display_list/walk.rs:173-179`. A box moved to its containing
@@ -152,12 +152,12 @@ together they cause most of the visible differences.
   until scrolled. This overlaps the uncommitted `horizontal_scroll.rs` work.
 - **`line-height: normal`:** **Fixed 2026-12-09** for the families that differed. Chrome on
   macOS makes Times, Helvetica and Courier 15% taller than their fonts say (a WebKit quirk), and
-  its `monospace` is Menlo where fontique's is Courier. ohmy registers copies of those three
+  its `monospace` is Menlo where fontique's is Courier. Sparklemotion registers copies of those three
   families with a raised ascender and maps `monospace` to Menlo: every line box of a test page
   (sans, serif, mono, 16 and 24px) now matches Chrome to the pixel (23.0% to 4.4% different;
   the rest is form-control sizing). A font file cannot round per size as Chrome does, so a
   few sizes (not 16px) are 1px short.
-- **Data URLs:** ohmy decodes `data:` SVG URLs with an unescaped `#` that Chrome rejects
+- **Data URLs:** Sparklemotion decodes `data:` SVG URLs with an unescaped `#` that Chrome rejects
   (lazy-loading page). It is more lenient than the spec; decide whether that is wanted.
 
 ## Part 2: CSS and HTML features that are missing
@@ -168,21 +168,21 @@ The "Pages" column counts pages whose effect depends on the feature.
 | --- | --- | --- | --- |
 | Placeholder text | 3+ | **Fixed 2026-12-09.** An empty field's placeholder is laid out with a copy of its editor and painted in Chrome's `#757575`, or the colour of an author `::placeholder` rule (moved onto the field by the shim). `opacity`, `font-style` and `font-weight` are read too, and placeholders find `@font-face` fonts under the rule's family name (WOFF included), through a font collection shared with Blitz | Done |
 | SVG styled by document CSS (`fill`, `stroke`, `stroke-dasharray/-dashoffset`, `stroke-width`) | 4 (SVG logos, animated checkbox, squircle dot, button arrows) | **Fixed 2026-12-09.** Stylo does compute these (the earlier note was wrong; only `paint-order` fails to parse). `engine/svg.rs` writes the computed values into each element's `style` where CSS sets them, and copies `url(#id)` and `href="#id"` targets from other `<svg>`s of the page into the drawing | Done |
-| `background-clip: text` | 3 | **Fixed 2026-12-09.** The shim keeps it as `--ohmy-background-clip: text`; the builder paints the background cut to the element's glyph runs (`ClipShape::Text`), for blocks, inline elements (sliced across lines) and blocks with nested text. The scroll-highlight page now matches Chrome. The `background` shorthand's `text` keyword and per-layer lists (`padding-box, text`) are read | Done |
+| `background-clip: text` | 3 | **Fixed 2026-12-09.** The shim keeps it as `--sparklemotion-background-clip: text`; the builder paints the background cut to the element's glyph runs (`ClipShape::Text`), for blocks, inline elements (sliced across lines) and blocks with nested text. The scroll-highlight page now matches Chrome. The `background` shorthand's `text` keyword and per-layer lists (`padding-box, text`) are read | Done |
 | `background-clip: border-area` | 1 | Parsed, but painted as `border-box` (`background.rs:41`, `_ => Border`), no diagnostic | Clip the layer to the border ring (rounded border box minus padding box, even-odd), respecting dashes later |
-| Dashed and dotted borders | 3 | **Fixed 2026-12-09.** Uniform dashed borders stay on GPUI's native dashed quad. The rasteriser now draws dotted (round dots from 3px, square below), dashed (in mixed borders), double, groove, ridge, inset and outset, each side in its mitred part of the ring, with Chrome's shading (`#888` gives `#343434` and `#dddddd`). A test page of all of them went from 3.1% to 1.0% different from Chrome. GPUI's quad dashes 2 on, 1 off at any width, where Chrome dashes 3 on, 2 off below 3px, so thinner dashed borders are rasterised; dashed sides with square corners are laid out per side as Chrome does, a dash at each end and the gaps fitted. GPUI rounds its dash count down where Chrome takes the nearest, so a dashed border stays native only when the counts agree. Square dots (to 3px) follow Chrome's pixel layout: a dot at each end and gaps one width wide. Rounded corners keep their arcs and dash the whole centre line from the end of the top-left corner, as Blink does. Pages: dashed 1.1% to 0.2%, dotted 4.3% to 1.3%, rounded dashed and dotted 3.7% to 2.5% (sub-pixel offsets along the arcs). Cost, measured with `cargo bench -p ohmy --features raster-effects --bench raster` on a 320 by 200 box: a thin dashed or dotted border rasterises in 0.22 to 0.27 ms at 1x and 0.63 to 0.65 ms at 2x (6px round dots 0.38 and 0.87 ms), about 1.4 times the rasteriser's solid ring. The output is cached, so this is paid when the border first paints or changes, not every frame; twenty such boxes appearing at once take about 13 ms at 2x | Done |
+| Dashed and dotted borders | 3 | **Fixed 2026-12-09.** Uniform dashed borders stay on GPUI's native dashed quad. The rasteriser now draws dotted (round dots from 3px, square below), dashed (in mixed borders), double, groove, ridge, inset and outset, each side in its mitred part of the ring, with Chrome's shading (`#888` gives `#343434` and `#dddddd`). A test page of all of them went from 3.1% to 1.0% different from Chrome. GPUI's quad dashes 2 on, 1 off at any width, where Chrome dashes 3 on, 2 off below 3px, so thinner dashed borders are rasterised; dashed sides with square corners are laid out per side as Chrome does, a dash at each end and the gaps fitted. GPUI rounds its dash count down where Chrome takes the nearest, so a dashed border stays native only when the counts agree. Square dots (to 3px) follow Chrome's pixel layout: a dot at each end and gaps one width wide. Rounded corners keep their arcs and dash the whole centre line from the end of the top-left corner, as Blink does. Pages: dashed 1.1% to 0.2%, dotted 4.3% to 1.3%, rounded dashed and dotted 3.7% to 2.5% (sub-pixel offsets along the arcs). Cost, measured with `cargo bench -p sparklemotion --features raster-effects --bench raster` on a 320 by 200 box: a thin dashed or dotted border rasterises in 0.22 to 0.27 ms at 1x and 0.63 to 0.65 ms at 2x (6px round dots 0.38 and 0.87 ms), about 1.4 times the rasteriser's solid ring. The output is cached, so this is paid when the border first paints or changes, not every frame; twenty such boxes appearing at once take about 13 ms at 2x | Done |
 | Counters (`counter-reset/increment`, `counter()`) | 1 | Ignored (matrix row, T08), so the animated `@property` counter shows `%` only | Compute counters in tree order during the resolve and substitute `counter()` in generated content |
-| `list-style-type` beyond disc/circle/square/decimal/alpha | 2 | Blitz `layout/list.rs::marker_for_style` falls back to `□` (CJK formal and informal) | Generate marker text in ohmy for the CSS Counter Styles predefined set, or patch Blitz upstream |
+| `list-style-type` beyond disc/circle/square/decimal/alpha | 2 | Blitz `layout/list.rs::marker_for_style` falls back to `□` (CJK formal and informal) | Generate marker text in Sparklemotion for the CSS Counter Styles predefined set, or patch Blitz upstream |
 | Symbol font fallback (✦ ✕ ✓ ⏮ ▶ ⏭ →) | 4 | Wrong or `.notdef`-like glyphs | Check `engine/fonts.rs`'s deterministic `FontContext` fallback chain; it likely lacks system symbol fonts (Apple Symbols, Menlo, Apple Color Emoji). Needs a minimal repro first |
 | `-webkit-line-clamp` | 1 | Ignored: all lines show, no ellipsis | After layout, cut the Parley lines at N and shape an ellipsis on the last line. Engine adapter work |
 | Multi-column (`column-count`) | 1 (masonry fallback) | Single column | Neither Taffy nor Blitz has multicol; large. Grid masonry falls back in Chrome too, so it is not needed |
 | `transform-style: preserve-3d`, `backface-visibility` | 2 | Flattened: the 3D ring shows one card | Known T10 gap: depth-sort the 3D plane set and resample each plane |
-| `corner-shape` (`squircle`, `superellipse()`) | 2 | Not parsed by Stylo 0.22; plain radius | Shim to `--ohmy-corner-shape`; extend the domain's rounded rect with a corner curve; raster path. The page fallback `clip-path: url(#id)` is also unsupported (`ClipPathSkipped`) |
+| `corner-shape` (`squircle`, `superellipse()`) | 2 | Not parsed by Stylo 0.22; plain radius | Shim to `--sparklemotion-corner-shape`; extend the domain's rounded rect with a corner curve; raster path. The page fallback `clip-path: url(#id)` is also unsupported (`ClipPathSkipped`) |
 | `clip-path: url(#svg-clipPath)`, `path()`, `shape()` | 2 | Skipped (diagnostic) | Resolve `url(#id)` against an inline `<svg><clipPath>` with usvg; parse `path()` into `domain::path` |
 | `filter: url(#svg-filter)` (`feDisplacementMap`, `feTurbulence`) | 1 | `StyloFilter::Url => None` (`effects.rs:41`), so the filter is dropped | Run the referenced SVG filter through resvg's filter code on the rasterised layer. Large, but resvg already does it |
 | Anchor positioning outside the top layer | 1 (gliding pill) | Not positioned (T19 limitation) | Extend `engine/anchors.rs` to normal-flow absolute boxes, with a relayout after the anchor resolves |
 | `::selection` colours | 1 | Fixed selection colour (T12 gap) | Read `::selection` computed style for the selected run |
-| `contrast-color()` | 1 | Not parsed; the page's `@supports` fallback renders correctly | Optional: shim computes it in ohmy (WCAG contrast against the resolved background) |
+| `contrast-color()` | 1 | Not parsed; the page's `@supports` fallback renders correctly | Optional: shim computes it in Sparklemotion (WCAG contrast against the resolved background) |
 | `autofocus` | 1 | Not honoured on load | Focus the first `[autofocus]` control after the first resolve |
 | `resize` on textarea | 1 | Value respected, no grip painted; dragging not exercised | Paint the grip; wire a drag to set width/height |
 | `image-rendering: pixelated` | 1 | Not implemented (checked by reading the code); no visible difference at 1x | Nearest-neighbour sampling in `paint/images.rs` and the rasteriser when upscaling |
@@ -228,7 +228,7 @@ and data-URL SVG images, `feTurbulence` inside an SVG image, popover + top-layer
    filters, anchors outside the top layer, preserve-3d, multicol, in rough order of value per
    effort.
 
-Turning each page into a fixture under `crates/ohmy_conformance/fixtures/chrome/` (as T22 plans
+Turning each page into a fixture under `crates/sparklemotion_conformance/fixtures/chrome/` (as T22 plans
 for the three guides) would track all of this. Several pages only match Chrome once a fixed
 animation time is set on both sides, so the harness would need a "time" meta for Chrome
-(`--virtual-time-budget`) and ohmy (advance the test clock).
+(`--virtual-time-budget`) and Sparklemotion (advance the test clock).

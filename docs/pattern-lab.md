@@ -1,8 +1,8 @@
-# The Pattern Lab in ohmy
+# The Pattern Lab in Sparklemotion
 
 The six pages of the Pattern Lab, copied from the private `pattern_lab` repository into
-`crates/ohmy_conformance/fixtures/pattern_lab/` as they are written, and their scripts
-re-created as typed Rust handlers in `crates/ohmy/examples/pattern_lab/`.
+`crates/sparklemotion_conformance/fixtures/pattern_lab/` as they are written, and their scripts
+re-created as typed Rust handlers in `crates/sparklemotion/examples/pattern_lab/`.
 
 This is the honest report: what works, what does not, and what has not been done yet.
 
@@ -36,13 +36,13 @@ The document never follows a link itself. A click on a link emits a typed event,
 Only a file inside the fixture directory may be opened. Everything else is refused: a link to
 another host, a protocol-relative URL, a link that climbs out of the directory with `..`, an
 absolute path, a link to something that is not a file, and a fragment on its own. The refusal
-is in `navigation::resolve`, and `crates/ohmy/tests/pattern_lab.rs` holds it.
+is in `navigation::resolve`, and `crates/sparklemotion/tests/pattern_lab.rs` holds it.
 
 ## The font
 
-The pages ask Google Fonts for Inter, and ohmy makes no network requests. The engine now
+The pages ask Google Fonts for Inter, and Sparklemotion makes no network requests. The engine now
 lets a loader answer a network URL, so the example's loader maps that one URL to a local
-`@font-face` stylesheet and serves `crates/ohmy/examples/assets/Inter-Regular.ttf`.
+`@font-face` stylesheet and serves `crates/sparklemotion/examples/assets/Inter-Regular.ttf`.
 
 The font file never enters git. `scripts/fetch-fonts.sh` puts it there, and the licence
 beside it stays. A test that needs the font fails with a message naming the script rather
@@ -54,7 +54,7 @@ the way it would pick a static one. The bold weights are therefore not Inter's o
 
 ## What is verified
 
-`crates/ohmy/tests/pattern_lab.rs` holds eleven tests, and they run against the real pages:
+`crates/sparklemotion/tests/pattern_lab.rs` holds eleven tests, and they run against the real pages:
 
 - every page of the lab parses, and its body is there;
 - the popup toggle flips the panel's `hidden` attribute;
@@ -92,6 +92,6 @@ holds that a loader that does not serve the scheme leaves the network disabled.
 
 ## Before this repository goes public
 
-The source repository is private and `gpui_ohmy` is public. The owner of the Pattern Lab must
-confirm that these fixtures may be published before `gpui_ohmy` goes public. Until then,
+The source repository is private and `sparklemotion` is public. The owner of the Pattern Lab must
+confirm that these fixtures may be published before `sparklemotion` goes public. Until then,
 these files are in a public repository and the question is open.

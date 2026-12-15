@@ -12,7 +12,7 @@ compile time: there is no virtual DOM, no CSS runtime and no method registry, so
 decides whether every call is valid.
 
 ```rust
-use ohmy::html;
+use sparklemotion::html;
 
 html! {
     <div flex="row" gap="8px">
@@ -30,7 +30,7 @@ Document mode is the engine: real HTML, real CSS, laid out by Blitz and Stylo, p
 GPUI.
 
 ```rust
-use ohmy::html_document;
+use sparklemotion::html_document;
 
 html_document! {
     <main>

@@ -1,0 +1,52 @@
+fn snapshot() {
+    let _ = {
+        use ::sparklemotion::__gpui::prelude::*;
+        {
+            let mut element = ::sparklemotion::__gpui::div();
+            if let Some(hint) = hint {
+                ::sparklemotion::__gpui::ParentElement::extend(
+                    &mut element,
+                    ::core::iter::once(
+                        ::sparklemotion::__gpui::IntoElement::into_any_element(
+                            ::sparklemotion::__gpui::text!(hint),
+                        ),
+                    ),
+                );
+            } else {
+                ::sparklemotion::__gpui::ParentElement::extend(
+                    &mut element,
+                    ::core::iter::once(
+                        ::sparklemotion::__gpui::IntoElement::into_any_element(
+                            ::sparklemotion::__gpui::div(),
+                        ),
+                    ),
+                );
+            }
+            for row in rows {
+                ::sparklemotion::__gpui::ParentElement::extend(
+                    &mut element,
+                    ::core::iter::once(
+                        ::sparklemotion::__gpui::IntoElement::into_any_element(
+                            ::sparklemotion::adapters::primary::html::keyed(
+                                row.id,
+                                {
+                                    let mut element = ::sparklemotion::__gpui::div();
+                                    ::sparklemotion::__gpui::ParentElement::extend(
+                                        &mut element,
+                                        ::core::iter::once(
+                                            ::sparklemotion::__gpui::IntoElement::into_any_element(
+                                                ::sparklemotion::__gpui::text!(row.label),
+                                            ),
+                                        ),
+                                    );
+                                    element
+                                },
+                            ),
+                        ),
+                    ),
+                );
+            }
+            element
+        }
+    };
+}

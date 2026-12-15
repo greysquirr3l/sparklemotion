@@ -1,0 +1,6 @@
+error[E0599]: no method named `no_such_method` found for struct `sparklemotion::gpui::Div` in the current scope
+ --> tests/ui/unknown_method.rs:5:14
+  |
+4 |     let _ = html! {
+5 |         <div no_such_method />
+  |              ^^^^^^^^^^^^^^ method not found in `sparklemotion::gpui::Div`

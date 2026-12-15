@@ -16,15 +16,16 @@ a live GPUI view in a slot that CSS lays out.
 
 ## The names
 
-The project is Sparklemotion. The crate is still `ohmy` and the repository is
-still `gpui_ohmy`. The rename has not reached either yet, so the code says
-`ohmy` and the prose says Sparklemotion.
+The project is Sparklemotion. The library crate is `sparklemotion`, the macro
+crate is `sparklemotion_macros` and the conformance harness is
+`sparklemotion_conformance`. The macros expand to `::sparklemotion::…` paths, so
+the library crate cannot be renamed without changing the expansion with it.
 
 ## A document in a window
 
 ```rust
 use gpui::{App, Bounds, WindowBounds, WindowOptions, px, size};
-use ohmy::adapters::primary::document::HtmlDocument;
+use sparklemotion::adapters::primary::document::HtmlDocument;
 
 const PAGE: &str = r#"<!doctype html>
 <html>
@@ -60,7 +61,7 @@ fn main() {
 ```
 
 The full example, with native elements around the document and the error handling
-it deserves, is `crates/ohmy/examples/document_basic.rs`.
+it deserves, is `crates/sparklemotion/examples/document_basic.rs`.
 
 ## The crate is not published yet
 
@@ -68,7 +69,7 @@ The library is not on crates.io, so a clone and a path dependency is the way in:
 
 ```toml
 [dependencies]
-ohmy = { path = "../gpui_ohmy/crates/ohmy", features = ["document"] }
+sparklemotion = { path = "../sparklemotion/crates/sparklemotion", features = ["document"] }
 gpui = { package = "gpui-pre", version = "=0.3.15" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15", features = ["font-kit"] }
 ```
@@ -83,9 +84,9 @@ up blank. Rust 1.100.1 or newer.
 
 | Path | What it is |
 | --- | --- |
-| `crates/ohmy` | The library: the macro, the engine adapter, the GPUI view. |
-| `crates/ohmy_macros` | The `html!` and `html_document!` macros. |
-| `crates/ohmy_conformance` | The reftest harness. Renders fixtures offscreen and compares them with Chrome. |
+| `crates/sparklemotion` | The library: the macro, the engine adapter, the GPUI view. |
+| `crates/sparklemotion_macros` | The `html!` and `html_document!` macros. |
+| `crates/sparklemotion_conformance` | The reftest harness. Renders fixtures offscreen and compares them with Chrome. |
 | `docs/` | The documentation, starting at [docs/architecture.md](docs/architecture.md). |
 | `site/` | The documentation site (Astro and Starlight). |
 

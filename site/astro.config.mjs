@@ -27,7 +27,7 @@ export default defineConfig({
         {
           icon: 'github',
           label: 'GitHub',
-          href: 'https://github.com/greysquirr3l/gpui_ohmy',
+          href: 'https://github.com/greysquirr3l/sparklemotion',
         },
       ],
       // Follow the system's colour scheme on a first visit, and remember the

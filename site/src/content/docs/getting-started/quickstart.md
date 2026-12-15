@@ -5,7 +5,7 @@ description: A window, a page, and the CSS that lays it out.
 
 The smallest useful app: a window holding one HTML document, with a stylesheet beside it.
 The example lives in the repository as
-`crates/ohmy/examples/document_basic.rs`. The Rust is the same, with a simpler page and
+`crates/sparklemotion/examples/document_basic.rs`. The Rust is the same, with a simpler page and
 shorter styling.
 
 ```rust
@@ -14,7 +14,7 @@ use std::fmt;
 use std::rc::Rc;
 
 use gpui::{App, Bounds, WindowBounds, WindowOptions, px, size};
-use ohmy::adapters::primary::document::HtmlDocument;
+use sparklemotion::adapters::primary::document::HtmlDocument;
 
 const PAGE: &str = r#"<!doctype html>
 <html>

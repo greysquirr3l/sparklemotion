@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="sparklemotion-recipe" content="">
+<!-- The tolerance covers the antialiased edges of the native controls. The engine draws
+the check box, the radio button and the slider itself, where Chrome draws them with
+Skia, and the frames of the text controls have open corners in Chrome and mitred corners
+in Sparklemotion: the shape of every one of them is Chrome's, down to the width of the tick and
+the radius of the ring, and what is left is how the edges are antialiased. The pixels
+where two of Ahem's glyph boxes meet are blended differently by the two renderers too.
+The layout, the sizes, the colours and the text match Chrome's picture: see
+docs/css-recipes.md.
+-->
+<meta name=fuzzy content="maxDifference=0-200;totalPixels=0-16000">
+<link rel="stylesheet" href="floating-label-input.css">
+<label for="otp">Verification Code</label>
+<input
+  id="otp"
+  type="text"
+  inputmode="numeric"
+  autocomplete="one-time-code"
+  pattern="[0-9]{6}"
+  maxlength="6"
+  required
+/>
+
+<label for="remember"><input id="remember" type="checkbox" checked /> Remember me</label>
+<label for="choice"><input id="choice" type="radio" name="choice" checked /> Option one</label>
+<input id="level" type="range" min="0" max="100" value="40" />
+
+<label for="notes">Notes</label>
+<textarea id="notes">Five lines
+of notes
+that the
+textarea grows
+to fit</textarea>

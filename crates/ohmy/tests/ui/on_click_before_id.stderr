@@ -1,6 +1,0 @@
-error[E0599]: no method named `on_click` found for struct `ohmy::gpui::Div` in the current scope
- --> tests/ui/on_click_before_id.rs:5:14
-  |
-4 |     let _ = html! {
-5 |         <div on_click(|_, _, _| {}) id={"a"} />
-  |              ^^^^^^^^ method not found in `ohmy::gpui::Div`

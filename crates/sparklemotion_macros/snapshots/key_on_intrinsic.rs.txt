@@ -1,0 +1,9 @@
+fn snapshot() {
+    let _ = {
+        use ::sparklemotion::__gpui::prelude::*;
+        ::sparklemotion::adapters::primary::html::keyed(
+            7_u64,
+            ::sparklemotion::__gpui::div().flex(),
+        )
+    };
+}

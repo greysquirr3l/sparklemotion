@@ -10,7 +10,7 @@ exclude-dev = false
 version = 2
 yanked = "deny"
 # These five are "unmaintained" notices (no vulnerability) on transitive
-# dependencies of the pinned gpui-pre 0.3.15. ohmy cannot replace them without
+# dependencies of the pinned gpui-pre 0.3.15. Sparklemotion cannot replace them without
 # patching GPUI. Re-check on every gpui-pre bump and drop an entry once the
 # advisory leaves the graph. Confirm with network access: the local advisory
 # DB can be stale and report advisory-not-detected for a live advisory.

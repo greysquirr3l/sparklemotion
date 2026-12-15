@@ -1,7 +1,7 @@
 # Scroll snapping
 
 `scroll-snap-type`, `scroll-snap-align` and `scroll-snap-stop` make a scroll container come
-to rest on the positions its elements define. ohmy implements all three, on both axes, with
+to rest on the positions its elements define. Sparklemotion implements all three, on both axes, with
 both strictnesses and with the `always` barrier.
 
 ## What a document can say
@@ -19,14 +19,14 @@ both strictnesses and with the `always` barrier.
 </style>
 ```
 
-| Property | What ohmy reads |
+| Property | What Sparklemotion reads |
 | --- | --- |
 | `scroll-snap-type` | `x` or `inline`, `y` or `block`, `both`; each with `proximity` (the default) or `mandatory` |
 | `scroll-snap-align` | `start`, `center`, `end`; the first value is the block axis, the second the inline one, and one value applies to both |
 | `scroll-snap-stop` | `normal` (the default) and `always` |
 
 The style engine drops all three at parse time, so the CSS shim moves each declaration to
-`--ohmy-scroll-snap-type`, `--ohmy-scroll-snap-align` and `--ohmy-scroll-snap-stop` first.
+`--sparklemotion-scroll-snap-type`, `--sparklemotion-scroll-snap-align` and `--sparklemotion-scroll-snap-stop` first.
 See [the CSS shim](css-shim.md) for how that works, and
 [the CSS support matrix](css-support-matrix.md) for what the engine does with them on its own.
 
@@ -53,13 +53,13 @@ See [the CSS shim](css-shim.md) for how that works, and
 - The **snapport** is the scrollport less the `scroll-padding` on each side, so an area
   comes to rest with the padding clear. The shorthand gives top, right, bottom and left,
   a longhand overrides the side it names, and the logical names are read as the physical
-  ones they map to in a horizontal writing mode. A padding is read in every unit ohmy can
+  ones they map to in a horizontal writing mode. A padding is read in every unit Sparklemotion can
   resolve: pixels, a percentage of the scrollport, an `em` or a `rem`, the viewport units,
   a `calc()` over them, and the comparison functions `min()`, `max()` and `clamp()`.
 
 ## How a scroll comes to rest
 
-1. **The shim** moves the three declarations to their `--ohmy-*` custom properties, so they
+1. **The shim** moves the three declarations to their `--sparklemotion-*` custom properties, so they
    survive the cascade instead of being dropped.
 2. **The display list builder** (`engine/display_list/snap.rs`) reads them back from the
    computed style, finds the scroll containers of the document, and collects the areas under
@@ -85,13 +85,13 @@ scroll always snaps the same way and a test can say what it will do without a wi
 
 ## Known differences from Chrome
 
-- **The end of a scroll is guessed.** Chrome knows when a scroll ends exactly; ohmy counts
+- **The end of a scroll is guessed.** Chrome knows when a scroll ends exactly; Sparklemotion counts
   120 ms of quiet and treats that as the end. A scroll that is still coasting when the timer
   expires snaps early, and a scroll that pauses for longer than the timer snaps before the
   user meant it to.
 - **A proximity container always comes to rest.** Chrome only pulls a proximity container to
   a position when the scroll ends close enough to one, roughly within half the gap between
-  two positions. ohmy always rests on the nearest one, so a scroll that ends in the middle of
+  two positions. Sparklemotion always rests on the nearest one, so a scroll that ends in the middle of
   a long stretch still moves.
 - **The WPT scroll-snap tests are not in the conformance harness.** They are script-driven
   (`scrollBy`, `scrollTo`, and a check of `scrollTop`), and the harness compares rendered
@@ -110,34 +110,34 @@ scroll always snaps the same way and a test can say what it will do without a wi
 
 | Piece | Where |
 | --- | --- |
-| The rules | `crates/ohmy/src/domain/snap.rs` |
-| Reading the padding | `crates/ohmy/src/adapters/secondary/engine/computed.rs` |
-| Resolving a length | `crates/ohmy/src/adapters/secondary/engine/computed/length.rs` |
-| Collecting the areas | `crates/ohmy/src/adapters/secondary/engine/display_list/snap.rs` |
-| The scroll to a place | `crates/ohmy/src/domain/scroll.rs` (`scroll_to`, `frame_at`) |
-| Clamping the scroll and the settle | `crates/ohmy/src/application/present_frame.rs` |
-| The scroll-end timer | `crates/ohmy/src/adapters/primary/document/model.rs` |
-| The shim | `crates/ohmy/src/adapters/secondary/css_shim/` |
+| The rules | `crates/sparklemotion/src/domain/snap.rs` |
+| Reading the padding | `crates/sparklemotion/src/adapters/secondary/engine/computed.rs` |
+| Resolving a length | `crates/sparklemotion/src/adapters/secondary/engine/computed/length.rs` |
+| Collecting the areas | `crates/sparklemotion/src/adapters/secondary/engine/display_list/snap.rs` |
+| The scroll to a place | `crates/sparklemotion/src/domain/scroll.rs` (`scroll_to`, `frame_at`) |
+| Clamping the scroll and the settle | `crates/sparklemotion/src/application/present_frame.rs` |
+| The scroll-end timer | `crates/sparklemotion/src/adapters/primary/document/model.rs` |
+| The shim | `crates/sparklemotion/src/adapters/secondary/css_shim/` |
 
 ## Tests
 
-- `crates/ohmy/src/domain/snap/tests.rs` — the rules: one position per scroll, the barrier,
+- `crates/sparklemotion/src/domain/snap/tests.rs` — the rules: one position per scroll, the barrier,
   the nearest position, the axes apart, the positions a container cannot reach, and the
   snapport a padded container uses.
-- `crates/ohmy/src/adapters/secondary/engine/computed.rs` — the padding: the shorthand's
+- `crates/sparklemotion/src/adapters/secondary/engine/computed.rs` — the padding: the shorthand's
   sides, a longhand over the shorthand, the logical names, and the lengths they carry.
-- `crates/ohmy/src/adapters/secondary/engine/computed/length.rs` — the lengths: a percentage
+- `crates/sparklemotion/src/adapters/secondary/engine/computed/length.rs` — the lengths: a percentage
   of the scrollport, a font size for an `em` and a `rem`, the arithmetic of a `calc()`, and
   the comparisons `min()`, `max()` and `clamp()` make, with the sums that are not lengths
   rejected.
-- `crates/ohmy/src/adapters/secondary/engine/tests/scroll_snap.rs` — the collector: which
+- `crates/sparklemotion/src/adapters/secondary/engine/tests/scroll_snap.rs` — the collector: which
   areas belong to which container, a carousel that advances one item per scroll, a scroll
   to a place that takes the nearest position and passes over the barrier, and the snapport
   a container with `scroll-padding` gets.
-- `crates/ohmy/src/adapters/primary/document/scroll_snap_tests.rs` — the same in a window: the
+- `crates/sparklemotion/src/adapters/primary/document/scroll_snap_tests.rs` — the same in a window: the
   End key takes the container to its last position, `scroll_to` takes the position
   nearest to the place it was given, and a container with `scroll-padding` comes to rest
   with the padding clear.
-- `crates/ohmy/src/adapters/secondary/engine/tests/matrix/rows_values.rs` — the three
+- `crates/sparklemotion/src/adapters/secondary/engine/tests/matrix/rows_values.rs` — the three
   properties reach the computed style through the shim, and `@supports` answers for them
   truthfully.

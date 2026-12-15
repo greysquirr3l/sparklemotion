@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/ohmy", "crates/ohmy_macros", "crates/ohmy_conformance"]
+members = ["crates/sparklemotion", "crates/sparklemotion_macros", "crates/sparklemotion_conformance"]
 exclude = ["vendor"]
 
 [workspace.package]
@@ -8,7 +8,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100.1"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/greysquirr3l/gpui_ohmy"
+repository = "https://github.com/greysquirr3l/sparklemotion"
 authors = ["Nick Campbell"]
 
 # gpui-pre is a crates.io snapshot of Zed's GPUI. Library names stay `gpui` and

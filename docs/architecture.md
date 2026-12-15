@@ -1,10 +1,10 @@
 # Architecture
 
-ohmy renders desktop UI with GPUI in two ways: natively (GPUI elements written with
+Sparklemotion renders desktop UI with GPUI in two ways: natively (GPUI elements written with
 the `html!` macro) and as standards-based HTML/CSS documents painted by GPUI. Both can
 share a window.
 
-> **Text needs `font-kit`.** An application using ohmy must enable the `font-kit` feature on
+> **Text needs `font-kit`.** An application using Sparklemotion must enable the `font-kit` feature on
 > `gpui-pre-platform` (the `gpui_platform` workspace key). Without it GPUI on macOS installs
 > `NoopTextSystem` and renders no text. See `docs/dependency-pins.md`. The `hello` and
 > `spike_paint` examples print a `[text] NoopTextSystem detected` line when no fonts are
@@ -36,9 +36,9 @@ share a window.
 
 The workspace has three crates under `crates/`:
 
-- `ohmy`: the library, laid out as `src/{domain,application,adapters/{primary,secondary}}`.
-- `ohmy_macros`: the `html!` proc macro. No GPUI dependency.
-- `ohmy_conformance`: reftest harness and Chrome reference tool. Not published.
+- `sparklemotion`: the library, laid out as `src/{domain,application,adapters/{primary,secondary}}`.
+- `sparklemotion_macros`: the `html!` proc macro. No GPUI dependency.
+- `sparklemotion_conformance`: reftest harness and Chrome reference tool. Not published.
 
 Modules use `src/name.rs` next to `src/name/`. There are no `mod.rs` files.
 
@@ -63,7 +63,7 @@ Modules use `src/name.rs` next to `src/name/`. There are no `mod.rs` files.
 | `hot-reload` | File watcher for live reload |
 | `serde` | Serialization of the display list |
 
-`cargo build -p ohmy --no-default-features` must produce a native-only `html!` build that
+`cargo build -p sparklemotion --no-default-features` must produce a native-only `html!` build that
 links no blitz crates. The flags are declared empty at this stage. Each later task fills
 in the dependencies it gates.
 
@@ -86,7 +86,7 @@ because the gpui-pre crates pin each other. See `dependency-pins.md` for bump po
 `adapters/secondary/css_shim` sits in front of the engine, behind the `document` feature, and
 imports no Blitz or Stylo crate. The engine adapter runs every author stylesheet and `style`
 attribute through it before Stylo sees them. It rewrites pseudo-classes the engine never
-matches to mirror attributes, moves dropped properties to `--ohmy-*` custom properties, takes
+matches to mirror attributes, moves dropped properties to `--sparklemotion-*` custom properties, takes
 `@starting-style` and `@container` out, and answers `@supports` and the media features Stylo
 cannot see from a capability table and the caller's `MediaFeatures`. Edits are byte ranges of
 the original text, so CSS with nothing to rewrite passes through unchanged. See
@@ -245,12 +245,12 @@ for a document that was never resolved, the same as for one whose tree changed s
 resolve. Geometry queries on a fresh document still answer with empty boxes. CSS background images are not critical
 resources in Blitz, so they appear after the resolve that follows their load.
 
-**Public API shape.** The domain types are the crate's public surface, and `ohmy` is not on
+**Public API shape.** The domain types are the crate's public surface, and `sparklemotion` is not on
 crates.io yet, so the shape is still free to fix. `#[non_exhaustive]` belongs on the public
 structs, so a later field can be added without a breaking change. It is not applied yet, because
 it is not a uniform change: `Rgba` is built only through its constructors and would take the
 attribute unchanged, but `ColorStop`, `BorderSide`, `FillItem`, `ShadowLayer` and `FontMetadata`
-are built with struct literals in `crates/ohmy/tests/domain_serde.rs`, which stops compiling with
+are built with struct literals in `crates/sparklemotion/tests/domain_serde.rs`, which stops compiling with
 `E0639` once they carry it. The attribute rejects every struct expression from outside the
 crate, including functional update (`..Default::default()`), so each of those needs a constructor
 function before the attribute can go on. The enum types stay closed by design: `DisplayItem` is
@@ -547,17 +547,17 @@ that draws its own titlebar; `--window-controls-inset` on the root tells the CSS
 the traffic lights need. `app-region: drag` (and `-webkit-app-region`) become
 `domain::window::AppRegion`s; `drag_areas` subtracts the `no-drag` boxes from the `drag` ones,
 and the element inserts each remaining rectangle as a `WindowControlArea::Drag` hitbox.
-`<meta name="ohmy-window-material" content="..">` (`transparent`, `blurred`, `mica`,
+`<meta name="sparklemotion-window-material" content="..">` (`transparent`, `blurred`, `mica`,
 `mica-alt`) selects the window's background appearance; a material over an opaque canvas
 shows nothing, and the view warns about it. The root also carries
-`data-ohmy-window-inactive`, `-fullscreen` and `-hidden`, and the view emits `ActiveChanged`,
+`data-sparklemotion-window-inactive`, `-fullscreen` and `-hidden`, and the view emits `ActiveChanged`,
 `VisibilityChanged` and `FullscreenChanged`. `request_fullscreen(node)` marks the element with
-`data-ohmy-fullscreen-element`, which a UA rule stretches over the window.
+`data-sparklemotion-fullscreen-element`, which a UA rule stretches over the window.
 
 **Top layer.** Open popovers and modal dialogs live in `engine/top_layer.rs`. The engine keeps
 the list in opening order and mirrors the state into attributes the CSS shim maps to
-selectors: `:popover-open` to `[data-ohmy-popover-open]`, `:open` to `[data-ohmy-open]`,
-`::backdrop` to a `<ohmy-backdrop>` sibling inserted after a modal dialog. `popovertarget`
+selectors: `:popover-open` to `[data-sparklemotion-popover-open]`, `:open` to `[data-sparklemotion-open]`,
+`::backdrop` to a `<sparklemotion-backdrop>` sibling inserted after a modal dialog. `popovertarget`
 buttons, light dismiss (a press outside every open auto popover) and Escape (`Dismiss`, bound in
 the `doc` key context) are handled there too; the view exposes `show_popover`, `hide_popover`,
 `show_modal` and `close_dialog`. The display list builder skips top-layer elements in the
@@ -572,7 +572,7 @@ there, and a modal dialog does not make the rest of the document inert.
 
 **Anchor positioning.** Stylo's servo build drops anchor positioning, so the shim moves
 `anchor-name`, `position-anchor` and every inset or size that uses `anchor()` or
-`anchor-size()` to `--ohmy-*` custom properties. After layout, `engine/anchors.rs` resolves
+`anchor-size()` to `--sparklemotion-*` custom properties. After layout, `engine/anchors.rs` resolves
 them for each top-layer element against its anchor's box (by `position-anchor`, else the
 button that opened it), writes the pixel values inline and lays out once more; scrolling
 re-resolves while an element is anchored. Elements outside the top layer, `position-area` and
@@ -589,14 +589,14 @@ its position in the cascade.
 
 ## Conformance harness
 
-`crates/ohmy_conformance` (T20, not published) measures how close ohmy's pixels are to a
+`crates/sparklemotion_conformance` (T20, not published) measures how close Sparklemotion's pixels are to a
 browser's. `tests/conformance.rs` renders every fixture offscreen through GPUI's
 `HeadlessAppContext` with CoreText and the headless Metal renderer, at scale 1, compares the
 pixels with a per-fixture tolerance in WPT's `<meta name=fuzzy>` form, writes the actual,
 expected and diff images of a failure to `target/tmp/conformance/`, and generates
 `docs/conformance.md` with pass rates per area. It fails when a fixture listed in
 `expected-passes.txt` stops passing, or when the document or the list is stale;
-`OHMY_BLESS=1` rewrites both (and the paint references) from the run. Rendering is
+`SPARKLEMOTION_BLESS=1` rewrites both (and the paint references) from the run. Rendering is
 deterministic: the test clock stays put, and `tests/harness.rs` checks that two renders of a
 page, in one app and in two, are identical. The renderer and the tests are macOS-only; on
 Linux and Windows the crate compiles and `Renderer::new` reports that it cannot render.
@@ -611,12 +611,12 @@ Three kinds of fixture, each its own area or set of areas:
   skipped; the rest are sampled evenly in path order, so a re-import of one commit picks the
   same tests. Root-relative URLs are rewritten relative to each file, because the harness's
   `FileLoader` serves one directory with no server. Test and reference are both rendered by
-  ohmy and compared exactly before the tolerance, as WPT compares them in a browser. Font
+  Sparklemotion and compared exactly before the tolerance, as WPT compares them in a browser. Font
   files never enter git (`.gitignore`), so the import lists the ones it used in
   `wpt/FONT-FILES` and `fetch_wpt_fonts` downloads exactly those from WPT at the recorded
   commit, applying the same URL rewrite; the tests fail and name that command when one is
   missing, rather than run on fallback fonts.
-- **Chrome** (`fixtures/chrome/<area>/`): ohmy's own pages, compared with screenshots that
+- **Chrome** (`fixtures/chrome/<area>/`): Sparklemotion's own pages, compared with screenshots that
   `chrome_refs` takes with Chrome's own headless `--screenshot` (no CDP client, so no new
   crates), at scale 1 in sRGB. Headless Chrome lays out at least 500 px wide whatever the
   window size and crops the screenshot, so the tool refuses narrower viewports. Skia and Metal
@@ -637,7 +637,7 @@ Three kinds of fixture, each its own area or set of areas:
   Each list is painted through the raster route, which the reference comes from, and the
   native route, reported beside it.
 
-What the first runs found and fixed in ohmy: a scale change alone left Blitz's scrollable
+What the first runs found and fixed in Sparklemotion: a scale change alone left Blitz's scrollable
 overflow and element transforms at the old scale (every page showed scrollbars after the test
 window went from scale 2 to 1, and a box moved with `translateX(30px)` moved 15 px), so
 `set_media` now damages every node when the scale changes; the raster cache key hashed seven

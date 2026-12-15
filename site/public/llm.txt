@@ -2,7 +2,7 @@
 
 > Desktop UI from HTML and CSS, laid out by a Rust engine and painted by GPUI.
 > The library is not published on crates.io yet; it lives in the repository
-> greysquirr3l/gpui_ohmy and is added as a path or git dependency.
+> greysquirr3l/sparklemotion and is added as a path or git dependency.
 
 A Rust library for building desktop applications whose UI is written as HTML
 and CSS (or as native GPUI elements in an HTML-like macro). The engine
@@ -28,6 +28,6 @@ paint. The app is a normal GPUI application: a window, an entity, events.
 - [Known gaps](https://greysquirr3l.github.io/sparklemotion/for-agents/known-gaps/): what does not work yet, and where the truth about it lives.
 
 ## The truth about it
-- [Conformance report](https://github.com/greysquirr3l/gpui_ohmy/blob/main/docs/conformance.md): every fixture against headless Chrome, with pixel counts.
-- [The CSS guides in ohmy](https://github.com/greysquirr3l/gpui_ohmy/blob/main/docs/css-recipes.md): three CSS guides, compared page by page.
-- [Source](https://github.com/greysquirr3l/gpui_ohmy): the repository, the issues, the examples.
+- [Conformance report](https://github.com/greysquirr3l/sparklemotion/blob/main/docs/conformance.md): every fixture against headless Chrome, with pixel counts.
+- [The CSS guides in Sparklemotion](https://github.com/greysquirr3l/sparklemotion/blob/main/docs/css-recipes.md): three CSS guides, compared page by page.
+- [Source](https://github.com/greysquirr3l/sparklemotion): the repository, the issues, the examples.

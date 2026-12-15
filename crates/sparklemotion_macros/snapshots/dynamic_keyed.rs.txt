@@ -1,0 +1,6 @@
+fn snapshot() {
+    let _ = {
+        use ::sparklemotion::__gpui::prelude::*;
+        ::sparklemotion::adapters::primary::html::keyed(id, view)
+    };
+}

@@ -1,0 +1,17 @@
+<!doctype html>
+<meta name="sparklemotion-size" content="320x200">
+<style>
+  html, body { margin: 0; background: #fff }
+  div { position: absolute; width: 60px; height: 60px }
+  .shadow { left: 20px; top: 20px; background: #39f; box-shadow: 6px 6px 10px rgb(0 0 0 / 0.5) }
+  .inset { left: 110px; top: 20px; background: #fd5; box-shadow: inset 0 0 12px 4px #c60 }
+  .blur { left: 200px; top: 20px; background: #c3c; filter: blur(4px) }
+  .gray { left: 20px; top: 120px; background: linear-gradient(#f00, #00f); filter: grayscale(1) }
+  .drop { left: 110px; top: 120px; background: #2b2; border-radius: 50%;
+          filter: drop-shadow(4px 4px 3px rgb(0 0 0 / 0.6)) }
+  .blend { left: 200px; top: 120px; background: #0cf }
+  .blend::after { content: ""; position: absolute; left: 20px; top: 20px; width: 60px;
+                  height: 60px; background: #f60; mix-blend-mode: multiply }
+</style>
+<div class=shadow></div><div class=inset></div><div class=blur></div>
+<div class=gray></div><div class=drop></div><div class=blend></div>
