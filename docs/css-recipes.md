@@ -80,8 +80,9 @@ are from Linux, where the same pages were rendered and compared with a Chromium 
 taken with the flags the harness uses. The macOS run is still to come, and it is the one
 that settles the numbers: the controls page's tolerance was measured against Linux, and the
 split button's corners differ by up to 190 on macOS, so the macOS run may ask for a wider
-tolerance or for a fix in the engine. What is to run on the machine is written down in
-`PROGRESS.md`.
+tolerance or for a fix in the engine. What is to run on the machine, and what to watch for in
+the numbers, is written down in
+[issue 17](https://github.com/greysquirr3l/gpui_ohmy/issues/17).
 
 ## The reference that moved
 
