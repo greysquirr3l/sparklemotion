@@ -83,8 +83,9 @@ and the focused ones, and what is left of them is on one row of the floated labe
 
 ## The reference that moved
 
-Two things made a Chrome reference move: a scroll the harness staged the wrong way, and a band
-Chrome paints over the bottom of every screenshot.
+Three things made a Chrome reference move: a scroll the harness staged the wrong way, a scroll
+Chrome's compositor carries a frame late, and a band Chrome paints over the bottom of every
+screenshot.
 
 ### The scroll
 
@@ -102,14 +103,30 @@ the reference was the page scrolled to 100 or the page scrolled to 12.
 
 The script now sets the scroll when the page has loaded, when the layout is final, and it sets
 `scroll-behavior: auto` on the container first, so the scroll is where it was put rather than
-an animation towards it. The offset is the one the page asked for, the picture does not depend
-on which frame it was taken in, and the collapsing header's reference holds: `chrome_refs`
-writes it, and the reftest that takes it twice finds the same picture twice.
+an animation towards it. The offset is the one the page asked for.
 
 **A second cause, still there.** The app bar's collapse shrinks the scroller's scroll range,
 and a browser clamps the scroll offset when the range shrinks under it, while Sparklemotion does not.
 The offset the page asks for is therefore reachable in Sparklemotion and not in Chrome; the harness's
 `.harness-spacer` is what keeps it reachable in both.
+
+### The frame the scroll lands in
+
+The scroll is where the script put it, but the scroll-driven animation does not read it there.
+Chrome's compositor carries a programmatic scroll to the animation a frame after the script sets
+it, so the animation samples the offset the compositor has rather than the one the script asked
+for, and the picture depends on which frame it was taken in.
+
+On the macOS machine the app bar's height in the picture came out 63.99 pixels instead of 64:
+a hundredth of a pixel off the height it has when the scroll has settled, which moves every Ahem
+glyph edge under it by the same fraction and flips the antialiasing on its corners. Of sixty
+shots of the same page, nine were that picture and fifty-one were the settled one, so the
+reference `chrome_refs` wrote was a picture Chrome does not draw the same way twice, and the
+reftest that takes it twice failed about one run in seven.
+
+The script waits for the scroll to settle before the picture is taken. The wait is half a
+second of the renderer's own clock, and only the pages that are scrolled have one: the
+scrolling recipes' references are now pictures Chrome draws the same way every time.
 
 ### The band
 

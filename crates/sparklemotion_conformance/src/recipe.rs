@@ -27,6 +27,18 @@ use sparklemotion::domain::element_state::ElementState;
 use sparklemotion::domain::geometry::{Point, Px};
 use sparklemotion::domain::ids::NodeId;
 
+/// The wait that lets Chrome's compositor finish a scroll, for the Chrome reference.
+///
+/// Chrome's compositor applies a programmatic scroll a frame after the script sets it, and a
+/// scroll-driven animation samples the offset the compositor has rather than the one the
+/// script asked for: the picture depends on which frame it is taken in, and the same page
+/// comes out two different ways. The wait keeps the renderer busy until the frame that
+/// carries the scroll has been produced, so the picture is of the settled page.
+///
+/// The wait is the renderer's own clock, so it costs the shot half a second.
+const SETTLE: &str = "\
+var until = Date.now() + 500; while (Date.now() < until) {}\n";
+
 /// One thing the reader has done to the page.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
@@ -127,13 +139,21 @@ impl State {
     /// that moment, which is not the range it has when the picture is taken, so the page is
     /// not scrolled as far as it was asked to be. Set after the load, the range is the final
     /// one and the offset is the one asked for.
+    ///
+    /// A page that is scrolled waits for the scroll to settle before the picture is taken
+    /// (see [`SETTLE`]). Chrome's compositor carries the scroll to the scroll-driven
+    /// animation a frame after the script sets it, so without the wait the picture is of
+    /// whichever frame the shot landed in, and the app bar's height in it is a fraction of a
+    /// pixel off the height it has when the scroll has settled.
     #[must_use]
     pub fn script(&self) -> String {
         let mut body = String::new();
+        let mut scrolled = false;
         // Writing to a String cannot fail, so the result of each write is ignored.
         for step in &self.steps {
             match step {
                 Step::Scroll { selector, offset } => {
+                    scrolled = true;
                     let _ignored = write!(
                         body,
                         "var el = document.querySelector({});\n\
@@ -168,6 +188,9 @@ impl State {
                     );
                 }
             }
+        }
+        if scrolled {
+            body.push_str(SETTLE);
         }
         format!(
             "(function () {{\n\
@@ -376,6 +399,25 @@ mod tests {
         assert!(
             body.contains("el.scrollTop = 50"),
             "the scroll is set when the page has loaded: {script}"
+        );
+    }
+
+    #[test]
+    fn a_scrolled_page_waits_for_the_scroll_to_settle() {
+        let scrolled = State::parse("scroll:.scroller=50").expect("reads").script();
+        assert!(
+            scrolled.contains("Date.now()"),
+            "the scroll is given time to settle: {scrolled}"
+        );
+        // The wait is the last thing the script does, so it is after every step.
+        let at = scrolled.find("Date.now()").expect("the wait");
+        let scroll = scrolled.find("el.scrollTop = 50").expect("the scroll");
+        assert!(scroll < at, "the wait comes after the scroll: {scrolled}");
+        // A page that is not scrolled has no scroll to wait for.
+        let at_rest = State::parse("focus:#username").expect("reads").script();
+        assert!(
+            !at_rest.contains("Date.now()"),
+            "a page that is not scrolled does not wait: {at_rest}"
         );
     }
 
