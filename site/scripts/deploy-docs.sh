@@ -134,7 +134,9 @@ cd "$PAGES_REPO"
 
 if [ -z "$COMMIT_MESSAGE" ]; then
   # Use the source repo's HEAD if available; otherwise the deploy-time date.
-  if [ -n "$SOURCE_REPO" ] && [ -d "$SITE_DIR/.git" ]; then
+  # The site may be its own repository or a directory inside one, so ask git
+  # where it is rather than looking for a .git directory beside the script.
+  if [ -n "$SOURCE_REPO" ] && git -C "$SITE_DIR" rev-parse --git-dir >/dev/null 2>&1; then
     SRC_SHA=$(git -C "$SITE_DIR" rev-parse --short HEAD 2>/dev/null || echo "local")
     SRC_BRANCH=$(git -C "$SITE_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")
     COMMIT_MESSAGE="deploy: publish site from $SOURCE_REPO@$SRC_SHA ($SRC_BRANCH)"

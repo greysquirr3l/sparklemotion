@@ -80,6 +80,11 @@ script works across projects, builds the site, rsyncs `dist/` into the
 configured subdirectory of the working gh-pages clone, commits, pushes, and
 then polls the live URL.
 
+The commit it makes names the source commit it published, for example
+`deploy: publish site from greysquirr3l/gpui_ohmy@4cf64f1 (main)`. The site
+is a directory inside the repository rather than a repository of its own, so
+the script asks git where it is instead of looking for a `.git` beside it.
+
 It expects a working clone of the pages repo at `../../../greysquirr3l.github.io`
 (`/home/ncampbell/Projects/greysquirr3l.github.io` here). Clone it if it is not
 there:
