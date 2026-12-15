@@ -27,8 +27,8 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | effects | 4 | 14 | 28% | 0 |
 | filter-effects | 14 | 25 | 56% | 0 |
 | paint | 5 | 5 | 100% | 0 |
-| recipes | 7 | 10 | 70% | 0 |
-| **all** | 112 | 230 | 48% | 0 |
+| recipes | 8 | 10 | 80% | 0 |
+| **all** | 113 | 230 | 49% | 0 |
 
 ## Results
 
@@ -315,7 +315,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `recipes/collapsing-header-scroll-200.html` | pass |
 | `recipes/collapsing-header-scroll-50.html` | pass |
 | `recipes/collapsing-header.html` | pass |
-| `recipes/floating-label-input-controls.html` | fail: 19184 pixels differ, by up to 255 |
+| `recipes/floating-label-input-controls.html` | pass |
 | `recipes/floating-label-input-filled.html` | fail: 289 pixels differ, by up to 51 |
 | `recipes/floating-label-input-focused.html` | fail: 224 pixels differ, by up to 52 |
 | `recipes/floating-label-input.html` | pass |
