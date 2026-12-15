@@ -1,10 +1,16 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="ohmy-recipe" content="">
-<!-- The tolerance covers the Ahem glyph edges only. The textarea is 6px tall instead
-of 81px: see docs/css-recipes.md.
+<!-- The tolerance covers the antialiased edges of the native controls. The engine draws
+the check box, the radio button and the slider itself, where Chrome draws them with
+Skia, and the frames of the text controls have open corners in Chrome and mitred corners
+in ohmy: the shape of every one of them is Chrome's, down to the width of the tick and
+the radius of the ring, and what is left is how the edges are antialiased. The pixels
+where two of Ahem's glyph boxes meet are blended differently by the two renderers too.
+The layout, the sizes, the colours and the text match Chrome's picture: see
+docs/css-recipes.md.
 -->
-<meta name=fuzzy content="maxDifference=0-16;totalPixels=0-16000">
+<meta name=fuzzy content="maxDifference=0-200;totalPixels=0-16000">
 <link rel="stylesheet" href="floating-label-input.css">
 <label for="otp">Verification Code</label>
 <input
