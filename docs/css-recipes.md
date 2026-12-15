@@ -117,16 +117,27 @@ Chrome's compositor carries a programmatic scroll to the animation a frame after
 it, so the animation samples the offset the compositor has rather than the one the script asked
 for, and the picture depends on which frame it was taken in.
 
-On the macOS machine the app bar's height in the picture came out 63.99 pixels instead of 64:
-a hundredth of a pixel off the height it has when the scroll has settled, which moves every Ahem
-glyph edge under it by the same fraction and flips the antialiasing on its corners. Of sixty
-shots of the same page, nine were that picture and fifty-one were the settled one, so the
-reference `chrome_refs` wrote was a picture Chrome does not draw the same way twice, and the
-reftest that takes it twice failed about one run in seven.
+On the macOS machine the app bar's height in the picture came out 63.99 pixels instead of 64,
+and now and then 64.8, because the frame the picture was taken in was further back the scroll.
+The content under the bar moves with the bar, so a height that is a fraction of a pixel off
+moves every Ahem glyph edge under it by the same fraction and flips the antialiasing on its
+corners. Of sixty shots of the same page, nine were not the settled picture, and the
+differences they came with were up to 37 thousand pixels, by the full 255 on a channel. The reference `chrome_refs` wrote was a picture Chrome does not draw the same
+way twice, and the reftest that takes it twice failed about one run in seven.
 
 The script waits for the scroll to settle before the picture is taken. The wait is half a
-second of the renderer's own clock, and only the pages that are scrolled have one: the
-scrolling recipes' references are now pictures Chrome draws the same way every time.
+second of the renderer's own clock, and only the pages that are scrolled have one. The app
+bar's height in the picture is the settled 64 pixels in every shot now, and the differences
+that are left are the content under it: Chrome's compositor lands the scroll a fraction of a
+pixel short of where the script put it, and the antialiasing on the glyph edges turns with it.
+One shot in twenty is that picture, and it differs from the settled one by 356 pixels, by up
+to 20 on a channel, which is inside the tolerance the page declares for the Ahem edges.
+
+So the check is not that Chrome's two shots are the same bytes, which Chrome does not promise
+for a page with a scroll-driven animation, but that they are the same picture to within what
+the page's own tolerance allows: the same comparison the reftest makes, with the same rows
+left out and the same noise on the antialiased edges. A reference that moved to another state
+of the page is still caught, because that is thousands of pixels and full channels.
 
 ### The band
 

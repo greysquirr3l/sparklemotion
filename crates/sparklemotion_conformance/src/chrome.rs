@@ -11,6 +11,7 @@ use std::process::Command;
 use anyhow::{Context as _, Result, bail};
 use image::RgbaImage;
 
+use crate::compare::{Tolerance, compare_above};
 use crate::render::file_url;
 
 /// Headless Chrome's narrowest window. A smaller `--window-size` still lays the page out this
@@ -26,6 +27,14 @@ pub const MIN_WIDTH: u32 = 500;
 /// shows: the two shots of such a page still differ, and the page is named by `chrome_refs`
 /// rather than given a reference that moves.
 pub const GHOST_ROWS: u32 = 32;
+
+/// The channel difference below which two shots of one page are the same picture.
+///
+/// Chrome draws the same page a hundredth of a pixel to the left from one run to the next
+/// when a scroll-driven animation samples the offset the compositor has rather than the one
+/// the page asked for, and the antialiasing on the glyph edges under it turns with it. What
+/// moves is a unit or two on an edge, not the page.
+const ANTIALIASING_NOISE: u8 = 2;
 
 /// The Chrome binary to run: `CHROME` when set, else the default install for the platform.
 #[must_use]
@@ -79,8 +88,11 @@ impl Drop for Profile {
 /// settled when the picture is taken, say - gives two different pictures, and a reference
 /// taken from it moves.
 ///
-/// The pictures have their ghost band painted over first (see [`GHOST_ROWS`]), so a page whose
-/// only difference between two runs is the band counts as the same picture twice.
+/// The two pictures are compared the way the reftest compares a rendering with its
+/// reference: the same rows left out, the same noise on the antialiased edges, and the same
+/// tolerance. Chrome does not always paint the same bytes twice for a page with a
+/// scroll-driven animation, and a reference that moved by less than the page's own tolerance
+/// is a reference the reftest compares the same way whichever picture was kept.
 ///
 /// # Errors
 ///
@@ -93,12 +105,19 @@ pub fn reproducible(
     size: (u32, u32),
     first: &Path,
     second: &Path,
+    tolerance: Tolerance,
 ) -> Result<bool> {
     screenshot(chrome, profile, page, size, first)?;
     screenshot(chrome, profile, page, size, second)?;
-    let one = std::fs::read(first).with_context(|| format!("reading {}", first.display()))?;
-    let two = std::fs::read(second).with_context(|| format!("reading {}", second.display()))?;
-    Ok(one == two)
+    let one = image::open(first)
+        .with_context(|| format!("reading {}", first.display()))?
+        .to_rgba8();
+    let two = image::open(second)
+        .with_context(|| format!("reading {}", second.display()))?
+        .to_rgba8();
+    let difference = compare_above(&one, &two, ANTIALIASING_NOISE, GHOST_ROWS)
+        .with_context(|| format!("comparing {} and {}", first.display(), second.display()))?;
+    Ok(difference.within(tolerance))
 }
 
 /// Paints over the band Chrome leaves at the bottom of a screenshot.

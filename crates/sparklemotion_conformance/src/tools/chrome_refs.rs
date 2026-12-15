@@ -9,14 +9,16 @@
 //! is given a copy of the page with the script that puts it there, because a command line cannot
 //! scroll or type. Run it by hand and check the images in; CI never needs Chrome.
 //!
-//! Every page is shot twice. A page Chrome draws two different ways is not written out: a
-//! reference that moves cannot be compared with, and the run says which pages those were.
+//! Every page is shot twice. A page Chrome does not draw the same way twice, to within the
+//! page's own tolerance, is not written out: a reference that moves cannot be compared with,
+//! and the run says which pages those were.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use sparklemotion_conformance::chrome::{self, Profile};
+use sparklemotion_conformance::compare::Tolerance;
 use sparklemotion_conformance::fixture::{Kind, discover};
 use sparklemotion_conformance::fixtures_dir;
 use sparklemotion_conformance::recipe::staged_page;
@@ -48,7 +50,15 @@ fn main() -> Result<()> {
             None => None,
         };
         let page = staged.as_deref().unwrap_or(&fixture.path);
-        let same = shoot(&chrome, &profile, page, fixture.size, png, &scratch);
+        let same = shoot(
+            &chrome,
+            &profile,
+            page,
+            fixture.size,
+            png,
+            &scratch,
+            fixture.tolerance,
+        );
         if let Some(staged) = &staged
             && let Err(error) = fs::remove_file(staged)
         {
@@ -59,7 +69,7 @@ fn main() -> Result<()> {
             taken += 1;
         } else {
             eprintln!(
-                "{}: Chrome drew the page two ways, so no reference was written",
+                "{}: Chrome did not draw the page the same way twice, so no reference was written",
                 fixture.id
             );
             moving.push(fixture.id.clone());
@@ -90,10 +100,11 @@ fn shoot(
     size: (u32, u32),
     png: &Path,
     scratch: &Scratch,
+    tolerance: Tolerance,
 ) -> Result<bool> {
     let first = scratch.path("first.png");
     let second = scratch.path("second.png");
-    let same = chrome::reproducible(chrome, profile, page, size, &first, &second)?;
+    let same = chrome::reproducible(chrome, profile, page, size, &first, &second, tolerance)?;
     if same {
         fs::copy(&first, png).with_context(|| format!("writing {}", png.display()))?;
     }

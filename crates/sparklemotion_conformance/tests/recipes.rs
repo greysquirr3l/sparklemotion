@@ -130,6 +130,13 @@ fn recipes_every_recipe_has_a_chrome_reference() {
 /// two was kept. `chrome_refs` refuses to write such a reference; this test refuses to let
 /// one in.
 ///
+/// The two shots are compared the way the reftest compares a rendering with its reference:
+/// the page's own tolerance, the same rows left out and the same noise on the antialiased
+/// edges. Chrome's compositor lands a programmatic scroll a fraction of a pixel short of
+/// where the script put it, and the antialiasing on the glyph edges under it turns with it,
+/// so the two shots are not always the same bytes; what they must be is the same picture
+/// to within what the page declares.
+///
 /// One page is checked, the one that broke. `chrome_refs` shoots every page twice anyway,
 /// and each shot is a Chrome start, so ten pages would cost the macOS suite a minute it
 /// does not need to spend.
@@ -163,6 +170,7 @@ fn recipes_the_chrome_reference_of_a_scrolled_page_is_the_same_picture_twice() {
         fixture.size,
         &first,
         &second,
+        fixture.tolerance,
     );
     // The staged page and the pictures are scratch, and go whether the two agree or not.
     std::fs::remove_file(&staged).expect("removes the staged page");
