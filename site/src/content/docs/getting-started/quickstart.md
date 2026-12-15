@@ -1,0 +1,92 @@
+---
+title: Quickstart
+description: A window, a page, and the CSS that lays it out.
+---
+
+The smallest useful app: a window holding one HTML document, with a stylesheet beside it.
+The example lives in the repository as
+`crates/ohmy/examples/document_basic.rs`. The Rust is the same, with a simpler page and
+shorter styling.
+
+```rust
+use std::cell::RefCell;
+use std::fmt;
+use std::rc::Rc;
+
+use gpui::{App, Bounds, WindowBounds, WindowOptions, px, size};
+use ohmy::adapters::primary::document::HtmlDocument;
+
+const PAGE: &str = r#"<!doctype html>
+<html>
+  <body>
+    <main>
+      <h1>Hello from Sparklemotion</h1>
+      <p>The engine laid this page out and GPUI painted it.</p>
+    </main>
+  </body>
+</html>"#;
+
+const STYLE: &str = r"
+html, body { margin: 0; }
+body { font: 15px/1.5 system-ui, sans-serif; padding: 24px; }
+h1 { font-size: 24px; margin: 0 0 8px; }
+";
+
+/// The error the application reports when it cannot start.
+#[derive(Debug)]
+struct Failed(String);
+
+impl fmt::Display for Failed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl std::error::Error for Failed {}
+
+fn main() -> Result<(), Failed> {
+    // GPUI's application takes a closure that returns nothing, so a failure
+    // that happens while the window opens is carried out of it by hand.
+    let failure: Rc<RefCell<Option<Failed>>> = Rc::new(RefCell::new(None));
+
+    gpui_platform::application().run({
+        let failure = Rc::clone(&failure);
+        move |cx: &mut App| {
+            let page = match HtmlDocument::new(PAGE, STYLE, cx) {
+                Ok(page) => page,
+                Err(error) => {
+                    *failure.borrow_mut() = Some(Failed(error.to_string()));
+                    return;
+                }
+            };
+            let bounds = Bounds::centered(None, size(px(800.0), px(520.0)), cx);
+            let opened = cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    ..Default::default()
+                },
+                |_window, cx| cx.new(|_| page),
+            );
+            if let Err(error) = opened {
+                *failure.borrow_mut() = Some(Failed(error.to_string()));
+                return;
+            }
+            cx.activate(true);
+        }
+    });
+
+    failure.borrow_mut().take().map_or(Ok(()), Err)
+}
+```
+
+Run it with `cargo run`.
+
+## What happens next
+
+The document lays itself out in the window, follows the window's light or dark appearance
+through `prefers-color-scheme`, and lays out again when the window is resized. The page
+above is HTML and CSS; the window around it is native GPUI, and the two sit side by side in
+the same frame.
+
+To change the page from Rust, keep the handle and edit through it. The
+[guide on wiring Rust and the page](/sparklemotion/guides/wiring/) has the API.

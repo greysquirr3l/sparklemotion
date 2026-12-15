@@ -1,0 +1,95 @@
+---
+title: Sparklemotion
+description: Desktop UI from HTML and CSS, laid out by a Rust engine and painted by GPUI.
+template: splash
+head:
+  - tag: title
+    content: Sparklemotion
+hero:
+  title: Sparklemotion
+  tagline: >-
+    Desktop UI from HTML and CSS, laid out by a Rust engine and painted by GPUI.
+    Write the page in the browser's own language, or native elements in an
+    HTML-like macro, and put either in a real window.
+  image:
+    html: |
+      <div class="hero-panel">
+        <div class="hero-file">
+          <div class="hero-file-name">page.html</div>
+          <div class="hero-code">
+            <div>&lt;h1&gt;Invoices&lt;/h1&gt;</div>
+            <div>&lt;p&gt;Due 30 September&lt;/p&gt;</div>
+          </div>
+        </div>
+        <div class="hero-file">
+          <div class="hero-file-name">main.rs</div>
+          <div class="hero-code">
+            <div>HtmlDocument::new(html, css, cx)?</div>
+          </div>
+        </div>
+      </div>
+  actions:
+    - text: Install it
+      link: /sparklemotion/getting-started/installation/
+      icon: right-arrow
+      variant: primary
+    - text: Read the quickstart
+      link: /sparklemotion/getting-started/quickstart/
+      icon: open-book
+      variant: minimal
+    - text: What CSS works
+      link: /sparklemotion/guides/css-support/
+      icon: list-format
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## What you get
+
+<CardGrid>
+  <Card title="Real HTML and CSS" icon="seti:html">
+    The engine resolves a cascade and lays out a box tree: flex, grid, absolute
+    positioning, floats, tables, inline layout, overflow, sticky elements. The
+    [support matrix](/sparklemotion/guides/css-support/) says what it takes and what
+    it drops.
+  </Card>
+  <Card title="Chrome's behaviour, measured" icon="chrome">
+    Every fixture is compared with headless Chrome, and the differences are reported
+    with pixel counts rather than described away. What does not match is written down.
+  </Card>
+  <Card title="Native elements, either way" icon="seti:rust">
+    GPUI paints the result, so a document sits beside native elements in the same
+    frame, and a document can hold a live GPUI view in a slot that CSS lays out.
+  </Card>
+  <Card title="Untrusted content, contained" icon="padlock">
+    No script engine, no network, no file access unless the host hands the document a
+    loader, and a limit on every load. The threat model says what a hostile document
+    can still cost.
+  </Card>
+</CardGrid>
+
+## Where to next
+
+<CardGrid>
+  <LinkCard
+    title="Getting started"
+    description="Install the library, open a window, put a page in it."
+    href="/sparklemotion/getting-started/installation/"
+  />
+  <LinkCard
+    title="Guides"
+    description="Wiring Rust to a page, the macro, CSS support, the shim, and scroll snapping."
+    href="/sparklemotion/guides/"
+  />
+  <LinkCard
+    title="For AI agents"
+    description="The rules this repository follows, and the preflight before a commit."
+    href="/sparklemotion/for-agents/working-agreement/"
+  />
+  <LinkCard
+    title="The conformance report"
+    description="What every fixture does against Chrome, with the pixel counts."
+    href="https://github.com/greysquirr3l/gpui_ohmy/blob/main/docs/conformance.md"
+  />
+</CardGrid>

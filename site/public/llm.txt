@@ -1,0 +1,32 @@
+# Sparklemotion
+
+> Desktop UI from HTML and CSS, laid out by a Rust engine and painted by GPUI.
+> The library is not published on crates.io yet; it lives in the repository
+> greysquirr3l/gpui_ohmy and is added as a path or git dependency.
+
+A Rust library for building desktop applications whose UI is written as HTML
+and CSS (or as native GPUI elements in an HTML-like macro). The engine
+resolves the cascade, lays out a box tree, and hands GPUI a display list to
+paint. The app is a normal GPUI application: a window, an entity, events.
+
+## Getting started
+- [Installation](https://greysquirr3l.github.io/sparklemotion/getting-started/installation/): the dependency, the GPUI release the library expects, the toolchain, the feature flags.
+- [Quickstart](https://greysquirr3l.github.io/sparklemotion/getting-started/quickstart/): a window holding one HTML document, with a stylesheet beside it.
+- [Two ways to write the UI](https://greysquirr3l.github.io/sparklemotion/getting-started/modes/): the native `html!` macro, document mode, and mixing them.
+
+## Guides
+- [Wiring Rust and the page](https://greysquirr3l.github.io/sparklemotion/guides/wiring/): the handle, the events, and the edits a Rust side makes to a document.
+- [The html! macro](https://greysquirr3l.github.io/sparklemotion/guides/html-macro/): the grammar, the lowering, the diagnostics, and the limits.
+- [CSS support](https://greysquirr3l.github.io/sparklemotion/guides/css-support/): every property the engine takes, what it does with it, and what it drops.
+- [The CSS shim](https://greysquirr3l.github.io/sparklemotion/guides/css-shim/): the rules that rewrite a stylesheet before the engine sees it.
+- [Scroll snapping](https://greysquirr3l.github.io/sparklemotion/guides/scroll-snap/): what a document can say, and how a scroll comes to rest.
+
+## For AI agents
+- [The working agreement](https://greysquirr3l.github.io/sparklemotion/for-agents/working-agreement/): the rules this repository follows when the engine is changed.
+- [The preflight and the traps](https://greysquirr3l.github.io/sparklemotion/for-agents/preflight/): the commands, the goldens, the conformance report, the Chrome references.
+- [Known gaps](https://greysquirr3l.github.io/sparklemotion/for-agents/known-gaps/): what does not work yet, and where the truth about it lives.
+
+## The truth about it
+- [Conformance report](https://github.com/greysquirr3l/gpui_ohmy/blob/main/docs/conformance.md): every fixture against headless Chrome, with pixel counts.
+- [The CSS guides in ohmy](https://github.com/greysquirr3l/gpui_ohmy/blob/main/docs/css-recipes.md): three CSS guides, compared page by page.
+- [Source](https://github.com/greysquirr3l/gpui_ohmy): the repository, the issues, the examples.

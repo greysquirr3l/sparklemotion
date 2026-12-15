@@ -1,0 +1,161 @@
+/* Sparklemotion custom layer.
+   Industrial: monochrome, flat, hairline borders, sharp corners, dense type.
+   The content is the page: no gradients, no glass, no shadow, no watermark. */
+
+/* === Cards: one neutral palette.
+   Starlight cycles a colour per card, and the colour would carry no meaning
+   here, so every card is the same grey. The icon is a bare glyph: no tile. */
+.card {
+  --sl-card-border: var(--sl-color-gray-5);
+  --sl-card-bg: var(--sl-color-gray-6);
+  border-radius: var(--sl-border-radius-sm);
+  padding: 1.25rem;
+  gap: 0.75rem;
+}
+.card .icon {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--sl-color-gray-3);
+}
+
+/* === Link cards: flat, and the arrow says where it goes === */
+.sl-link-card {
+  border-radius: var(--sl-border-radius-sm);
+  box-shadow: none;
+  background-color: var(--sl-color-gray-6);
+}
+.sl-link-card:hover {
+  background: var(--sl-color-gray-6);
+  border-color: var(--sl-color-gray-4);
+}
+.sl-link-card:hover .icon {
+  color: var(--sl-color-text-accent);
+}
+
+/* === Type: tighter headlines === */
+.sl-markdown-content h1,
+main h1 {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.sl-markdown-content h2,
+main h2 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  border-bottom: 1px solid var(--sl-color-gray-5);
+  padding-bottom: 0.4em;
+}
+
+/* === Schematic caps for the sidebar's group labels === */
+.sidebar-content ul.top-level > li > details > summary .large {
+  font-family: var(--sl-font-mono);
+  font-size: var(--sl-text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 600;
+  color: var(--sl-color-gray-3);
+}
+
+/* === Hero: the title comes first, the panel second, on a narrow screen.
+   Starlight puts the hero's image before the text once the grid is one column. === */
+@media (width < 50rem) {
+  [data-has-hero] .hero > .hero-html {
+    order: 2;
+  }
+}
+
+/* === Buttons: square corners, like the cards === */
+.sl-link-button {
+  border-radius: var(--sl-border-radius-sm);
+}
+
+/* === Hero panel: the pipeline, as two files.
+   The page you write, and the call that mounts it. === */
+.hero-panel {
+  border: 1px solid var(--sl-color-gray-5);
+  background-color: var(--sl-color-gray-6);
+  font-family: var(--sl-font-mono);
+  text-align: left;
+}
+.hero-file + .hero-file {
+  border-top: 1px solid var(--sl-color-gray-5);
+}
+.hero-file-name {
+  border-bottom: 1px solid var(--sl-color-gray-5);
+  padding: 0.3rem 0.75rem;
+  color: var(--sl-color-gray-3);
+  font-size: var(--sl-text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.hero-code {
+  padding: 0.6rem 0.75rem;
+  font-size: var(--sl-text-xs);
+  color: var(--sl-color-white);
+}
+
+/* === Asides: the label says which kind it is, so the colour can go === */
+.starlight-aside {
+  --sl-color-asides-text-accent: var(--sl-color-white);
+  --sl-color-asides-border: var(--sl-color-gray-4);
+  background-color: var(--sl-color-gray-6);
+}
+
+/* === Code blocks: visible separator, sharp corners === */
+.expressive-code pre,
+pre.astro-code,
+pre[class*='language-'] {
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: var(--sl-border-radius-sm);
+}
+:not(pre) > code {
+  font-family: var(--sl-font-mono);
+  font-size: 0.875em;
+  background-color: var(--sl-color-gray-6);
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: var(--sl-border-radius-sm);
+  padding: 0.1em 0.35em;
+}
+
+/* === Tables: engineering rules === */
+.sl-markdown-content table,
+.markdown table {
+  border: 1px solid var(--sl-color-gray-5);
+}
+.sl-markdown-content th,
+.markdown th {
+  font-family: var(--sl-font-mono);
+  font-size: var(--sl-text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 600;
+  border-bottom: 1px solid var(--sl-color-gray-4);
+}
+.sl-markdown-content :is(th, td) {
+  padding: 0.4rem 0.6rem;
+  vertical-align: top;
+}
+/* A wide table scrolls sideways rather than squeezing its columns until every
+   row is a paragraph. In a table of three columns or more the last column holds
+   the prose and gets room to wrap; a value in code does not break across lines. */
+.sl-markdown-content table:has(tr > td:nth-child(3)) td code {
+  white-space: nowrap;
+}
+.sl-markdown-content table:has(tr > td:nth-child(3)) td:last-child {
+  min-width: 26rem;
+}
+
+/* === Site title: tighter === */
+.site-title,
+a.site-title {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* === Hero title: bigger, tighter === */
+[data-has-hero] .hero h1 {
+  font-size: var(--sl-text-5xl);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}

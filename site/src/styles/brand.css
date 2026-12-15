@@ -1,0 +1,34 @@
+/* Sparklemotion brand layer.
+   Industrial, monochrome, charcoal. The page carries the content; the accent
+   is reserved for links, the active sidebar entry and focus rings.
+   Two weights in the headings, one border radius, no decoration. */
+
+:root {
+  /* Typography. Inter for the page, the system's monospace for code: no
+     third-party font, and code keeps the shape the reader's terminal has. */
+  --sl-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --sl-font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+
+  /* Charcoal. The accent is a background colour in Starlight, so it pairs with
+     an inverted text colour. */
+  --sl-color-accent-low: #e7e9ee;
+  --sl-color-accent: #1f2937;
+  --sl-color-accent-high: #111827;
+  --sl-color-text-accent: #1f2937;
+  --sl-color-text-invert: #ffffff;
+
+  /* Industrial: tight corners, dense line-height. */
+  --sl-border-radius-xs: 1px;
+  --sl-border-radius-sm: 2px;
+  --sl-border-radius-md: 2px;
+  --sl-border-radius-lg: 4px;
+}
+
+/* Dark mode: the accent lightens, so a link on a dark page still reads. */
+:root[data-theme='dark'] {
+  --sl-color-accent-low: #1f2937;
+  --sl-color-accent: #e5e7eb;
+  --sl-color-accent-high: #f9fafb;
+  --sl-color-text-accent: #e5e7eb;
+  --sl-color-text-invert: #111827;
+}

@@ -1,0 +1,10 @@
+allowBuilds:
+  esbuild: true
+  sharp: true
+
+# The 2.0.0 betas of @emnapi/runtime and @emnapi/core break `astro check`:
+# the beta's bridge does not implement the call the runtime makes. These
+# two have to move together, so both are held on the 1.11 line.
+overrides:
+  '@emnapi/runtime': 1.11.3
+  '@emnapi/core': 1.11.3

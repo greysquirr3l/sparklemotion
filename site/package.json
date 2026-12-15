@@ -1,0 +1,32 @@
+{
+  "name": "sparklemotion-site",
+  "type": "module",
+  "version": "0.0.1",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "description": "Documentation site for Sparklemotion: desktop UI from HTML and CSS, laid out by a Rust engine and painted by GPUI.",
+  "scripts": {
+    "dev": "astro dev",
+    "start": "astro dev",
+    "build": "node scripts/sync-docs.mjs && astro build",
+    "preview": "astro preview",
+    "astro": "astro",
+    "check": "node scripts/sync-docs.mjs && astro check",
+    "deploy": "bash scripts/deploy-docs.sh",
+    "deploy:dry": "bash scripts/deploy-docs.sh --no-push"
+  },
+  "deploy-docs": {
+    "pagesRepo": "../../../greysquirr3l.github.io",
+    "subdir": "sparklemotion",
+    "liveUrl": "https://greysquirr3l.github.io/sparklemotion/",
+    "sourceRepo": "greysquirr3l/gpui_ohmy"
+  },
+  "dependencies": {
+    "@astrojs/check": "^0.9.4",
+    "@astrojs/starlight": "^0.43.3",
+    "@fontsource/inter": "^5.3.2",
+    "astro": "^7.3.6",
+    "sharp": "^0.35.3",
+    "typescript": "^5.7.0"
+  }
+}

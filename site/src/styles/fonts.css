@@ -1,0 +1,8 @@
+/* Inter, self-hosted from the package, so the site loads no third-party font and
+   makes no request to anyone. The library this site documents refuses network
+   requests inside the engine; the site should not make them either. */
+
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/inter/700.css';

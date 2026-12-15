@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="100%" height="100%">
+  <!-- The mark: an S drawn as one stroke. Two curves and a diagonal, the way a
+       letterpress S sits on a line. Monochrome, so it follows the page. -->
+  <path d="M142 58 Q142 36 100 36 Q58 36 58 76 Q58 100 100 100 Q142 100 142 126 Q142 164 100 164 Q58 164 58 142"
+        fill="none" stroke="black" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
