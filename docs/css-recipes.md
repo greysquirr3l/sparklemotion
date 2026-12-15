@@ -160,8 +160,9 @@ the page rather than a picture of the page and a band.
 
 Twenty-two of the twenty-four references hold after the repair. The two that do not are the
 pages with a backdrop filter, where the blur itself is a hair different from run to run
-(38 625 pixels, by up to 204, over the whole picture): `chrome_refs` names them and leaves
-their references as they were, and the recipe references are all written and hold.
+(38 625 pixels, by up to 204, over the whole picture), which is outside the tolerance those
+pages declare: `chrome_refs` writes their references when the two shots happen to agree and
+leaves them as they were when they do not, and the recipe references are all written and hold.
 
 Thirty-two rows is the tallest band seen, twenty-seven, with room for one that grows. A band
 taller than that shows: the two shots of such a page still differ, and `chrome_refs` names the
