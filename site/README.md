@@ -37,8 +37,11 @@ file the test writes.
 | `guides/css-shim.md` | `docs/css-shim.md` |
 | `guides/scroll-snap.md` | `docs/scroll-snap.md` |
 
-The pages under `src/content/docs/getting-started/`, `guides/wiring.md` and
-`for-agents/` are written here, not generated.
+The pages under `src/content/docs/getting-started/`, `guides/wiring.md`,
+`guides/index.md` and `for-agents/` are written here, not generated.
+
+The sidebar is written out in `astro.config.mjs`, one line per page, in the order a
+reader should take them. A new page is a line there as well as a file.
 
 ## The look
 
@@ -112,6 +115,7 @@ gh api -X DELETE repos/greysquirr3l/gpui_ohmy/pages
 | `getting-started/installation.md` | The crate, the GPUI pin, the toolchain, the features. |
 | `getting-started/quickstart.md` | A window holding one document. |
 | `getting-started/modes.md` | The `html!` macro, a document, and mixing them. |
+| `getting-started/examples.md` | What each example in the repository shows, and how to run it. |
 | `guides/index.md` | The map of the guides, and which one to read first. |
 | `guides/wiring.md` | The handle, the events, the edits a Rust side makes. |
 | `for-agents/working-agreement.md` | The rules this repository follows. |

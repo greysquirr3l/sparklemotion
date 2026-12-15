@@ -90,3 +90,7 @@ the same frame.
 
 To change the page from Rust, keep the handle and edit through it. The
 [guide on wiring Rust and the page](/sparklemotion/guides/wiring/) has the API.
+
+The [examples](/sparklemotion/getting-started/examples/) show what a real application
+looks like: native elements around a document, a document holding a native widget, and the
+CSS guides in one window.
