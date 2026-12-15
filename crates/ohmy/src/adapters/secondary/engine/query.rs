@@ -216,14 +216,14 @@ impl EngineDocument {
         {
             return Ok("normal".to_owned());
         }
-        // The bottom margin the engine wrote stands in for the author's own: the computed
-        // value of `margin-bottom` is the margin the author gave, and the engine's own
-        // margin is what takes the space below the line's baseline back.
-        if property.eq_ignore_ascii_case("margin-bottom")
-            && let Some((author, written)) = self.baseline_margins.borrow().get(&node)
+        // The vertical alignment the engine wrote stands in for the author's own: the
+        // computed value of `vertical-align` is the alignment the author gave, and the
+        // engine's own alignment is what puts the control's box across the line's baseline.
+        if property.eq_ignore_ascii_case("vertical-align")
+            && let Some(written) = self.baseline_aligns.borrow().get(&node)
             && written.trim() == value.trim()
         {
-            return Ok(author.clone());
+            return Ok("baseline".to_owned());
         }
         Ok(value)
     }

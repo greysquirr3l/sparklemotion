@@ -174,10 +174,9 @@ pub struct EngineDocument {
     /// The width the engine gave each text control, so an unchanged one is not written again
     /// (the declaration does not read back from the `style` attribute).
     pub(super) widths: RefCell<BTreeMap<NodeId, f32>>,
-    /// The bottom margin the engine gave each text control, and the author's own margin it
-    /// was worked out from, so an unchanged one is not written again and the computed style
-    /// reports the author's margin.
-    pub(super) baseline_margins: RefCell<BTreeMap<NodeId, (String, String)>>,
+    /// The vertical alignment the engine gave each text control, so an unchanged one is not
+    /// written again (the declaration does not read back from the `style` attribute).
+    pub(super) baseline_aligns: RefCell<BTreeMap<NodeId, String>>,
     /// The sizes slot views reported (see `slots`).
     pub(super) slots: super::slots::SlotSizes,
     /// Open popovers and modal dialogs (see `top_layer`).
@@ -386,7 +385,7 @@ impl EngineDocument {
             line_heights: RefCell::new(BTreeMap::new()),
             // The widths the engine gave the text controls, so an unchanged one is not written again.
             widths: RefCell::new(BTreeMap::new()),
-            baseline_margins: RefCell::new(BTreeMap::new()),
+            baseline_aligns: RefCell::new(BTreeMap::new()),
             slots: super::slots::SlotSizes::default(),
             top_layer: super::top_layer::TopLayer::default(),
             anchored: super::anchors::Anchored::default(),
@@ -684,11 +683,10 @@ impl EngineDocument {
             self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
         }
         // A text control's box crosses the line's baseline in Chrome, and sits on it in
-        // the engine: the space below the baseline is taken back, so the box around the
-        // control is as tall as Chrome's and the text beside it rides where it rides in
-        // Chrome.
+        // the engine: the alignment the engine writes puts the box across the baseline, as
+        // it is in Chrome, and the text beside the control rides where it rides in Chrome.
         if self.place_text_controls()? {
-            self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+            self.rebuild_inline_layouts(now_seconds)?;
         }
         // A field's new size changes layout but not its text, so one more pass settles it.
         if self.size_fields_to_content()? {
@@ -729,6 +727,29 @@ impl EngineDocument {
         self.clear_emptied_transforms()?;
         self.report_undecoded_images();
         Ok(())
+    }
+
+    /// Builds the box tree again, so that the line boxes of an inline container are built
+    /// again with it.
+    ///
+    /// Blitz builds the line boxes of an inline container when the container's box tree is
+    /// built, and reads the properties that place a box in the line (`vertical-align`) at
+    /// that moment. A style the engine writes afterwards therefore reaches the box it is on
+    /// but not the line the box stands in, and the line keeps the position it had. The
+    /// engine asks for the whole tree to be built again, once, when it has written a style
+    /// the line boxes read.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::EnginePanic`] when the engine panicked (the document is then
+    /// poisoned), and [`EngineError::Poisoned`] on a document that already is.
+    fn rebuild_inline_layouts(&mut self, now_seconds: f64) -> Result<(), EngineError> {
+        self.guard_mut("rebuild_inline_layouts", |doc| {
+            // With the incremental layout off, every node is built again in the resolve.
+            doc.set_incremental_layout(false);
+            doc.resolve(now_seconds);
+            doc.set_incremental_layout(true);
+        })
     }
 
     /// True when a resource was answered after the last resolve started, so the next resolve

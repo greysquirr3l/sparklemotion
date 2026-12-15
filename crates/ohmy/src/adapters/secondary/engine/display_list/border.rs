@@ -6,6 +6,7 @@ use style::values::computed::{BorderStyle, Color, OutlineStyle};
 use style::values::generics::image::GenericImage;
 
 use crate::domain::border::{BorderItem, BorderSide, BorderStyle as DomainStyle};
+use crate::domain::color::Rgba;
 use crate::domain::geometry::{Px, Rect, RoundedRect};
 use crate::domain::ids::NodeId;
 use crate::domain::item::DisplayItem;
@@ -40,6 +41,58 @@ fn side(width: f32, style: BorderStyle, c: &Color, current: &AbsoluteColor) -> B
 
 /// The element's border. `border-image` is skipped (see [`DiagnosticKind::BorderImageSkipped`])
 /// and the ordinary border, which the property replaces only when the image loads, still paints.
+/// The colour of the frame Chrome paints around a text control.
+fn frame_colour() -> Rgba {
+    Rgba::srgb8(118, 118, 118, 255)
+}
+
+/// The frame of a text control, when the control's border is the one Chrome's user-agent
+/// sheet gives it.
+///
+/// Chrome paints the frame of a text control itself: a one-pixel line in the colour of the
+/// border, at the edge of the border box, whatever the border's style says. The sheet gives a
+/// single-line control a two-pixel inset border and a textarea a one-pixel solid one, and
+/// Chrome paints both as that line. A control whose author gave a border of their own is
+/// painted with that border, as any other box is; the engine tells the two apart by the
+/// border's own values, so an author who gives a control exactly the border of the sheet gets
+/// the frame as well.
+fn text_control_frame(
+    node: &blitz_dom::Node,
+    style: &ComputedValues,
+    current: &AbsoluteColor,
+) -> Option<BorderSide> {
+    let input = node.element_data()?.text_input_data()?;
+    let b = style.get_border();
+    let (width, expected) = if input.is_multiline {
+        (1.0, BorderStyle::Solid)
+    } else {
+        (2.0, BorderStyle::Inset)
+    };
+    let border = node.final_layout().border;
+    if [border.top, border.right, border.bottom, border.left]
+        .iter()
+        .any(|side| (side - width).abs() > 0.01)
+    {
+        return None;
+    }
+    if b.border_top_style != expected
+        || b.border_right_style != expected
+        || b.border_bottom_style != expected
+        || b.border_left_style != expected
+    {
+        return None;
+    }
+    let colour = color::resolve(&b.border_top_color, current);
+    if colour != frame_colour() {
+        return None;
+    }
+    Some(BorderSide {
+        width: Px(1.0),
+        style: DomainStyle::Solid,
+        color: colour,
+    })
+}
+
 pub(super) fn border(
     ctx: &mut Ctx<'_>,
     node: &blitz_dom::Node,
@@ -53,24 +106,36 @@ pub(super) fn border(
     }
     let w = node.final_layout().border;
     let current = style.clone_color();
-    let item = BorderItem {
-        node: id,
-        shape: geom.border,
-        top: side(w.top, b.border_top_style, &b.border_top_color, &current),
-        right: side(
-            w.right,
-            b.border_right_style,
-            &b.border_right_color,
-            &current,
-        ),
-        bottom: side(
-            w.bottom,
-            b.border_bottom_style,
-            &b.border_bottom_color,
-            &current,
-        ),
-        left: side(w.left, b.border_left_style, &b.border_left_color, &current),
-    };
+    let item = text_control_frame(node, style, &current).map_or_else(
+        // A border of the author's own, painted as CSS says.
+        || BorderItem {
+            node: id,
+            shape: geom.border,
+            top: side(w.top, b.border_top_style, &b.border_top_color, &current),
+            right: side(
+                w.right,
+                b.border_right_style,
+                &b.border_right_color,
+                &current,
+            ),
+            bottom: side(
+                w.bottom,
+                b.border_bottom_style,
+                &b.border_bottom_color,
+                &current,
+            ),
+            left: side(w.left, b.border_left_style, &b.border_left_color, &current),
+        },
+        // The frame of a text control: one pixel of the border's colour on every side.
+        |frame| BorderItem {
+            node: id,
+            shape: geom.border,
+            top: frame,
+            right: frame,
+            bottom: frame,
+            left: frame,
+        },
+    );
     if item.visible_sides().next().is_some() {
         ctx.emit(DisplayItem::Border(item));
     }

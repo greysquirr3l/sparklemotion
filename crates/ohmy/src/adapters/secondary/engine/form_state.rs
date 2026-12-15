@@ -32,8 +32,8 @@ const TEXT_CONTROLS: &str = "input, textarea";
 /// The property the engine writes a text control's line height into.
 const LINE_HEIGHT: &str = "line-height";
 
-/// The property the engine writes a text control's bottom margin into.
-const MARGIN_BOTTOM: &str = "margin-bottom";
+/// The property the engine writes a text control's baseline offset into.
+const VERTICAL_ALIGN: &str = "vertical-align";
 
 /// The property the engine writes a text control's default width into.
 const WIDTH: &str = "width";
@@ -228,13 +228,14 @@ impl EngineDocument {
     /// baseline, and the line's descent hangs below it, so the box around the control is a
     /// descent taller than Chrome's and the text beside it rides lower.
     ///
-    /// A bottom margin of that distance, less the author's own margin, takes the space back:
-    /// the control's box then reaches below the baseline as it does in Chrome, and the line's
-    /// baseline is where Chrome's is.
+    /// A vertical alignment of that distance below the baseline puts the control's box where
+    /// Chrome puts it: the box then reaches below the baseline as it does in Chrome, the
+    /// line's baseline is where Chrome's is, and the line box reaches below the baseline as
+    /// far as Chrome's does, so the next line of the page starts where it starts in Chrome.
     ///
-    /// The margin is the engine's own, so it goes into the element's style and is tracked:
-    /// the computed style reports the author's margin, and a margin that has not changed is
-    /// not written again.
+    /// The alignment is the engine's own, so it goes into the element's style and is
+    /// tracked: the computed style reports the author's alignment, and an alignment that has
+    /// not changed is not written again.
     pub(super) fn place_text_controls(&mut self) -> Result<bool, EngineError> {
         let mut changed = false;
         for node in self.query_selector_all(TEXT_CONTROLS)? {
@@ -260,30 +261,30 @@ impl EngineDocument {
             let Some(offset) = self.field_baseline_offset(node) else {
                 continue;
             };
-            let author = match self.computed_style(node, MARGIN_BOTTOM) {
-                Ok(author) => author,
+            if offset <= 0.0 {
+                continue;
+            }
+            // Only a control that stands on the line's baseline is moved: another alignment
+            // places the box by its own rules, and the engine leaves the author's alone.
+            let align = match self.computed_style(node, VERTICAL_ALIGN) {
+                Ok(align) => align,
                 Err(EngineError::NeedsResolve { operation: _ }) => continue,
                 Err(error) => return Err(error),
             };
-            // A margin that is not a plain length is left as it is: taking the space back
-            // would mean turning it into a length, and the author's own margin is worth
-            // more to the page than the space is.
-            let Some(margin) = super::computed::length::px(&author) else {
+            if align.trim() != "baseline" {
                 continue;
-            };
-            let value = format!("{}px", margin - offset);
+            }
+            let value = format!("-{offset}px");
             let written = self
-                .baseline_margins
+                .baseline_aligns
                 .borrow()
                 .get(&node)
-                .is_some_and(|(_, written)| written == &value);
+                .is_some_and(|written| written == &value);
             if written {
                 continue;
             }
-            self.set_style_property(node, MARGIN_BOTTOM, &value)?;
-            self.baseline_margins
-                .borrow_mut()
-                .insert(node, (author, value));
+            self.set_style_property(node, VERTICAL_ALIGN, &value)?;
+            self.baseline_aligns.borrow_mut().insert(node, value);
             changed = true;
         }
         Ok(changed)
@@ -319,12 +320,11 @@ impl EngineDocument {
             if sizing.trim() == "content" {
                 continue;
             }
-            // A control with a width of its own keeps it.
+            // A control with a width of its own keeps it, and so does an element the
+            // cascade has not styled, which has no width to read.
             match self.width_is_engines_own(node) {
                 Some(true) => {}
-                Some(false) => continue,
-                // An element the cascade has not styled has no width to read.
-                None => continue,
+                Some(false) | None => continue,
             }
             let Some(content) = self.field_default_width(node) else {
                 continue;

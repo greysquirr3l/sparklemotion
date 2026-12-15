@@ -39,13 +39,31 @@ static REGISTRATIONS: LazyLock<UserAgentStylesheet> =
     LazyLock::new(|| UserAgentStylesheet::parse(&css_shim::registration_css()));
 
 /// Form controls Blitz leaves unstyled: a `<select>` gets the box of a field and shows its
-/// selected option's label, which the document view keeps in `data-ohmy-label`.
+/// selected option's label, which the document view keeps in `data-ohmy-label`. The rest is
+/// Chrome's own user-agent sheet: the frame of a text control, the size of a check box, radio
+/// button and slider, and the margins around them.
+///
+/// The margins leave out the bottom one. Chrome lines a control up with the line's baseline by
+/// the bottom edge of its box, and Blitz by the bottom edge of its margin box, so a bottom
+/// margin would push the box up by its own height and the text beside the control down with
+/// it. Without it the control's box sits on the baseline as it does in Chrome, and the space
+/// the margin would have taken below the baseline is the line's descent, which the text of the
+/// line fills anyway.
 const FORMS: &str = "select{display:inline-block;box-sizing:border-box;min-width:4em;\
     min-height:1.6em;padding:2px 22px 2px 6px;border:1px solid #999;border-radius:4px;\
     background-color:white;white-space:nowrap;overflow:hidden;vertical-align:middle}\
     select::before{content:attr(data-ohmy-label)}\
-    input[type=checkbox],input[type=radio]{width:13px;height:13px;margin:3px;border:0;padding:0;\
-    background:none}input[type=range]{width:129px;height:16px;border:0;padding:0;background:none}\n    input,textarea,select,button{font:400 13.3333px Arial}";
+    input[type=checkbox]{width:13px;height:13px;margin:3px 3px 0 4px;border:0;padding:0;\
+    background:none;box-sizing:border-box}\
+    input[type=radio]{width:13px;height:13px;margin:3px 3px 0 5px;border:0;padding:0;\
+    background:none;box-sizing:border-box}\
+    input[type=range]{width:129px;height:16px;margin:2px 2px 0 2px;border:0;padding:0;\
+    background:none}\
+    input,textarea,select,button{font:400 13.3333px Arial}\
+    input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):\
+    not([type=submit]):not([type=reset]):not([type=file]):not([type=image]){\
+    border:2px inset rgb(118,118,118);padding:1px 2px}\
+    textarea{border:1px solid rgb(118,118,118);padding:2px}";
 
 static FORM_SHEET: LazyLock<UserAgentStylesheet> =
     LazyLock::new(|| UserAgentStylesheet::parse(FORMS));
@@ -369,7 +387,7 @@ impl EngineDocument {
         self.line_heights
             .borrow_mut()
             .retain(|id, _| !ids.contains(id));
-        self.baseline_margins
+        self.baseline_aligns
             .borrow_mut()
             .retain(|id, _| !ids.contains(id));
         if let Some(state) = self.shim.as_mut() {

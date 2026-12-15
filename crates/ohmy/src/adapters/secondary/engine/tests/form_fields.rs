@@ -1,10 +1,12 @@
 //! The fields of a form: the line height of a text control, the units that lean on it,
 //! and the boxes that cannot be seen.
 
-use super::support::{by_id, styled};
+use super::support::{by_id, rect, styled};
 use crate::adapters::secondary::engine::EngineDocument;
+use crate::domain::border::{BorderItem, BorderStyle as DomainStyle};
 use crate::domain::element_state::ElementState;
 use crate::domain::geometry::{Point, Px};
+use crate::domain::item::DisplayItem;
 
 const RESET: &str = "html,body{margin:0;padding:0}";
 
@@ -17,6 +19,43 @@ fn page(html: &str, css: &str) -> EngineDocument {
 fn line_height(doc: &EngineDocument, id: &str) -> f32 {
     doc.field_line_height(by_id(doc, id))
         .expect("a text control has a line height")
+}
+
+/// The computed value of a property, trimmed.
+fn style(doc: &EngineDocument, id: &str, property: &str) -> String {
+    doc.computed_style(by_id(doc, id), property)
+        .expect("styled")
+        .trim()
+        .to_owned()
+}
+
+/// The border the display list draws around a node.
+fn border_of(doc: &EngineDocument, id: &str) -> BorderItem {
+    let node = by_id(doc, id);
+    doc.build_display_list()
+        .expect("builds")
+        .list
+        .items()
+        .iter()
+        .find_map(|item| match item {
+            DisplayItem::Border(border) if border.node == node => Some(border.clone()),
+            _ => None,
+        })
+        .expect("a border")
+}
+
+/// The baseline of the first run of text on the page.
+fn first_baseline(doc: &EngineDocument) -> f32 {
+    doc.build_display_list()
+        .expect("builds")
+        .list
+        .items()
+        .iter()
+        .find_map(|item| match item {
+            DisplayItem::GlyphRun(run) => Some(run.origin.y.0),
+            _ => None,
+        })
+        .expect("a run of text")
 }
 
 #[test]
@@ -147,5 +186,126 @@ fn the_box_around_a_text_control_is_as_tall_as_the_control() {
         (line - control).abs() < 1.0,
         "the control crosses the line's baseline, so the line is as tall as the control: \
          {line} against {control}"
+    );
+}
+/// Chrome's own sheet gives a text control a two-pixel inset frame in the colour of
+/// Chrome's frame, with a padding of one pixel over two; a textarea gets a one-pixel solid
+/// frame and a padding of two all round.
+#[test]
+fn the_user_agent_sheet_gives_a_text_control_chromes_frame() {
+    let doc = page("<body><input id=i><textarea id=t></textarea></body>", "");
+    assert_eq!(style(&doc, "i", "border-top-width"), "2px");
+    assert_eq!(style(&doc, "i", "border-top-style"), "inset");
+    assert_eq!(style(&doc, "i", "border-top-color"), "rgb(118, 118, 118)");
+    assert_eq!(style(&doc, "i", "padding-top"), "1px");
+    assert_eq!(style(&doc, "i", "padding-left"), "2px");
+    assert_eq!(style(&doc, "t", "border-top-width"), "1px");
+    assert_eq!(style(&doc, "t", "border-top-style"), "solid");
+    assert_eq!(style(&doc, "t", "border-top-color"), "rgb(118, 118, 118)");
+    assert_eq!(style(&doc, "t", "padding-top"), "2px");
+}
+
+/// The margins Chrome gives the controls that are not text fields: a check box and a radio
+/// button stand a little in from the text beside them, a slider a little further.
+#[test]
+fn the_user_agent_sheet_gives_the_other_controls_chromes_margins() {
+    let doc = page(
+        "<body><input id=box type=checkbox><input id=radio type=radio><input id=level type=range></body>",
+        "",
+    );
+    assert_eq!(style(&doc, "box", "margin-left"), "4px");
+    assert_eq!(style(&doc, "box", "margin-right"), "3px");
+    assert_eq!(style(&doc, "box", "margin-top"), "3px");
+    assert_eq!(style(&doc, "box", "width"), "13px");
+    assert_eq!(style(&doc, "radio", "margin-left"), "5px");
+    assert_eq!(style(&doc, "radio", "margin-right"), "3px");
+    assert_eq!(style(&doc, "level", "margin-left"), "2px");
+    assert_eq!(style(&doc, "level", "width"), "129px");
+}
+
+/// Chrome draws the frame of a text control itself: one pixel of the border's colour, at the
+/// edge of the border box, whatever the border's own style says.
+#[test]
+fn the_frame_of_a_text_control_is_the_line_chrome_draws() {
+    let doc = page("<body><input id=i></body>", "");
+    let border = border_of(&doc, "i");
+    for side in border.sides() {
+        assert_eq!(side.width.0, 1.0, "one pixel of frame");
+        assert_eq!(side.style, DomainStyle::Solid, "a solid line");
+        assert_eq!(
+            side.color.to_srgb8(),
+            [118, 118, 118, 255],
+            "Chrome's colour"
+        );
+    }
+}
+
+/// A border the author wrote is the author's own, and is painted as CSS says: not as
+/// Chrome's frame.
+#[test]
+fn a_border_of_the_authors_own_is_painted_as_the_author_wrote_it() {
+    let doc = page(
+        "<body><input id=i></body>",
+        "input{border:4px solid rgb(255, 0, 0)}",
+    );
+    let border = border_of(&doc, "i");
+    for side in border.sides() {
+        assert_eq!(side.width.0, 4.0, "the author's own width");
+        assert_eq!(side.style, DomainStyle::Solid, "the author's own style");
+        assert_eq!(
+            side.color.to_srgb8(),
+            [255, 0, 0, 255],
+            "the author's own colour"
+        );
+    }
+}
+
+/// Chrome puts the text of a text control on the baseline of the line it stands in, so the
+/// control's box crosses that baseline: it reaches above it and below it, and the line's
+/// descent reaches as far down as the box does.
+#[test]
+fn a_text_control_crosses_the_line_it_stands_in() {
+    let doc = page(
+        "<body><div id=line>text <input id=i></div></body>",
+        "div{font-family:sans-serif;font-size:16px} input{font-family:sans-serif;font-size:16px}",
+    );
+    let baseline = first_baseline(&doc);
+    let control = rect(&doc, "i");
+    assert!(
+        control.origin.y.0 < baseline && control.bottom().0 > baseline,
+        "the box crosses the baseline: {:?} against {baseline}",
+        (control.origin.y.0, control.bottom().0),
+    );
+    let line = rect(&doc, "line");
+    assert!(
+        (line.bottom().0 - control.bottom().0).abs() < 0.01,
+        "the line's descent reaches the bottom of the box: {} against {}",
+        line.bottom().0,
+        control.bottom().0,
+    );
+}
+
+/// The alignment the engine writes to put a text control's box across the baseline is the
+/// engine's own business: the author reads the alignment they wrote, the computed style says
+/// so, and an alignment of their own is left alone.
+#[test]
+fn the_engines_own_alignment_is_not_the_authors_own() {
+    let doc = page(
+        "<body><div id=line>text <input id=i></div></body>",
+        "div{font-family:sans-serif;font-size:16px} input{font-family:sans-serif;font-size:16px}",
+    );
+    assert_eq!(
+        style(&doc, "i", "vertical-align"),
+        "baseline",
+        "the author reads the alignment they wrote",
+    );
+    let own = page(
+        "<body><div id=line>text <input id=i></div></body>",
+        "div{font-family:sans-serif;font-size:16px}          input{font-family:sans-serif;font-size:16px;vertical-align:middle}",
+    );
+    assert_eq!(
+        style(&own, "i", "vertical-align"),
+        "middle",
+        "an alignment of the author's own is left alone",
     );
 }
