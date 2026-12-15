@@ -1,8 +1,19 @@
 /* Inter, self-hosted from the package, so the site loads no third-party font and
    makes no request to anyone. The library this site documents refuses network
-   requests inside the engine; the site should not make them either. */
+   requests inside the engine; the site should not make them either.
 
-@import '@fontsource/inter/400.css';
-@import '@fontsource/inter/500.css';
-@import '@fontsource/inter/600.css';
-@import '@fontsource/inter/700.css';
+   The Latin subset only, and one face per weight. The package also ships
+   Cyrillic, Greek and Vietnamese, and this site is English, so those subsets
+   are most of a megabyte in the deployed bundle that no reader ever downloads.
+
+   One face per weight matters. The subset stylesheets carry no unicode-range,
+   so a second face for the same weight would match every character and the
+   last one declared would win. With one face, the browser loads the same three
+   files per page that it loaded before, and the page draws the same pixels.
+   The em dash and the typographic quotes the documents use are in the Latin
+   subset. */
+
+@import '@fontsource/inter/latin-400.css';
+@import '@fontsource/inter/latin-500.css';
+@import '@fontsource/inter/latin-600.css';
+@import '@fontsource/inter/latin-700.css';

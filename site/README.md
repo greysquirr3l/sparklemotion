@@ -49,6 +49,13 @@ Industrial: monochrome, flat, hairline borders, sharp corners, dense type.
 Inter is self-hosted through `@fontsource/inter`, so the page asks no third
 party for a font. The accent is charcoal.
 
+Only the Latin subset is shipped, and one face per weight. The package also has
+Cyrillic, Greek and Vietnamese, and the site is English, so those are most of a
+megabyte in the deployed bundle that no reader ever downloads. One face per
+weight matters: the subset stylesheets carry no `unicode-range`, so a second
+face for the same weight would match every character and the last one declared
+would win.
+
 - `src/styles/brand.css` sets the palette and the type.
 - `src/styles/custom.css` sets the components.
 - `src/styles/fonts.css` loads Inter.
