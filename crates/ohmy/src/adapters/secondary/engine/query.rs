@@ -94,29 +94,6 @@ impl EngineDocument {
             .map(|p| domain_id(p.id))
     }
 
-    /// The block container of a node: the nearest ancestor that establishes a block
-    /// container for what it holds.
-    ///
-    /// The line box a node sits in takes its strut from the block container, not from the
-    /// node's own parent: an inline ancestor passes the line box on to the block
-    /// container above it.
-    #[must_use]
-    pub(super) fn block_container(&self, node: NodeId) -> Option<NodeId> {
-        let mut current = self.parent_element(node)?;
-        let mut steps = 0_usize;
-        loop {
-            steps = steps.saturating_add(1);
-            if steps > self.limits.max_dom_depth {
-                return None;
-            }
-            let display = self.computed_style(current, "display").ok()?;
-            if display.trim() != "inline" {
-                return Some(current);
-            }
-            current = self.parent_element(current)?;
-        }
-    }
-
     /// The tag name of an element, in lower case for HTML elements.
     ///
     /// # Errors

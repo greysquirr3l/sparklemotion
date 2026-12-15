@@ -17,6 +17,8 @@ use crate::adapters::secondary::css_shim;
 use crate::domain::ids::NodeId;
 use crate::domain::validity::Validity;
 
+use style::values::generics::length::GenericSize;
+
 use super::document::EngineDocument;
 use super::error::EngineError;
 use super::query::blitz_id;
@@ -32,6 +34,9 @@ const LINE_HEIGHT: &str = "line-height";
 
 /// The property the engine writes a text control's bottom margin into.
 const MARGIN_BOTTOM: &str = "margin-bottom";
+
+/// The property the engine writes a text control's default width into.
+const WIDTH: &str = "width";
 
 /// The controls the user has interacted with, and whether anything changed since the mirrors
 /// were last brought up to date.
@@ -221,11 +226,11 @@ impl EngineDocument {
     /// baseline, and the box reaches below it by the space its padding and the font's
     /// descent take. The engine's control has no baseline of its own: it sits on the line's
     /// baseline, and the line's descent hangs below it, so the box around the control is a
-    /// descent taller than Chrome's.
+    /// descent taller than Chrome's and the text beside it rides lower.
     ///
-    /// A bottom margin of that descent, less the author's own margin, takes the space back:
-    /// the control's box then reaches below the baseline as it does in Chrome, and the line
-    /// box around it is as tall as the control.
+    /// A bottom margin of that distance, less the author's own margin, takes the space back:
+    /// the control's box then reaches below the baseline as it does in Chrome, and the line's
+    /// baseline is where Chrome's is.
     ///
     /// The margin is the engine's own, so it goes into the element's style and is tracked:
     /// the computed style reports the author's margin, and a margin that has not changed is
@@ -247,7 +252,12 @@ impl EngineDocument {
             if !matches!(display.trim(), "inline" | "inline-block") {
                 continue;
             }
-            let Some(descent) = self.field_strut_descent(node) else {
+            // Chrome gives a textarea a baseline at its bottom margin edge, as it does a
+            // replaced element: only a single-line control has a baseline at its text.
+            if self.text_field(node).is_some_and(|field| field.multiline) {
+                continue;
+            }
+            let Some(offset) = self.field_baseline_offset(node) else {
                 continue;
             };
             let author = match self.computed_style(node, MARGIN_BOTTOM) {
@@ -255,13 +265,13 @@ impl EngineDocument {
                 Err(EngineError::NeedsResolve { operation: _ }) => continue,
                 Err(error) => return Err(error),
             };
-            // A margin that is not a plain length is left as it is: taking the descent back
+            // A margin that is not a plain length is left as it is: taking the space back
             // would mean turning it into a length, and the author's own margin is worth
-            // more to the page than the descent is.
+            // more to the page than the space is.
             let Some(margin) = super::computed::length::px(&author) else {
                 continue;
             };
-            let value = format!("{}px", margin - descent);
+            let value = format!("{}px", margin - offset);
             let written = self
                 .baseline_margins
                 .borrow()
@@ -277,6 +287,106 @@ impl EngineDocument {
             changed = true;
         }
         Ok(changed)
+    }
+
+    /// Gives every text control that has no width of its own the width Chrome gives it: the
+    /// number of characters it holds, each as wide as a character of its font.
+    ///
+    /// Chrome sizes a control with no width in its style from the `size` attribute of an
+    /// input, or the `cols` attribute of a textarea. The engine's control had a fixed width
+    /// instead, so a page laid out around it was laid out around the wrong width, and
+    /// everything after it on the line sat in the wrong place.
+    ///
+    /// A control whose CSS gives it a width keeps it, and a `field-sizing: content` control
+    /// follows its text. The width is the engine's own, so it goes into the element's style
+    /// and is tracked: a width that has not changed is not written again.
+    ///
+    /// Returns `true` when a width changed, so layout must run again.
+    pub(super) fn size_text_control_widths(&mut self) -> Result<bool, EngineError> {
+        let mut changed = false;
+        for node in self.query_selector_all(TEXT_CONTROLS)? {
+            if !self.is_text_field(node) {
+                continue;
+            }
+            // A control that sizes itself to its text has a width of its own.
+            let sizing = match self.computed_style(node, "--ohmy-field-sizing") {
+                Ok(sizing) => sizing,
+                // An element the cascade has not styled (`display: none` or similar) has no
+                // box to size.
+                Err(EngineError::NeedsResolve { operation: _ }) => continue,
+                Err(error) => return Err(error),
+            };
+            if sizing.trim() == "content" {
+                continue;
+            }
+            // A control with a width of its own keeps it.
+            match self.width_is_engines_own(node) {
+                Some(true) => {}
+                Some(false) => continue,
+                // An element the cascade has not styled has no width to read.
+                None => continue,
+            }
+            let Some(content) = self.field_default_width(node) else {
+                continue;
+            };
+            // Chrome's width is the width of the content box. A control that takes its
+            // border and its padding into its width is given the width of its border box
+            // instead, so that its box is as wide as Chrome's.
+            let frame = self.field_frame_width(node).unwrap_or(0.0);
+            let border_box = self
+                .doc
+                .resolved_style_value(blitz_id(node), "box-sizing")
+                .trim()
+                == "border-box";
+            let width = if border_box { content + frame } else { content };
+            if self
+                .widths
+                .borrow()
+                .get(&node)
+                .is_some_and(|written| (*written - width).abs() < 0.01)
+            {
+                continue;
+            }
+            self.set_style_property(node, WIDTH, &format!("{width}px"))?;
+            self.widths.borrow_mut().insert(node, width);
+            changed = true;
+        }
+        Ok(changed)
+    }
+
+    /// The width of a text control's frame: the padding and the border beside its content.
+    fn field_frame_width(&self, node: NodeId) -> Option<f32> {
+        let mut frame = 0.0;
+        for property in [
+            "padding-left",
+            "padding-right",
+            "border-left-width",
+            "border-right-width",
+        ] {
+            let value = self.computed_style(node, property).ok()?;
+            frame += super::computed::length::px(value.trim())?;
+        }
+        Some(frame)
+    }
+
+    /// Whether the width of a text control is the engine's own, or the author gave the
+    /// control none: a control with a width of its own keeps it.
+    ///
+    /// The cascade's own width tells whether the author gave one. The used width cannot:
+    /// Blitz gives a text control a width of its own (300 pixels) when the author gave none,
+    /// and the engine's own width goes into the element's style, where the author cannot
+    /// change it.
+    fn width_is_engines_own(&self, node: NodeId) -> Option<bool> {
+        let n = self.doc.get_node(blitz_id(node))?;
+        let styles = n.primary_styles()?;
+        if matches!(styles.get_position().width, GenericSize::Auto) {
+            return Some(true);
+        }
+        // The engine may have written a width itself: the cascade's width is then its own.
+        let written = self.widths.borrow().get(&node).copied()?;
+        let used = self.computed_style(node, WIDTH).ok()?;
+        let used = super::computed::length::px(used.trim())?;
+        Some((used - written).abs() < 0.01)
     }
 
     /// `field-sizing: content`: each such field's height and width follow its text. The engine
@@ -304,13 +414,8 @@ impl EngineDocument {
                 .unwrap_or_default();
             let mut sizes = previous;
             let Some(height) = self.field_content_height(node) else {
-                eprintln!("DEBUG no content height for {node:?}");
                 continue;
             };
-            eprintln!(
-                "DEBUG sizing {node:?} height={height} value={:?}",
-                self.text_field(node).map(|f| f.value)
-            );
             let value = format!("{}px", height.ceil());
             if sizes.0 != value {
                 self.set_style_property(node, "height", &value)?;

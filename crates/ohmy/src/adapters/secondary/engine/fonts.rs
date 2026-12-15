@@ -167,8 +167,39 @@ pub(super) struct LineMetrics {
     pub(super) leading: f32,
 }
 
-/// The metrics of the font a style asks for, or `None` when no face of that font is there.
-pub(super) fn line_metrics(ctx: &mut FontContext, font: &FontStyles) -> Option<LineMetrics> {
+/// The face a style asks for: the file it is in, the face's index in that file, the
+/// variations to read it at, and the size to read it at.
+struct StyledFace {
+    /// The file the face is in.
+    blob: Blob<u8>,
+    /// The face's index in the file.
+    index: u32,
+    /// The variations to read the face at.
+    location: skrifa::instance::Location,
+    /// The size to read the face at.
+    size: f32,
+}
+
+impl StyledFace {
+    /// The face itself, or `None` when the file cannot be read as a font.
+    fn font(&self) -> Option<skrifa::FontRef<'_>> {
+        skrifa::FontRef::from_index(self.blob.as_ref(), self.index).ok()
+    }
+
+    /// The face's glyph metrics at its size, or `None` when the file cannot be read as a
+    /// font.
+    fn glyph_metrics(&self) -> Option<skrifa::metrics::GlyphMetrics<'_>> {
+        let font = self.font()?;
+        Some(skrifa::metrics::GlyphMetrics::new(
+            &font,
+            Size::new(self.size),
+            LocationRef::from(&self.location),
+        ))
+    }
+}
+
+/// The face a style asks for, or `None` when no face of that font is there.
+fn face_of(ctx: &mut FontContext, font: &FontStyles) -> Option<StyledFace> {
     let size = font.font_size.computed_size().px();
     if !size.is_finite() || size <= 0.0 {
         return None;
@@ -180,15 +211,31 @@ pub(super) fn line_metrics(ctx: &mut FontContext, font: &FontStyles) -> Option<L
         weight: parley::fontique::FontWeight::new(font.font_weight.value()),
         style: font_style(font.font_style),
     });
-    let mut face = None;
+    let mut found = None;
     query.matches_with(|candidate| {
-        face = Some(candidate.clone());
+        found = Some(candidate.clone());
         QueryStatus::Stop
     });
-    let face = face?;
-    let face = skrifa::FontRef::from_index(face.blob.as_ref(), face.index).ok()?;
+    let candidate = found?;
+    let face = skrifa::FontRef::from_index(candidate.blob.as_ref(), candidate.index).ok()?;
     let location = face.axes().location(variations(font));
-    let metrics = Metrics::new(&face, Size::new(size), LocationRef::from(&location));
+    Some(StyledFace {
+        blob: candidate.blob,
+        index: candidate.index,
+        location,
+        size,
+    })
+}
+
+/// The metrics of the font a style asks for, or `None` when no face of that font is there.
+pub(super) fn line_metrics(ctx: &mut FontContext, font: &FontStyles) -> Option<LineMetrics> {
+    let face = face_of(ctx, font)?;
+    let font_ref = face.font()?;
+    let metrics = Metrics::new(
+        &font_ref,
+        Size::new(face.size),
+        LocationRef::from(&face.location),
+    );
     // The descent is negative in the font's own metrics.
     Some(LineMetrics {
         ascent: metrics.ascent.round(),
@@ -197,49 +244,133 @@ pub(super) fn line_metrics(ctx: &mut FontContext, font: &FontStyles) -> Option<L
     })
 }
 
-/// The space below a line box's baseline that the block container's own font and line
-/// height ask for: the strut's descent.
+/// The widths of the characters of the font a style asks for, as Chrome measures them.
 ///
-/// The strut of a line box is the block container's font and line height, and its baseline
-/// sits so that the font's ascent and descent are centred in the line height: what is below
-/// the baseline is the half-leading plus the font's descent. A line box holds the strut as
-/// well as what is in it, so the space below the baseline is there whatever the line holds.
-///
-/// A text control in Chrome has a baseline of its own, at its text, and its box reaches
-/// below the line's baseline by the space its padding and the font's descent take. The
-/// engine's control has no baseline: it sits on the line's baseline, and the strut's
-/// descent hangs below it. The difference is this descent, and taking it back is what puts
-/// the control's box where Chrome puts it.
-pub(super) fn strut_descent(
-    ctx: &mut FontContext,
-    font: &FontStyles,
-    line_height: &str,
-) -> Option<f32> {
-    let metrics = line_metrics(ctx, font)?;
-    let content = metrics.ascent + metrics.descent;
-    let normal = content + metrics.leading;
-    let height = match line_height.trim() {
-        "normal" => normal,
-        other => strut_height(other, font, normal)?,
-    };
-    let descent = (height - content) / 2.0 + metrics.descent;
-    descent.is_finite().then_some(descent.max(0.0))
+/// Chrome gives a text control its default width from the width of a character of its font:
+/// the `size` attribute of an input counts characters, and so does the `cols` attribute of
+/// a textarea. The width of a character is the font's average character width, which Chrome
+/// reads from the font's own tables.
+pub(super) struct CharWidths {
+    /// The average width of a character, in pixels.
+    pub(super) average: f32,
+    /// The width of the widest character, in pixels: zero where Chrome does not trust the
+    /// font's average, and then takes no notice of the widest character either.
+    pub(super) widest: f32,
 }
 
-/// The height of a strut whose line height is not `normal`: a length as it is written, a
-/// factor of the font's own line height, or a share of the font size.
-fn strut_height(value: &str, font: &FontStyles, normal: f32) -> Option<f32> {
-    let value = value.trim();
-    if let Some(px) = super::computed::length::px(value) {
-        return Some(px);
+/// The widths of the characters of the font a style asks for, or `None` when no face of that
+/// font is there.
+///
+/// Chrome reads the average character width from the font's OS/2 table, and the width of an
+/// `x` where the font has no such table. On macOS it reads the width of the `x` in every
+/// case: the average in the table is not the width the font draws there.
+pub(super) fn char_widths(ctx: &mut FontContext, font: &FontStyles) -> Option<CharWidths> {
+    let face = face_of(ctx, font)?;
+    let font_ref = face.font()?;
+    let head = font_ref.head().ok()?;
+    let upem = f32::from(head.units_per_em());
+    if upem <= 0.0 {
+        return None;
     }
-    if let Some(percent) = value.strip_suffix('%') {
-        let share = percent.trim().parse::<f32>().ok()?;
-        let size = font.font_size.computed_size().px();
-        return Some(share / 100.0 * size);
-    }
-    let factor = value.parse::<f32>().ok()?;
-    Some(factor * normal)
+    let glyphs = face.glyph_metrics()?;
+    let charmap = skrifa::charmap::Charmap::new(&font_ref);
+    let width_of = |ch: char| {
+        charmap
+            .map(ch)
+            .and_then(|glyph| glyphs.advance_width(glyph))
+    };
+    // The width of an `x`: the character Chrome measures where the font's own average
+    // character width is of no use.
+    let x = width_of('x')?;
+    // The average the font's own table gives, where the table has one that says something.
+    let table = if cfg!(target_os = "macos") {
+        None
+    } else {
+        font_ref.os2().ok().and_then(|os2| {
+            let units = f32::from(os2.x_avg_char_width());
+            (units > 0.0).then(|| units / upem * face.size)
+        })
+    };
+    let raw = table.unwrap_or(x);
+    // Chrome does not trust the average of a font whose zero is much narrower than it: such
+    // a table belongs to a font of full-width characters, and Chrome measures the zero
+    // instead. A family Chrome knows to be one of those is not measured at all.
+    let zero = width_of('0');
+    let trusted = !without_average(font) && !zero.is_some_and(|width| raw > width * 1.7);
+    let average = if trusted {
+        // Chrome rounds the average up to the next whole pixel when its fraction is half or
+        // more, and keeps it as it is otherwise.
+        raw.max(raw.round())
+    } else {
+        zero.unwrap_or(raw)
+    };
+    let widest = if !trusted {
+        // Where the average is not trusted, Chrome takes no notice of the widest character.
+        0.0
+    } else if cfg!(target_os = "macos") {
+        // Chrome on macOS takes the font's ascent as the width of the widest character.
+        let metrics = Metrics::new(
+            &font_ref,
+            Size::new(face.size),
+            LocationRef::from(&face.location),
+        );
+        raw.max(metrics.ascent)
+    } else {
+        // The width of the font's own bounding box, in whole pixels.
+        let units = f32::from(head.x_max()) - f32::from(head.x_min());
+        (units / upem * face.size).round()
+    };
+    Some(CharWidths { average, widest })
+}
+
+/// The families whose average character width Chrome does not trust: the fonts whose
+/// characters are full width, so that the average in their tables is the width of a
+/// full-width character rather than the average of the font. Chrome measures the width of
+/// a zero in these, and so does the engine.
+const FAMILIES_WITHOUT_AVERAGE: [&str; 34] = [
+    "American Typewriter",
+    "Arial Hebrew",
+    "Chalkboard",
+    "Cochin",
+    "Corsiva Hebrew",
+    "Courier",
+    "Euphemia UCAS",
+    "Geneva",
+    "Gill Sans",
+    "Hei",
+    "Helvetica",
+    "Hoefler Text",
+    "InaiMathi",
+    "Kai",
+    "Lucida Grande",
+    "Marker Felt",
+    "Monaco",
+    "Mshtakan",
+    "New Peninim MT",
+    "Osaka",
+    "Raanana",
+    "STHeiti",
+    "Symbol",
+    "Times",
+    "Apple Braille",
+    "Apple LiGothic",
+    "Apple LiSung",
+    "Apple Symbols",
+    "AppleGothic",
+    "AppleMyungjo",
+    "#GungSeo",
+    "#HeadLineA",
+    "#PCMyungjo",
+    "#PilGi",
+];
+
+/// Whether the family a style asks for is one whose average character width Chrome does not
+/// trust.
+fn without_average(font: &FontStyles) -> bool {
+    let Some(SingleFontFamily::FamilyName(name)) = font.font_family.families.list.first() else {
+        return false;
+    };
+    FAMILIES_WITHOUT_AVERAGE.contains(&name.name.as_str())
 }
 
 /// The fontique family a CSS family name or generic keyword asks for.

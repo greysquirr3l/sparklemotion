@@ -171,6 +171,9 @@ pub struct EngineDocument {
     /// The line height the engine gave each text control, so an unchanged one is not written
     /// again (the declaration does not read back from the `style` attribute).
     pub(super) line_heights: RefCell<BTreeMap<NodeId, String>>,
+    /// The width the engine gave each text control, so an unchanged one is not written again
+    /// (the declaration does not read back from the `style` attribute).
+    pub(super) widths: RefCell<BTreeMap<NodeId, f32>>,
     /// The bottom margin the engine gave each text control, and the author's own margin it
     /// was worked out from, so an unchanged one is not written again and the computed style
     /// reports the author's margin.
@@ -381,6 +384,8 @@ impl EngineDocument {
             )),
             font_ctx: RefCell::new(fonts),
             line_heights: RefCell::new(BTreeMap::new()),
+            // The widths the engine gave the text controls, so an unchanged one is not written again.
+            widths: RefCell::new(BTreeMap::new()),
             baseline_margins: RefCell::new(BTreeMap::new()),
             slots: super::slots::SlotSizes::default(),
             top_layer: super::top_layer::TopLayer::default(),
@@ -673,9 +678,15 @@ impl EngineDocument {
         if self.size_text_controls()? {
             self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
         }
+        // A text control with no width of its own is as wide as the characters it holds.
+        // The width changes the layout around the control, so layout runs again.
+        if self.size_text_control_widths()? {
+            self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        }
         // A text control's box crosses the line's baseline in Chrome, and sits on it in
         // the engine: the space below the baseline is taken back, so the box around the
-        // control is as tall as Chrome's.
+        // control is as tall as Chrome's and the text beside it rides where it rides in
+        // Chrome.
         if self.place_text_controls()? {
             self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
         }

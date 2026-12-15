@@ -13,6 +13,39 @@ use super::document::EngineDocument;
 use super::error::EngineError;
 use super::query::blitz_id;
 
+/// The number of characters a text control holds when its attribute says nothing: Chrome's
+/// default for the `size` of an input and the `cols` of a textarea.
+const DEFAULT_CHARACTERS: usize = 20;
+
+/// The most characters a text control may be told to hold. Chrome takes a larger number as
+/// no number at all.
+const MAX_CHARACTERS: usize = 0x7fff_ffff;
+
+/// The room a textarea keeps for its scrollbar, as Chrome does: fifteen pixels on Windows
+/// and Linux, sixteen on macOS.
+const SCROLLBAR_WIDTH: f32 = if cfg!(target_os = "macos") {
+    16.0
+} else {
+    15.0
+};
+
+/// The number of characters an attribute asks for, as the HTML rules for parsing
+/// non-negative integers read it: the leading digits of the text, and twenty when there are
+/// none, or when they are zero or more than the most a control may hold.
+///
+/// Chrome reads the `size` of an input and the `cols` of a textarea this way, and takes
+/// twenty for a control that says nothing or says something it cannot read.
+fn parse_characters(text: &str) -> usize {
+    let text = text.trim();
+    // The rules allow a plus sign before the digits.
+    let text = text.strip_prefix('+').unwrap_or(text).trim_start();
+    let digits: String = text.chars().take_while(char::is_ascii_digit).collect();
+    match digits.parse::<usize>() {
+        Ok(value) if value > 0 && value <= MAX_CHARACTERS => value,
+        _ => DEFAULT_CHARACTERS,
+    }
+}
+
 /// Where a caret move goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaretMove {
@@ -310,22 +343,91 @@ impl EngineDocument {
         super::fonts::normal_line_height(&mut self.font_ctx.borrow_mut(), font)
     }
 
-    /// The space below the line's baseline that the block container around a text control
-    /// asks for: the strut's descent.
+    /// The distance from a text control's bottom border edge to the baseline of the text in
+    /// it: the padding and the border below the content, and the space the text's lines take
+    /// below the first line's baseline.
     ///
     /// Chrome gives a text control an inline baseline at its text, so the control's box
-    /// straddles the line's baseline and reaches below it by the space its padding and the
-    /// font's descent take. The engine's control has no inline baseline: it sits on the
-    /// line's baseline, which leaves the line's descent below the control and makes the box
-    /// around it taller than Chrome's.
+    /// straddles the line's baseline. The engine's control has no inline baseline of its own:
+    /// it sits on the line's baseline, which leaves the space below that baseline outside the
+    /// line, and the text beside the control rides lower than it does in Chrome.
+    ///
+    /// A bottom margin of this distance takes the space back: the control's box then reaches
+    /// below the baseline as it does in Chrome, and the line's baseline is where Chrome's is.
     #[must_use]
-    pub fn field_strut_descent(&self, node: NodeId) -> Option<f32> {
-        let container = self.block_container(node)?;
-        let n = self.doc.get_node(blitz_id(container))?;
+    pub fn field_baseline_offset(&self, node: NodeId) -> Option<f32> {
+        let n = self.doc.get_node(blitz_id(node))?;
         let styles = n.primary_styles()?;
         let font = styles.get_font();
-        let line_height = self.computed_style(container, "line-height").ok()?;
-        super::fonts::strut_descent(&mut self.font_ctx.borrow_mut(), font, &line_height)
+        let metrics = super::fonts::line_metrics(&mut self.font_ctx.borrow_mut(), font)?;
+        let padding =
+            super::computed::length::px(self.computed_style(node, "padding-bottom").ok()?.trim())?;
+        let border = super::computed::length::px(
+            self.computed_style(node, "border-bottom-width")
+                .ok()?
+                .trim(),
+        )?;
+        // The content box's height, and the part of it below the first line's baseline: the
+        // text's own descent, half the leading, and the lines below the first one.
+        let content = n.final_layout().content_box_height();
+        let below = content - metrics.ascent - metrics.leading / 2.0;
+        let offset = padding + border + below;
+        offset.is_finite().then_some(offset.max(0.0))
+    }
+
+    /// The number of characters a text control holds: the `size` attribute of an input, the
+    /// `cols` attribute of a textarea, and twenty when the attribute says nothing, or says
+    /// something that is not a number.
+    ///
+    /// Chrome counts these characters in the width it gives a control that has no width of
+    /// its own, so the count is the control's own.
+    fn field_characters(&self, node: NodeId) -> Option<usize> {
+        let tag = self.tag_name(node).ok()?;
+        let name = if tag.eq_ignore_ascii_case("textarea") {
+            "cols"
+        } else {
+            "size"
+        };
+        let Some(text) = self.attribute(node, name).ok().flatten() else {
+            return Some(DEFAULT_CHARACTERS);
+        };
+        Some(parse_characters(&text))
+    }
+
+    /// The width Chrome gives a text control that has no width of its own: the number of
+    /// characters it holds, each as wide as a character of its font.
+    ///
+    /// Chrome counts the characters of the `size` attribute of an input, or the `cols`
+    /// attribute of a textarea, and gives the control that many characters of its font. The
+    /// engine's control had a fixed width instead, so a page laid out around it was laid out
+    /// around the wrong width, and everything after it on the line sat in the wrong place.
+    #[must_use]
+    pub fn field_default_width(&self, node: NodeId) -> Option<f32> {
+        let n = self.doc.get_node(blitz_id(node))?;
+        let styles = n.primary_styles()?;
+        let font = styles.get_font();
+        let widths = super::fonts::char_widths(&mut self.font_ctx.borrow_mut(), font)?;
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "the count of characters is small beside the width of a line"
+        )]
+        let characters = self.field_characters(node)? as f32;
+        let textarea = self
+            .tag_name(node)
+            .is_ok_and(|tag| tag.eq_ignore_ascii_case("textarea"));
+        // Chrome's width is the average character width times the number of characters,
+        // rounded up to a whole pixel.
+        let mut width = widths.average * characters;
+        if textarea {
+            // A textarea holds a scrollbar, and Chrome keeps room for it beside the text.
+            width += SCROLLBAR_WIDTH;
+        } else if widths.widest > widths.average {
+            // An input is as wide as the widest character it holds as well: Chrome adds the
+            // difference between that character and the average one.
+            width += widths.widest - widths.average;
+        }
+        let width = width.ceil();
+        width.is_finite().then_some(width.max(0.0))
     }
 
     /// The width a text field's `width` must be for its box to fit its text, for
