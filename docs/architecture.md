@@ -92,6 +92,30 @@ cannot see from a capability table and the caller's `MediaFeatures`. Edits are b
 the original text, so CSS with nothing to rewrite passes through unchanged. See
 `docs/css-shim.md`.
 
+## Quirks mode
+
+A document with no doctype, or with a doctype from before HTML 4, is a quirks-mode
+document: browsers lay it out by the rules of the quirks standard
+(<https://quirks.spec.whatwg.org/>) rather than by the CSS rules alone. The two rules that
+change a layout are §3.6 (the `html` element fills the viewport) and §3.7 (the `body`
+element fills the `html` element), and in quirks mode a page without a doctype comes out
+with different block positions.
+
+The engine reads the mode off the doctype the way the HTML parser does
+(`adapters/secondary/engine/quirks.rs`), and the rules are applied by the layout, because
+they are about the *used* height of the two boxes, which no stylesheet can say. That work is
+a patch to Blitz and lives in `third_party/` until it is merged upstream (see
+`third_party/README.md`).
+
+The rules fill the viewport, so they apply where there is a viewport to fill. A
+document in `Sizing::ContentHeight` mode is laid out into a box of its own rather than into
+the viewport — the viewport it is given is the window's height, which stands in for `vh`
+units — so the rules do not apply to it and it stays as tall as its content. A document built
+from a template (`html_document!`) carries a doctype of its own
+(`adapters/primary/document/template.rs`), so it is a standards-mode document. The other
+quirks in the standard (the line-height and unitless-length rules, the percentage-height
+rule, the table rules) are not implemented.
+
 ## Display list builder
 
 `EngineDocument::build_display_list` (in `adapters/secondary/engine/display_list/`) turns a

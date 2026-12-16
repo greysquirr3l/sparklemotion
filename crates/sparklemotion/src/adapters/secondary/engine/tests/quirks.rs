@@ -1,0 +1,121 @@
+//! The quirks-mode rules: a document with no doctype is laid out the way Chrome lays it out.
+//!
+//! The numbers are the ones Chrome gives for the same pages, measured at a 600 by 220
+//! viewport (see the issue's repro).
+
+use super::support::xywh;
+use crate::adapters::secondary::engine::{EngineDocument, EngineOptions, QuirksMode};
+use crate::domain::geometry::{Px, Scale};
+use crate::domain::viewport::{MediaFeatures, Viewport};
+
+/// The viewport Chrome was measured at.
+fn media() -> MediaFeatures {
+    MediaFeatures {
+        viewport: Viewport::new(Px(600.0), Px(220.0), Scale::IDENTITY).expect("a viewport"),
+        ..MediaFeatures::default()
+    }
+}
+
+/// A document at that viewport, with a stylesheet.
+fn document(html: &str, css: &str) -> EngineDocument {
+    let options = EngineOptions::default().with_media(media());
+    let mut doc = EngineDocument::from_html(html, options).expect("parses");
+    doc.add_stylesheet(css).expect("adds");
+    doc.resolve(0.0).expect("resolves");
+    doc
+}
+
+/// The box of the element with the id.
+fn box_of(doc: &EngineDocument, id: &str) -> (f32, f32, f32, f32) {
+    let node = doc.element_by_id(id).expect("the element exists");
+    xywh(doc.rect_of(node).expect("the element has a box"))
+}
+
+/// The page from the issue: a wrapping flex body whose second row moves when the body is
+/// taller than its content.
+const REPRO_CSS: &str = "body{margin:10px;display:flex;gap:14px;flex-wrap:wrap}div{width:110px;height:70px;border:2px solid #333}";
+
+fn repro(with_doctype: bool) -> EngineDocument {
+    let body = "<body id=b><div id=d0></div><div id=d1></div><div id=d2></div>\
+                <div id=d3></div><div id=d4></div><div id=d5></div></body>";
+    let html = if with_doctype {
+        format!("<!doctype html>{body}")
+    } else {
+        body.to_owned()
+    };
+    document(&html, REPRO_CSS)
+}
+
+#[test]
+fn a_document_without_a_doctype_is_in_quirks_mode() {
+    let doc = repro(false);
+    assert_eq!(doc.quirks_mode(), QuirksMode::Quirks);
+}
+
+#[test]
+fn a_doctype_puts_the_document_in_standards_mode() {
+    let doc = repro(true);
+    assert_eq!(doc.quirks_mode(), QuirksMode::NoQuirks);
+}
+
+#[test]
+fn in_quirks_mode_the_html_and_the_body_fill_the_viewport() {
+    let doc = repro(false);
+    let root = doc.root().expect("the document has a root");
+    let root = xywh(doc.rect_of(root).expect("the root has a box"));
+    assert_eq!(
+        root,
+        (0.0, 0.0, 600.0, 220.0),
+        "the html element fills the viewport"
+    );
+    assert_eq!(
+        box_of(&doc, "b"),
+        (10.0, 10.0, 580.0, 200.0),
+        "the body fills the html element"
+    );
+}
+
+#[test]
+fn in_standards_mode_the_body_is_as_tall_as_its_content() {
+    let doc = repro(true);
+    let root = doc.root().expect("the document has a root");
+    let root = xywh(doc.rect_of(root).expect("the root has a box"));
+    assert_eq!(
+        root,
+        (0.0, 0.0, 600.0, 182.0),
+        "the html element is as tall as its content"
+    );
+    assert_eq!(
+        box_of(&doc, "b"),
+        (10.0, 10.0, 580.0, 162.0),
+        "the body is as tall as its content"
+    );
+}
+
+#[test]
+fn in_quirks_mode_the_second_flex_row_is_stretched_down() {
+    // The body is a wrapping flex container, so the extra height is split between the rows.
+    let doc = repro(false);
+    assert_eq!(box_of(&doc, "d4").1, 117.0, "the second row");
+    let standards = repro(true);
+    assert_eq!(
+        box_of(&standards, "d4").1,
+        98.0,
+        "the second row in standards mode"
+    );
+}
+
+#[test]
+fn a_body_taller_than_the_viewport_still_grows() {
+    // The rules take the larger of the viewport's height and the height the box would have
+    // anyway, so a document with more content than the viewport is as tall as its content.
+    let css = "body{margin:8px}#tall{height:400px}";
+    let body = "<body id=b><div id=tall></div></body>";
+    for html in [format!("<!doctype html>{body}"), body.to_owned()] {
+        let doc = document(&html, css);
+        let root = doc.root().expect("the document has a root");
+        let root = xywh(doc.rect_of(root).expect("the root has a box"));
+        assert_eq!(root, (0.0, 0.0, 600.0, 416.0), "the html element");
+        assert_eq!(box_of(&doc, "b"), (8.0, 8.0, 584.0, 400.0), "the body");
+    }
+}

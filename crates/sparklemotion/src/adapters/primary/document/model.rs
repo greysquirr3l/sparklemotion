@@ -109,6 +109,8 @@ fn parse(
     stylesheets: &[String],
     options: &EngineOptions,
 ) -> Result<(EngineDocument, Vec<crate::domain::ids::NodeId>), EngineError> {
+    // The document's own doctype decides the mode it is laid out by, so the source is passed
+    // on as it was written.
     let mut engine = EngineDocument::from_html(html, options.clone())?;
     let mut nodes = Vec::with_capacity(stylesheets.len());
     for css in stylesheets {
@@ -118,6 +120,13 @@ fn parse(
 }
 
 impl DocumentModel {
+    /// Sets whether the quirks-mode rules that fill the viewport apply to this document.
+    ///
+    /// See [`EngineDocument::set_quirks_fills_viewport`](crate::adapters::secondary::engine::EngineDocument::set_quirks_fills_viewport).
+    pub(super) fn set_quirks_fills_viewport(&mut self, fills: bool) {
+        self.engine.set_quirks_fills_viewport(fills);
+    }
+
     /// Parses `html` and adds `css` (when not empty) as an author stylesheet.
     pub(super) fn new(html: &str, css: &str, options: EngineOptions) -> Result<Self, EngineError> {
         let stylesheets: Vec<String> = if css.is_empty() {

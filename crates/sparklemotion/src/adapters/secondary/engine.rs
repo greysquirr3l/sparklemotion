@@ -70,6 +70,7 @@ mod ports;
 mod prefs;
 mod provider;
 mod query;
+mod quirks;
 mod scroll;
 mod selection;
 mod selector_work;
@@ -93,6 +94,7 @@ pub use fonts::register_font;
 pub use guard::silence_contained_panics;
 pub use limits::{LimitKind, Limits};
 pub use loader::{ChainLoader, EmbeddedLoader, FileLoader, LoadError, ResourceLoader, ResourceUrl};
+pub use quirks::QuirksMode;
 pub use text_input::{CaretMove, TextEdit, TextFieldState};
 pub use top_layer::PopoverAction;
 
