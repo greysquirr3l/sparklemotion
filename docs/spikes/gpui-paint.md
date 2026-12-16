@@ -20,12 +20,11 @@ Answer: yes, with a narrow raster layer. See the Conclusion at the end.
   (the 512x512 raster layer with three `RenderImage` lifecycles), `surface` (NV12
   `CVPixelBuffer`).
 - `spike_paint/rss_probe.sh` samples `ps` RSS and `footprint` graphics memory every 5 s.
-- Inter Regular (SIL OFL 1.1) is fetched by `scripts/fetch-fonts.sh` from the `cosmic-text` crate
-  in the cargo registry into `crates/sparklemotion/examples/assets/`. It is gitignored by repo policy
-  (fonts never enter git); only the OFL licence text, `Inter-LICENSE`, is tracked. The example
-  reads the font at run time from `--font <path>`, else `SPARKLEMOTION_SPIKE_FONT`, else that default
-  path. If the file is missing it prints `[glyphs] font not found at <path>; run
-  scripts/fetch-fonts.sh`, skips the glyph cells and runs everything else.
+- Inter Regular (SIL OFL 1.1) is tracked at `crates/sparklemotion/examples/assets/Inter-Regular.ttf`,
+  with the OFL licence text, `Inter-LICENSE`, beside it. The example reads the font at run time from
+  `--font <path>`, else `SPARKLEMOTION_SPIKE_FONT`, else that default path. If the file is missing it
+  prints `[glyphs] font not found at <path>; the tracked font is
+  examples/assets/Inter-Regular.ttf`, skips the glyph cells and runs everything else.
 - Dev-dependencies added to `crates/sparklemotion/Cargo.toml` (example only, all versions already in
   `Cargo.lock`, no new crates resolved, 7-day cooldown untouched): `image 0.25.10`
   (needed to build a `RenderImage` frame), `harfrust 0.12.0` and `read-fonts 0.41.0` (external

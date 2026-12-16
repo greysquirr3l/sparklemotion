@@ -16,8 +16,8 @@ use read_fonts::{FontRef, TableProvider};
 use super::error::SpikeError;
 
 /// Where the font lives when neither `--font` nor `SPARKLEMOTION_SPIKE_FONT` is given.
-/// The file is gitignored (fonts never enter git); `scripts/fetch-fonts.sh`
-/// puts Inter Regular (SIL OFL 1.1, see `examples/assets/Inter-LICENSE`) there.
+/// It is Inter Regular (SIL OFL 1.1), tracked in git with its licence beside it, at
+/// `examples/assets/Inter-Regular.ttf`.
 const DEFAULT_FONT: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/examples/assets/Inter-Regular.ttf"
@@ -46,14 +46,14 @@ pub(super) fn load_font(cli: Option<&Path>) -> Option<Vec<u8>> {
         Ok(bytes) => Some(bytes),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             eprintln!(
-                "[glyphs] font not found at {}; run scripts/fetch-fonts.sh",
+                "[glyphs] font not found at {}; the tracked font is examples/assets/Inter-Regular.ttf",
                 path.display()
             );
             None
         }
         Err(error) => {
             eprintln!(
-                "[glyphs] cannot read font at {}: {error}; run scripts/fetch-fonts.sh",
+                "[glyphs] cannot read font at {}: {error}; the tracked font is examples/assets/Inter-Regular.ttf",
                 path.display()
             );
             None

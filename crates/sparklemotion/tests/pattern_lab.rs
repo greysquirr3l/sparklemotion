@@ -377,7 +377,8 @@ mod lab {
         let fonts = fonts::LabFonts::new(assets_dir());
         assert!(
             fonts.font().is_file(),
-            "the Inter font is missing: run scripts/fetch-fonts.sh in the repository root"
+            "the Inter font is missing from crates/sparklemotion/examples/assets/; \
+             it is tracked in git, so this checkout is incomplete"
         );
 
         let asked = ResourceUrl::parse(

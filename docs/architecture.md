@@ -615,7 +615,8 @@ Three kinds of fixture, each its own area or set of areas:
   files never enter git (`.gitignore`), so the import lists the ones it used in
   `wpt/FONT-FILES` and `fetch_wpt_fonts` downloads exactly those from WPT at the recorded
   commit, applying the same URL rewrite; the tests fail and name that command when one is
-  missing, rather than run on fallback fonts.
+  missing, rather than run on fallback fonts. What is downloaded is checked against
+  `wpt/FONT-CHECKSUMS`, so the bytes the fixtures load are the bytes the repository records.
 - **Chrome** (`fixtures/chrome/<area>/`): Sparklemotion's own pages, compared with screenshots that
   `chrome_refs` takes with Chrome's own headless `--screenshot` (no CDP client, so no new
   crates), at scale 1 in sRGB. Headless Chrome lays out at least 500 px wide whatever the

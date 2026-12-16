@@ -351,7 +351,10 @@ fn open(cx: &mut App) -> Result<(), Failed> {
         .map_err(|error| Failed(format!("the index page did not load: {error}")))?;
     let font = fonts::LabFonts::new(assets_dir());
     if !font.font().is_file() {
-        eprintln!("the Inter font is missing: run scripts/fetch-fonts.sh in the repository root");
+        eprintln!(
+            "the Inter font is missing from crates/sparklemotion/examples/assets/; \
+             it is tracked in git, so this checkout is incomplete"
+        );
     }
     let page = document(&html, &dir, cx)?;
     let bounds = Bounds::centered(None, size(px(1000.0), px(700.0)), cx);

@@ -2,8 +2,8 @@
 //!
 //! The pages ask for Inter from Google Fonts, and Sparklemotion makes no network requests. The
 //! resource loader maps that one URL to a local stylesheet, and serves the font it names.
-//! The font file never enters git: `scripts/fetch-fonts.sh` puts it in
-//! `crates/sparklemotion/examples/assets/`, and the licence beside it stays.
+//! The font file is tracked, at `crates/sparklemotion/examples/assets/`, with
+//! its SIL OFL licence beside it: the repository ships the font it tests against.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};

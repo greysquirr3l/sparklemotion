@@ -44,9 +44,9 @@ The pages ask Google Fonts for Inter, and Sparklemotion makes no network request
 lets a loader answer a network URL, so the example's loader maps that one URL to a local
 `@font-face` stylesheet and serves `crates/sparklemotion/examples/assets/Inter-Regular.ttf`.
 
-The font file never enters git. `scripts/fetch-fonts.sh` puts it there, and the licence
-beside it stays. A test that needs the font fails with a message naming the script rather
-than passing silently.
+The font file is tracked in git, with the SIL OFL licence beside it: the repository ships
+the font it tests against, so a fresh clone runs the tests with no setup step. A test that
+needs the font fails with a message naming the path rather than passing silently.
 
 What this does not match Chrome: Chrome asks Google Fonts for four weights of Inter, and the
 repository keeps one static file, so every weight is the same face and the browser picks it

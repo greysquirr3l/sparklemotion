@@ -60,6 +60,13 @@ The WPT fonts are not in git. If a test fails with a missing font, fetch them:
 cargo run -p sparklemotion_conformance --bin fetch_wpt_fonts
 ```
 
+That command also checks what it finds against `fixtures/wpt/FONT-CHECKSUMS`, so a font
+that does not match fails the run rather than being used.
+
+The repository's own font is the pattern lab's Inter, and it is tracked, with its SIL OFL
+licence beside it, at `crates/sparklemotion/examples/assets/`. A fresh clone needs no
+setup step for it; if it is missing, the checkout is incomplete.
+
 ## The macOS machine
 
 The pixel tests and the conformance report need macOS, on a machine that is reached over

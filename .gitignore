@@ -1,8 +1,13 @@
-# Fonts are fetched at build time and never enter git
+# Fonts the repository does not own are fetched and never enter git
 fonts/
 *.ttf
 *.otf
 *.zip
+
+# The pattern lab's own Inter is the exception: the repository ships the font
+# it tests against, so a fresh clone needs no setup step to run the tests.
+# The licence beside it is tracked for the same reason.
+!crates/sparklemotion/examples/assets/Inter-Regular.ttf
 
 # === Rust ===
 # Build artifacts

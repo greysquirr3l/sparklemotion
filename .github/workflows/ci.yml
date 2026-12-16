@@ -88,21 +88,12 @@ jobs:
         id: wpt-fonts
         with:
           path: crates/sparklemotion_conformance/fixtures/wpt/fonts
-          key: wpt-fonts-${{ hashFiles('crates/sparklemotion_conformance/fixtures/wpt/FONT-FILES', 'crates/sparklemotion_conformance/fixtures/wpt/MANIFEST') }}
+          key: wpt-fonts-${{ hashFiles('crates/sparklemotion_conformance/fixtures/wpt/FONT-FILES', 'crates/sparklemotion_conformance/fixtures/wpt/MANIFEST', 'crates/sparklemotion_conformance/fixtures/wpt/FONT-CHECKSUMS') }}
+      # The tool downloads what is missing and checks what is there against
+      # FONT-CHECKSUMS, so it runs even on a cache hit: the cache saves the
+      # download, the tool makes the bytes verifiable.
       - name: Fetch WPT fonts
-        if: steps.wpt-fonts.outputs.cache-hit != 'true'
         run: cargo run -p sparklemotion_conformance --bin fetch_wpt_fonts --locked
-
-      # The Inter font the pattern-lab test loads is gitignored by repo policy
-      # — no font bytes in the repository — so CI has to put it in place the
-      # way a fresh clone does. The script finds it in the cargo registry,
-      # under the cosmic-text crate that GPUI pulls in. `cargo fetch` unpacks
-      # the registry sources, which is what the script looks for; it reads
-      # the cached archives, so this costs nothing on a cache hit.
-      - name: Fetch fonts
-        run: |
-          cargo fetch --locked
-          ./scripts/fetch-fonts.sh
       - run: cargo test --workspace --all-features --locked
 
   # The benchmarks must build. Their numbers move on every machine and every
@@ -215,17 +206,6 @@ jobs:
       - run: cargo l --locked
       - name: Fetch WPT fonts
         run: cargo run -p sparklemotion_conformance --bin fetch_wpt_fonts --locked
-
-      # The Inter font the pattern-lab test loads is gitignored by repo policy
-      # — no font bytes in the repository — so CI has to put it in place the
-      # way a fresh clone does. The script finds it in the cargo registry,
-      # under the cosmic-text crate that GPUI pulls in. `cargo fetch` unpacks
-      # the registry sources, which is what the script looks for; it reads
-      # the cached archives, so this costs nothing on a cache hit.
-      - name: Fetch fonts
-        run: |
-          cargo fetch --locked
-          ./scripts/fetch-fonts.sh
       # Software Vulkan (lavapipe) for the headless renderer once Linux pixel
       # tests land; the CPU-side tests run now.
       - run: sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
@@ -256,17 +236,6 @@ jobs:
       - run: cargo check --workspace --all-targets --all-features --locked --target x86_64-pc-windows-msvc
       - name: Fetch WPT fonts
         run: cargo run -p sparklemotion_conformance --bin fetch_wpt_fonts --locked --target x86_64-pc-windows-msvc
-
-      # The Inter font the pattern-lab test loads is gitignored by repo policy
-      # — no font bytes in the repository — so CI has to put it in place the
-      # way a fresh clone does. The script finds it in the cargo registry,
-      # under the cosmic-text crate that GPUI pulls in. `cargo fetch` unpacks
-      # the registry sources, which is what the script looks for; it reads
-      # the cached archives, so this costs nothing on a cache hit.
-      - name: Fetch fonts
-        run: |
-          cargo fetch --locked
-          ./scripts/fetch-fonts.sh
       # Windows has no headless GPUI renderer yet, so the pixel tests stay
       # macOS-only; every CPU-side test runs here.
       - run: cargo test --workspace --all-features --locked --target x86_64-pc-windows-msvc

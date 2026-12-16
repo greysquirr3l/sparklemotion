@@ -36,10 +36,16 @@ A fixture that fails is reported as a failure, with its pixel counts, in
 `docs/conformance.md`. The report is the machine's own run, so it is regenerated on the
 machine that runs it, and a report that does not match the run fails the test.
 
-## No font bytes in the repository
+## The fonts the tests load are pinned
 
-Fonts are fetched by a script (`scripts/fetch-fonts.sh`, `fetch_wpt_fonts`) and stay out
-of git. The WPT fonts the conformance fixtures load are the same.
+The repository ships the font it tests against: the pattern lab's Inter is tracked at
+`crates/sparklemotion/examples/assets/`, with its SIL OFL licence beside it, so a fresh clone
+runs the tests with no setup step.
+
+The WPT fonts the conformance fixtures load are not the repository's, and they stay out of
+git. `fetch_wpt_fonts` restores them from the pinned web-platform-tests commit and checks
+every one against `fixtures/wpt/FONT-CHECKSUMS`, so the bytes the fixtures load are the
+bytes the repository records. A font that does not match fails the run.
 
 ## Expect, do not allow
 
