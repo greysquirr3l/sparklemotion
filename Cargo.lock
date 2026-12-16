@@ -539,8 +539,6 @@ dependencies = [
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a814bfd3ad19e6d8d26f99c75188062baca499564f9abe44250230962427d183"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -5360,6 +5358,7 @@ dependencies = [
  "gpui-pre-platform",
  "gpui-pre-wgpu",
  "harfrust 0.12.0",
+ "html5ever",
  "image",
  "libc",
  "objc2-core-foundation",
@@ -5626,8 +5625,6 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3d932deb3145f9e1c4159d09237f7999a29632fba9125896abb364dab080e0c0"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",
