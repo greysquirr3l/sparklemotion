@@ -144,3 +144,41 @@ vendor/
 # against Cargo.lock. The lockfile is what makes the mirror verifiable, so
 # the mirror itself stays out of git.
 mirror/
+
+# === Public repository hygiene ===
+# Credentials that must never be committed. The release workflow reads
+# CARGO_REGISTRY_TOKEN from the repository secrets; the local equivalent is
+# ~/.cargo/credentials.toml, and a copy of it inside this checkout would be
+# published with the first push.
+.cargo/credentials
+.cargo/credentials.toml
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Signing keys, for the day the release starts signing its tags.
+*.pem
+*.key
+*.p12
+*.keystore
+*.jks
+
+# Test and profiling output.
+*.profraw
+*.profdata
+lcov.info
+coverage/
+
+# Logs.
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Patch and merge leftovers.
+*.orig
+*.rej
+
+# Directory-local environment.
+.direnv/
+.envrc

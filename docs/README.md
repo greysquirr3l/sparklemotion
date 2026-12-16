@@ -24,6 +24,12 @@ rest of the list hangs off it.
 | [security.md](security.md) | The threat model for untrusted documents: what is enforced, and what a hostile document can still cost. |
 | [dependency-pins.md](dependency-pins.md) | Every exact version pin, where the GPUI source comes from, and when a pin may move. |
 
+## Running the repository
+
+| Document | What it covers |
+| --- | --- |
+| [repo-operations.md](repo-operations.md) | What protects `main`, how a release gets made and published, and what the security settings are. |
+
 ## The difference from Chrome
 
 | Document | What it covers |
