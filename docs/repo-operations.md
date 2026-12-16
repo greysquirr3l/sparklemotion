@@ -161,12 +161,21 @@ overrides:
   'css-what': 8.1.0
 §§§
 
-The exposure is a build-time one: §css-what§ reaches the tree through
-§svgo§, which optimises the SVG assets when the site is built. The selectors
-it parses come from this repository's own SVGs, not from a document a
-visitor supplied, so the scope-escape advisory has no untrusted input to act
-on. The two call-stack advisories would turn a deeply nested selector in a
-committed SVG into a failed build — a nuisance rather than a compromise.
+The exposure is a build-time one. §css-what§ reaches the tree through
+§svgo§, which arrives with §astro§ and §shiki§; it is a build-time tool
+that optimises SVG assets and stylesheets while the site is built, and never
+something a visitor's browser runs. The selectors it parses are the ones in
+this repository's own assets — the three SVGs in §site/public/§ are copied
+verbatim and never reach it — so the scope-escape advisory has no untrusted
+input to act on. The two call-stack advisories would turn a deeply nested
+selector into a failed build, which is a nuisance rather than a compromise.
+
+Dependabot's own report agrees with the analysis above: it records the
+update as §security_update_not_possible§, with 7.0.0 the latest version the
+declared ranges allow and 8.1.0 the earliest fixed one. The override is
+therefore not a workaround for a broken report — it is the only route the
+report itself says does not exist. With it in place, Dependabot re-scans the
+default branch and records all three alerts as **fixed**.
 
 Re-check when §svgo§ moves. A release that accepts §css-select§ 7 makes the
 override unnecessary, and the override should go in the same commit that
