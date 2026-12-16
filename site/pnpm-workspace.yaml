@@ -8,3 +8,15 @@ allowBuilds:
 overrides:
   '@emnapi/runtime': 1.11.3
   '@emnapi/core': 1.11.3
+
+  # css-what 7.0.0 carries three moderate advisories — GHSA-4x64-245j-54h4
+  # (raw structural delimiters re-emitted in selectors), GHSA-2xp8-p559-r942
+  # and GHSA-9j36-46c5-8qff (deeply nested selectors overflow the parser and
+  # the serialiser call stacks). All three are fixed in 8.1.0.
+  #
+  # Nothing in the tree asks for 8, and there is no upstream release that
+  # moves anything to ask for it: svgo 4.1.0 is the latest and pins
+  # css-what ^7.0.0, and the css-select it uses pins it too. css-select
+  # 7.0.0 does want css-what ^8.0.0, but svgo 4.1.0 does not accept
+  # css-select 7. The override is the only route to the patched version.
+  'css-what': 8.1.0

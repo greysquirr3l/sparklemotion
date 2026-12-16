@@ -143,6 +143,41 @@ fine-grained PATs and SSH keys) and
 `secret_scanning_non_provider_patterns` (deprecated; it stays disabled on its
 own and is not worth forcing).
 
+### The site's dependency advisories
+
+Three moderate advisories in §css-what§ surfaced when the repository became
+public: GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942 and GHSA-9j36-46c5-8qff.
+All three are fixed in §css-what§ 8.1.0.
+
+Nothing in the tree asks for 8, and there is no upstream release that moves
+anything to ask for it. §svgo§ 4.1.0 is the latest and pins
+§css-what ^7.0.0§, and the §css-select§ it uses pins it too. §css-select§
+7.0.0 does want §css-what ^8.0.0§, but §svgo§ 4.1.0 does not accept
+§css-select§ 7. The override in §site/pnpm-workspace.yaml§ is the only route
+to the patched version:
+
+§§§yaml
+overrides:
+  'css-what': 8.1.0
+§§§
+
+The exposure is a build-time one: §css-what§ reaches the tree through
+§svgo§, which optimises the SVG assets when the site is built. The selectors
+it parses come from this repository's own SVGs, not from a document a
+visitor supplied, so the scope-escape advisory has no untrusted input to act
+on. The two call-stack advisories would turn a deeply nested selector in a
+committed SVG into a failed build — a nuisance rather than a compromise.
+
+Re-check when §svgo§ moves. A release that accepts §css-select§ 7 makes the
+override unnecessary, and the override should go in the same commit that
+removes the need for it.
+
+These advisories were also reported against a lockfile Dependabot was not
+watching, so nothing opened a pull request for them. The §npm_and_yarn§
+entry for §/site§ in §.github/dependabot.yml§ is what fixes that: a
+lockfile that is never updated by hand is a lockfile that silently keeps a
+known-vulnerable transitive version.
+
 ### The dependency scan is in CI, not here
 
 `cargo deny` runs in CI as the `deny` job and reads the committed

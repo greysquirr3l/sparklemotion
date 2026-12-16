@@ -23,3 +23,23 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+
+  # The documentation site is a separate project under site/, with its own
+  # pnpm lockfile. It needs an entry of its own: Dependabot reads one manifest
+  # per update, so the cargo entry above cannot see it.
+  #
+  # The ecosystem is `npm_and_yarn` despite there being no npm or Yarn in
+  # the project — that is the name GitHub gives the Node ecosystem generally,
+  # and it is the one that reads pnpm-lock.yaml.
+  #
+  # Without this entry, a lockfile that is never updated by hand silently
+  # keeps a known-vulnerable transitive version. The three css-what advisories
+  # that surfaced when this repository became public had no pull request to
+  # fix them, because nothing was watching that file.
+  - package-ecosystem: npm_and_yarn
+    directory: /site
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
