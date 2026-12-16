@@ -21,11 +21,11 @@ publish came from in `.cargo_vcs_info.json`. The upstream is <https://github.com
 (`packages/blitz-dom` and `packages/stylo_taffy`). They are MIT OR Apache-2.0, as the
 published manifests say.
 
-Two files of the published crates are not in git: the `Cargo.toml.orig` manifest backups
-(the repository's `*.orig` rule keeps patch leftovers out) and
-`blitz-dom/assets/moz-bullet-font.otf` (the repository's font rule keeps fonts it does not
-own out of git). No source in either crate reads the font, so nothing in the build needs
-it.
+The `Cargo.toml.orig` manifest backups of the published crates are not in git: the
+repository's `*.orig` rule keeps patch leftovers out, and nothing in the build reads them.
+Everything else the crates ship is in the tree, including
+`blitz-dom/assets/moz-bullet-font.otf`, which `blitz-dom` reads at build time with
+`include_bytes!` and which the repository's font rule therefore has to except.
 
 ## The patch
 
