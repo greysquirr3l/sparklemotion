@@ -14,6 +14,6 @@ the index page lists them.
 
 ## Before this repository goes public
 
-The source repository is private and `sparklemotion` is public. The owner of the Pattern Lab must
-confirm that these fixtures may be published before `sparklemotion` is made public. Until then,
-these files are in a public repository and the question is open.
+The Pattern Lab's own repository is private, and so is this one, so the copies are published
+nowhere yet. The owner of the Pattern Lab must confirm that these fixtures may be published
+before `sparklemotion` is made public. The question is open until they do.

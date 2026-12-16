@@ -95,17 +95,17 @@ convert_case v0.10.0
         │   │   └── gpui-pre-macos v0.3.15
         │   │       └── gpui-pre-platform v0.3.15
         │   │           [dev-dependencies]
-        │   │           └── sparklemotion v0.1.0 (/Users/ncampbell/sparklemotion/crates/sparklemotion)
+        │   │           └── sparklemotion v0.1.0 (crates/sparklemotion)
         │   ├── gpui-pre-macos v0.3.15 (*)
         │   ├── gpui-pre-platform v0.3.15 (*)
-        │   └── sparklemotion v0.1.0 (/Users/ncampbell/sparklemotion/crates/sparklemotion)
+        │   └── sparklemotion v0.1.0 (crates/sparklemotion)
         │   [dev-dependencies]
-        │   └── sparklemotion v0.1.0 (/Users/ncampbell/sparklemotion/crates/sparklemotion)
+        │   └── sparklemotion v0.1.0 (crates/sparklemotion)
         ├── selectors v0.41.0
         │   ├── blitz-dom v0.3.0-beta.4
         │   │   ├── blitz-html v0.3.0-beta.4
-        │   │   │   └── sparklemotion v0.1.0 (/Users/ncampbell/sparklemotion/crates/sparklemotion)
-        │   │   └── sparklemotion v0.1.0 (/Users/ncampbell/sparklemotion/crates/sparklemotion)
+        │   │   │   └── sparklemotion v0.1.0 (crates/sparklemotion)
+        │   │   └── sparklemotion v0.1.0 (crates/sparklemotion)
         │   ├── stylo v0.22.0
         │   │   ├── blitz-dom v0.3.0-beta.4 (*)
         │   │   └── stylo_taffy v0.3.0-beta.4
@@ -194,7 +194,7 @@ hashbrown v0.17.2
 │   │   ├── schemars v1.2.3 (*)
 │   │   └── trybuild v1.0.125
 │   │       [dev-dependencies]
-│   │       └── sparklemotion v0.1.0 (/Users/ncampbell/sparklemotion/crates/sparklemotion)
+│   │       └── sparklemotion v0.1.0 (crates/sparklemotion)
 │   └── stylo v0.22.0 (*)
 ├── parley v0.12.0 (*)
 └── parley_engine v0.12.0 (*)
@@ -545,8 +545,8 @@ syn v2.0.119
 │   └── stylo_traits v0.22.0 (*)
 ├── num-derive v0.4.2 (proc-macro)
 │   └── stylo v0.22.0 (*)
-├── sparklemotion_macros v0.1.0 (proc-macro) (/Users/ncampbell/sparklemotion/crates/sparklemotion_macros)
-│   └── sparklemotion v0.1.0 (/Users/ncampbell/sparklemotion/crates/sparklemotion)
+├── sparklemotion_macros v0.1.0 (proc-macro) (crates/sparklemotion_macros)
+│   └── sparklemotion v0.1.0 (crates/sparklemotion)
 ├── phf_macros v0.14.0 (proc-macro)
 │   └── phf v0.14.0
 │       ├── cssparser v0.38.0 (*)

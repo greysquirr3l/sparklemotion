@@ -1,8 +1,8 @@
 # The CSS guides in Sparklemotion
 
-The three modern-CSS guides in `~/Projects` (collapsing header, floating-label input, split
-button), copied into `crates/sparklemotion_conformance/fixtures/recipes/` as they are written, rendered
-by Sparklemotion and compared with headless Chrome in the same state.
+The three modern-CSS guides (collapsing header, floating-label input, split button), copied
+into `crates/sparklemotion_conformance/fixtures/recipes/` as they are written, rendered by
+Sparklemotion and compared with headless Chrome in the same state.
 
 This is the honest report: what matches Chrome, what differs, and why.
 

@@ -1,9 +1,9 @@
 # CSS support matrix (blitz-dom 0.3.0-beta.4)
 
 Which CSS the engine adapter (`crates/sparklemotion/src/adapters/secondary/engine/`) really applies,
-checked against blitz-dom 0.3.0-beta.4 and its Stylo 0.22. The guides in `~/Projects` and the
-pattern_lab pages use recent CSS; later tasks must not assume a feature works because it
-parses.
+checked against blitz-dom 0.3.0-beta.4 and its Stylo 0.22. The guides in
+`crates/sparklemotion_conformance/fixtures/recipes/` and the pattern_lab pages use recent CSS;
+later tasks must not assume a feature works because it parses.
 
 The table below is generated. `engine::tests::matrix` probes every row twice against the real
 engine, once with the engine alone (`EngineOptions::raw_css`) and once with the CSS shim in

@@ -87,7 +87,7 @@ up blank. Rust 1.100.1 or newer.
 | `crates/sparklemotion` | The library: the macro, the engine adapter, the GPUI view. |
 | `crates/sparklemotion_macros` | The `html!` and `html_document!` macros. |
 | `crates/sparklemotion_conformance` | The reftest harness. Renders fixtures offscreen and compares them with Chrome. |
-| `docs/` | The documentation, starting at [docs/architecture.md](docs/architecture.md). |
+| `docs/` | The documentation, indexed at [docs/README.md](docs/README.md). |
 | `site/` | The documentation site (Astro and Starlight). |
 
 ## How it is checked
@@ -115,9 +115,9 @@ guides, and the pages an AI agent should read before changing anything. It is
 built from the documents in `docs/`, so the support matrix on the site is the
 same file the test generates.
 
-Start at [docs/architecture.md](docs/architecture.md) for how the engine is put
-together, and `site/src/content/docs/for-agents/working-agreement.md` for the
-rules this repository follows.
+Start at [docs/README.md](docs/README.md) for the map of the documents, and
+[docs/architecture.md](docs/architecture.md) for how the engine is put together. The rules
+this repository follows are in `site/src/content/docs/for-agents/working-agreement.md`.
 
 ## Licence
 
