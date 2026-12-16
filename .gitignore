@@ -128,6 +128,10 @@ plan.toml
 PROGRESS.md
 RUN_LOG.md
 .markdownlint-cli2.jsonc
+# The survey of the CSS walkthroughs is tied to that corpus and to evidence that
+# was written to /tmp, so it stays on the machine that made it. What is still
+# open is in the support matrix and the conformance report.
+docs/css-tricks-findings.md
 
 # Other temporary files
 .scratch*
