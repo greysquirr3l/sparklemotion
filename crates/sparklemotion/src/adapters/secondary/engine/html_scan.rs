@@ -1,16 +1,19 @@
 //! A cheap pass over HTML source that runs before the real parser, so a hostile document is
 //! turned away before Blitz allocates a tree for it.
 //!
-//! The scan is a tag tokenizer, not an HTML parser. It counts start tags, text runs and
-//! comments as nodes, tracks element nesting, counts attributes per tag, and runs the CSS scan
-//! over `<style>` content. It stops at the first limit it sees cross.
+//! The scan is a tag tokenizer, not an HTML parser. It counts the nodes the parser will
+//! make, tracks element nesting, counts attributes per tag, and runs the CSS scan over
+//! `<style>` content. It stops at the first limit it sees cross.
 //!
 //! It must never reject a document the parser would accept within the same limits, so where
 //! the real tree is smaller than the tag stream it errs on the side of counting less:
 //!
 //! - elements with optional end tags (`p`, `li`, `td` and friends) and `html`, `head`, `body`
 //!   do not deepen the nesting, because the parser closes them implicitly;
-//! - the nesting starts at 2, for the `html` and `body` the parser always supplies.
+//! - the nesting starts at 2, for the `html` and `body` the parser always supplies;
+//! - a doctype is not a node, because the parser drops it;
+//! - a text run that the parser merges into the text node before it is not a node of its own,
+//!   which is what happens when only an end tag the parser ignores separates the two.
 //!
 //! A start tag that ends in `/>` closes nothing in HTML unless the element is void or sits in
 //! `SVG` or `MathML`, so `<div/>` deepens the nesting like `<div>`. Inside `svg` and `math` the
@@ -217,6 +220,7 @@ fn scan_document(
         columns: 0,
         spanned: Vec::new(),
         foreign: Vec::new(),
+        text_pending: false,
         nesting,
         report: HtmlReport::default(),
     }
@@ -423,6 +427,9 @@ struct Tokenizer<'a> {
     spanned: Vec<usize>,
     /// Open `svg` and `math` elements, where a trailing `/` does close an element.
     foreign: Vec<ForeignElement<'a>>,
+    /// Whether the parser may merge the next text run into a text node it already has, so the
+    /// run is not a node of its own.
+    text_pending: bool,
     /// How many `srcdoc` levels deep this tokenizer is.
     nesting: usize,
     report: HtmlReport,
@@ -451,6 +458,10 @@ impl<'a> Tokenizer<'a> {
     }
 
     /// A text run counts as one node when it holds anything but whitespace.
+    ///
+    /// The parser merges a text run into the text node before it when nothing but an ignored
+    /// end tag separates them, so a run that follows an end tag is not a node of its own and
+    /// is not counted as one.
     fn text(&mut self) -> Result<(), Exceeded> {
         let mut visible = false;
         while let Some(c) = self.peek(0) {
@@ -460,7 +471,15 @@ impl<'a> Tokenizer<'a> {
             visible |= !c.is_ascii_whitespace();
             self.at += 1;
         }
-        if visible { self.count_node() } else { Ok(()) }
+        // The parser may merge this run into the text node before it, when nothing but an
+        // ignored end tag separates them. A run that follows one is not a node of its own.
+        let merged = self.text_pending;
+        self.text_pending = true;
+        if visible && !merged {
+            self.count_node()
+        } else {
+            Ok(())
+        }
     }
 
     fn markup(&mut self) -> Result<(), Exceeded> {
@@ -471,6 +490,8 @@ impl<'a> Tokenizer<'a> {
                 // with no end runs to the end of the input, as it does for the parser. The
                 // scan must agree, or it skips markup the parser then builds.
                 self.at = comment_end(self.bytes, self.at + 4);
+                // A comment is a node of the tree, so the text after it is a node of its own.
+                self.text_pending = false;
                 self.count_node()
             }
             // `<![CDATA[` is a section that ends at `]]>` when the current node is foreign, and
@@ -478,10 +499,23 @@ impl<'a> Tokenizer<'a> {
             Some(b'!') if self.starts_with_at(2, b"[CDATA[") && self.cdata_allowed() => {
                 self.at += 9;
                 self.skip_past(b"]]>");
+                // A CDATA section is a node of the tree, so the text after it is a node of its own.
+                self.text_pending = false;
                 self.count_node()
+            }
+            // The parser drops a doctype and ignores one that comes after the content, so a
+            // doctype is never a node of the tree. The text after one that the parser ignores
+            // is in the same place as the text before it.
+            Some(b'!') if self.is_doctype() => {
+                // The doctype ends at the first `>`, even inside a quoted identifier.
+                self.skip_past(b">");
+                Ok(())
             }
             Some(b'!' | b'?') => {
                 self.skip_past(b">");
+                // A bogus comment is a node of the tree, so the text after it is a node of its
+                // own.
+                self.text_pending = false;
                 self.count_node()
             }
             Some(b'/') if self.peek(2).is_some_and(|c| c.is_ascii_alphabetic()) => {
@@ -512,6 +546,14 @@ impl<'a> Tokenizer<'a> {
         self.bytes
             .get(from..from.saturating_add(needle.len()))
             .is_some_and(|window| window == needle)
+    }
+
+    /// True when the markup at the cursor is a doctype, which the tokenizer reads whatever its
+    /// case.
+    fn is_doctype(&self) -> bool {
+        self.bytes
+            .get(self.at..self.at.saturating_add(9))
+            .is_some_and(|window| window.eq_ignore_ascii_case(b"<!doctype"))
     }
 
     /// Moves past the next occurrence of `needle`, or to the end of the input.
@@ -670,6 +712,10 @@ impl<'a> Tokenizer<'a> {
         if !is_any(name, DEPTH_NEUTRAL) {
             self.depth = self.depth.saturating_sub(1).max(2);
         }
+        // An end tag the parser ignores leaves the text after it in the same place as the text
+        // before it, and the parser merges the two into one text node. A run that follows an
+        // end tag is therefore not a node of its own.
+        self.text_pending = true;
         self.skip_past(b">");
     }
 
@@ -679,6 +725,8 @@ impl<'a> Tokenizer<'a> {
         let mut name = self.name();
         let name_end = self.at;
         self.count_node()?;
+        // An element sits between the text around it, so the text after it is a node of its own.
+        self.text_pending = false;
         let TagAttributes {
             slash,
             srcdoc,
