@@ -565,12 +565,12 @@ dependencies = [
  "parley",
  "percent-encoding",
  "rayon",
- "selectors",
+ "selectors 0.41.0",
  "skrifa 0.44.0",
  "slotmap",
  "smallvec",
  "stylo",
- "stylo_dom",
+ "stylo_dom 0.22.0",
  "stylo_static_prefs",
  "stylo_taffy",
  "stylo_traits",
@@ -1274,7 +1274,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -2608,6 +2608,8 @@ version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 dependencies = [
+ "allocator-api2",
+ "equivalent",
  "foldhash",
 ]
 
@@ -5053,10 +5055,28 @@ dependencies = [
  "new_debug_unreachable",
  "precomputed-hash",
  "rustc-hash 2.1.3",
- "servo_arc",
+ "servo_arc 0.5.0",
  "smallvec",
  "to_shmem",
  "to_shmem_derive",
+]
+
+[[package]]
+name = "selectors"
+version = "0.43.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "474a2075f58859e8482495e1a2ae9634754ee383ad09a3c4093b8d9a51910fa3"
+dependencies = [
+ "bitflags 2.13.2",
+ "cssparser",
+ "derive_more",
+ "hashbrown 0.17.2",
+ "log",
+ "new_debug_unreachable",
+ "precomputed-hash",
+ "rustc-hash 2.1.3",
+ "servo_arc 0.6.0",
+ "smallvec",
 ]
 
 [[package]]
@@ -5189,6 +5209,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4eceb519ec34d8290aaf6e46f435102f2bfa63f22b05a144fb16ab266d3b198"
 dependencies = [
  "serde",
+ "stable_deref_trait",
+]
+
+[[package]]
+name = "servo_arc"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9f121f129345b5201873a0e253f630413d750b9d799613e2873fb768e592c2a7"
+dependencies = [
  "stable_deref_trait",
 ]
 
@@ -5374,7 +5403,7 @@ dependencies = [
  "skrifa 0.44.0",
  "sparklemotion_macros",
  "stylo",
- "stylo_dom",
+ "stylo_dom 0.25.0",
  "stylo_static_prefs",
  "thiserror 2.0.21",
  "tiny-skia",
@@ -5536,9 +5565,9 @@ dependencies = [
  "rayon",
  "rayon-core",
  "rustc-hash 2.1.3",
- "selectors",
+ "selectors 0.41.0",
  "serde",
- "servo_arc",
+ "servo_arc 0.5.0",
  "smallbitvec",
  "smallvec",
  "static_assertions",
@@ -5547,8 +5576,8 @@ dependencies = [
  "strum_macros",
  "stylo_atoms",
  "stylo_derive",
- "stylo_dom",
- "stylo_malloc_size_of",
+ "stylo_dom 0.22.0",
+ "stylo_malloc_size_of 0.22.0",
  "stylo_static_prefs",
  "stylo_traits",
  "thin-vec",
@@ -5591,7 +5620,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9febcb03f2b669ef06b3e8a5209e6280971ed55cecf83fbf3c0562fcf2aa2ec6"
 dependencies = [
  "bitflags 2.13.2",
- "stylo_malloc_size_of",
+ "stylo_malloc_size_of 0.22.0",
+]
+
+[[package]]
+name = "stylo_dom"
+version = "0.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c8457a72ed85995d37aa3ed39b81b8521e4136813367e71db547ef95f1830916"
+dependencies = [
+ "bitflags 2.13.2",
+ "stylo_malloc_size_of 0.25.0",
 ]
 
 [[package]]
@@ -5604,8 +5643,28 @@ dependencies = [
  "cssparser",
  "euclid",
  "parking_lot",
- "selectors",
- "servo_arc",
+ "selectors 0.41.0",
+ "servo_arc 0.5.0",
+ "smallbitvec",
+ "smallvec",
+ "string_cache",
+ "thin-vec",
+ "void",
+]
+
+[[package]]
+name = "stylo_malloc_size_of"
+version = "0.25.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f78482ed9795b770ec8e6f87fa4e18f0eceb3a38017ac97733a486085a008c05"
+dependencies = [
+ "app_units",
+ "cssparser",
+ "euclid",
+ "hashbrown 0.17.2",
+ "parking_lot",
+ "selectors 0.43.0",
+ "servo_arc 0.6.0",
  "smallbitvec",
  "smallvec",
  "string_cache",
@@ -5643,11 +5702,11 @@ dependencies = [
  "cssparser",
  "euclid",
  "malloc_size_of_derive",
- "selectors",
+ "selectors 0.41.0",
  "serde",
- "servo_arc",
+ "servo_arc 0.5.0",
  "stylo_atoms",
- "stylo_malloc_size_of",
+ "stylo_malloc_size_of 0.22.0",
  "thin-vec",
  "to_shmem",
  "to_shmem_derive",
@@ -5985,7 +6044,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbf077da8dd01cc18453bd7d9bc3a945c262f5f344562e5f6deb3914b4dd6f14"
 dependencies = [
  "cssparser",
- "servo_arc",
+ "servo_arc 0.5.0",
  "smallbitvec",
  "smallvec",
  "string_cache",
