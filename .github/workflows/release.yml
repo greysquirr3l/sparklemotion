@@ -213,13 +213,24 @@ jobs:
           cargo check -p sparklemotion --all-features --locked
           echo "::endgroup::"
 
+          # The check above builds against the patched Blitz in third_party/,
+          # because the workspace patches it for the quirks-mode rules. The
+          # published crate resolves Blitz from crates.io, so the crate is built
+          # again from outside the workspace, where the patch does not apply.
+          # Without this, a crate whose features only compile against the
+          # patched copy would be uploaded and would fail for every user who
+          # enabled them.
+          echo "::group::check the publishable crate"
+          scripts/check-publishable.sh
+          echo "::endgroup::"
+
           {
             echo "### Packaging verified for ${TAG}"
             echo
             echo "| Crate | Verified |"
             echo "| --- | --- |"
             echo "| \`sparklemotion_macros\` | ${macros_state} |"
-            echo "| \`sparklemotion\` | manifest + file list + \`cargo check --all-features\`; packaging and upload verify it |"
+            echo "| \`sparklemotion\` | manifest + file list + \`cargo check --all-features\` + a build against crates.io's Blitz; packaging and upload verify it |"
             echo "| \`sparklemotion_conformance\` | not published — \`publish = false\` |"
           } >> "${GITHUB_STEP_SUMMARY}"
 

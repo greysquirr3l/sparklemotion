@@ -60,6 +60,7 @@ handle.update(cx, |doc| { /* the DOM's own edits */ });
 | Feature | What it turns on |
 | --- | --- |
 | `document` | The engine. Without it there is no CSS, only the native macro. |
+| `quirks-mode` | The quirks-mode rules: a document with no doctype is laid out the way the quirks standard lays it out. They need a patched Blitz, which crates.io does not carry, so the feature is off by default and a published crate lays every document out by the CSS rules alone. |
 | `raster-effects` | The CPU rasteriser for what GPUI cannot draw: filters, blend modes, masks, backdrop filters. |
 | `hot-reload` | Reloading a document when its source changes. |
 | `serde` | Serialising the display list. |

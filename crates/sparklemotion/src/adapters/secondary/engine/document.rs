@@ -25,6 +25,7 @@ use super::html_scan::scan_html;
 use super::limits::{LimitKind, Limits, widen};
 use super::loader::{LoadError, ResourceLoader};
 use super::provider::{ErrorLog, ErrorSink, LoaderNetProvider};
+#[cfg(feature = "quirks-mode")]
 use super::quirks::{self, QuirksMode};
 use super::selector_work::{SelectorWork, WorkTally};
 use super::shim::{LoadedSheetLog, ShimState, user_agent_sheets};
@@ -131,6 +132,7 @@ pub(super) struct CheckedCss<'a> {
 pub struct EngineDocument {
     pub(super) doc: HtmlDocument,
     /// The rendering mode the document's doctype puts it in (see `quirks`).
+    #[cfg(feature = "quirks-mode")]
     quirks_mode: QuirksMode,
     media: MediaFeatures,
     pub(super) errors: ErrorSink,
@@ -229,6 +231,7 @@ impl EngineParser {
 }
 
 /// The mode Blitz lays the document out by.
+#[cfg(feature = "quirks-mode")]
 const fn blitz_quirks_mode(mode: QuirksMode) -> blitz_dom::QuirksMode {
     match mode {
         QuirksMode::NoQuirks => blitz_dom::QuirksMode::NoQuirks,
@@ -330,6 +333,7 @@ impl EngineDocument {
             Cow::Owned(edit::apply(html, &report.edits))
         };
         // The doctype decides the rendering mode the document is laid out by.
+        #[cfg(feature = "quirks-mode")]
         let quirks_mode = quirks::detect(&source);
         let work = Arc::new(WorkTally::default());
         work.add(report.selector_work);
@@ -360,6 +364,10 @@ impl EngineDocument {
             base_url: Some(String::from(base.clone())),
             net_provider: Some(Arc::new(provider)),
             font_ctx: Some(fonts.clone()),
+            // The mode is a field the patched Blitz has and the crates.io one does not, so it
+            // is set only when the rules are on. Without them every document is laid out by
+            // the CSS rules alone.
+            #[cfg(feature = "quirks-mode")]
             quirks_mode: Some(blitz_quirks_mode(quirks_mode)),
             ..DocumentConfig::default()
         };
@@ -377,6 +385,7 @@ impl EngineDocument {
         work.check(&limits)?;
         let mut document = Self {
             doc,
+            #[cfg(feature = "quirks-mode")]
             quirks_mode,
             media: options.media,
             errors,
@@ -825,6 +834,7 @@ impl EngineDocument {
     /// (<https://quirks.spec.whatwg.org/>) rather than by the CSS rules alone. The mode is
     /// read off the doctype the way the HTML parser reads it, so it is the mode the document
     /// is laid out by.
+    #[cfg(feature = "quirks-mode")]
     #[must_use]
     pub const fn quirks_mode(&self) -> QuirksMode {
         self.quirks_mode
@@ -835,6 +845,7 @@ impl EngineDocument {
     /// The rules (the quirks standard, §3.6 and §3.7) fill the viewport. A document laid
     /// out into a box of its own, rather than into the viewport, has no viewport to fill, so
     /// the rules do not apply to it: it is laid out by the CSS rules alone.
+    #[cfg(feature = "quirks-mode")]
     pub fn set_quirks_fills_viewport(&mut self, fills: bool) {
         self.doc.set_quirks_fills_viewport(fills);
     }

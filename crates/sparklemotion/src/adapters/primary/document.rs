@@ -695,10 +695,13 @@ impl Render for HtmlDocument {
         self.sync_window(window, cx);
         // A content-height document is laid out into a box of its own rather than into the
         // viewport, so the quirks-mode rules that fill the viewport do not apply to it.
-        let fills_viewport = matches!(self.sizing, Sizing::Fill);
-        self.model.update(cx, |model, _| {
-            model.set_quirks_fills_viewport(fills_viewport);
-        });
+        #[cfg(feature = "quirks-mode")]
+        {
+            let fills_viewport = matches!(self.sizing, Sizing::Fill);
+            self.model.update(cx, |model, _| {
+                model.set_quirks_fills_viewport(fills_viewport);
+            });
+        }
         let element = DocumentElement::new(
             self.model.clone(),
             Rc::clone(&self.painter),

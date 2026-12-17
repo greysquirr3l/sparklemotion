@@ -212,6 +212,47 @@ jobs:
       - run: cargo test --workspace --all-features --locked
       - run: cargo bench --workspace --all-features --no-run --locked
 
+  # The published crate resolves Blitz from crates.io, because the workspace's
+  # [patch.crates-io] does not travel with it. Every build in this workflow
+  # builds against the patched copy in third_party/, so none of them says
+  # whether the published crate compiles. This job builds the crate from
+  # outside the workspace, where the patch does not apply, so Blitz comes from
+  # the registry and the build is the one a crates.io user gets.
+  publishable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain
+        run: |
+          rustup toolchain install
+          cargo --version
+      # The crate links the system's font and window libraries, and their build
+      # scripts fail without their headers. The CI jobs install the same set.
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev \
+            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libssl-dev
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-publishable-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-publishable-
+      - name: Check the publishable crate
+        # The build goes into the repository's target directory, so the cache
+        # above holds it: the check builds the crate against crates.io's Blitz,
+        # which is a different package from the patched copy the other jobs
+        # build, so the two do not share artifacts.
+        run: CARGO_TARGET_DIR="$PWD/target" scripts/check-publishable.sh
+
   check-windows:
     runs-on: windows-latest
     timeout-minutes: 60

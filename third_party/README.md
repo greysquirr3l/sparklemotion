@@ -61,9 +61,16 @@ again, drop this directory and the `[patch.crates-io]` section, and move the pin
 ## What a published Sparklemotion gets
 
 The published crate depends on `blitz-dom` from crates.io, because a path dependency is
-not published. So the quirks-mode rules are in the repository and in the tests, but not in
-the crate on crates.io, until the patch is merged upstream. That is the reason the patch is
-on its way upstream rather than only here.
+not published. The rules are a patch to Blitz, so the crate that ships cannot apply them:
+the `quirks-mode` feature that turns them on is off by default, and a crate built
+against crates.io lays every document out by the CSS rules alone. The rules are in the
+repository and in the tests, and they will be in the crate on crates.io once the patch is
+merged upstream. That is the reason the patch is on its way upstream rather than only here.
+
+The check that keeps this true is `scripts/check-publishable.sh`: it builds the crate
+from outside the workspace, where the `[patch.crates-io]` does not apply, so Blitz comes
+from crates.io. CI runs it as the `publishable` job, and the release workflow runs it
+before anything is uploaded.
 
 ## After a Blitz bump
 

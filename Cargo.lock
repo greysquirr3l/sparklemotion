@@ -5344,7 +5344,7 @@ dependencies = [
 
 [[package]]
 name = "sparklemotion"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blitz-dom",
  "blitz-html",
@@ -5384,7 +5384,7 @@ dependencies = [
 
 [[package]]
 name = "sparklemotion_conformance"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "gpui-pre",
@@ -5401,7 +5401,7 @@ dependencies = [
 
 [[package]]
 name = "sparklemotion_macros"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cssparser",
  "prettyplease",
