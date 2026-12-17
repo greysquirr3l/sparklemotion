@@ -10,9 +10,9 @@ depends on the macro crate: a release of one is a release of both.
 
 ## Unreleased
 
-## 0.1.0 - 2026-12-15
+## 0.1.1 - 2026-12-17
 
-The first release. Two crates, published together.
+The first release on crates.io. Two crates, published together.
 
 ### Added
 
@@ -33,6 +33,25 @@ The first release. Two crates, published together.
   host grants it, a loader allowlist, canonicalised paths, and resource
   limits that return typed errors naming the limit that was crossed.
   `docs/security.md` has the whole model and what it does not cover.
+- **Quirks-mode layout.** A document with no doctype, or with a doctype from
+  before HTML 4, is laid out the way the quirks standard lays it out: the
+  `html` element fills the viewport, and the `body` element fills the `html`
+  element. The mode is read off the doctype the way the HTML parser reads
+  it, and `EngineDocument::quirks_mode` reports it.
+  - The rules are behind the **`quirks-mode` feature, which is off by
+    default**. They are a patch to Blitz (see `third_party/README.md`), and
+    crates.io does not carry that patch, so a crate built against crates.io's
+    Blitz lays every document out by the CSS rules alone. Every build in this
+    repository patches Blitz, so it turns the rules on.
+- **`ResourceUrl::file_path`** — the file a `file:` URL names, as a path.
+
+### Fixed
+
+- The pre-parse scan counted a doctype as a node, and a text run that the
+  parser merges into the text node before it as a node of its own. A document
+  that put a doctype after its content, or an end tag the parser ignores
+  between two runs of text, was refused at limits the parser would have
+  accepted.
 
 ### Notes
 
@@ -41,3 +60,5 @@ The first release. Two crates, published together.
   policy and what may move it.
 - `sparklemotion_conformance` is not published. It is the reftest harness,
   and it holds the fixtures and the Chrome reference images.
+- `0.1.0` was tagged but never uploaded: the release run failed before the
+  upload, so `0.1.1` is the first version on crates.io.

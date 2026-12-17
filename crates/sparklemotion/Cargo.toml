@@ -102,7 +102,7 @@ workspace = true
 
 [dependencies]
 gpui.workspace = true
-sparklemotion_macros = { version = "0.1.0", path = "../sparklemotion_macros" }
+sparklemotion_macros = { version = "0.1.1", path = "../sparklemotion_macros" }
 # Blitz's default features minus `svg` (Sparklemotion draws SVG itself, see `usvg` below). With `svg` on, usvg resolves `<image href>` inside any SVG
 # the engine meets by calling Path::exists and std::fs::read on the path, with no allowlist,
 # which reads local files (and blocks on a FIFO). Blitz has no hook to replace that resolver, so
