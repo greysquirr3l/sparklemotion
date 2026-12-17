@@ -287,6 +287,17 @@ and the audit above is what stands in for it. Every other crate in the tree is c
 `cargo deny`, which rejects yanked versions — CI would have failed on the stale lockfile
 rather than let it ship.
 
+## The macro crate, published in the same run
+
+The library depends on the macro crate, and the release workflow uploads the
+macro crate first, in the same run. The cooldown would refuse that release
+while it is minutes old, so the resolve that packages the library resolves
+the sibling from the local path rather than from the registry. The bytes are
+the same: the local `.crate` and the published one have the same SHA-256,
+`c1cd518d787c99be9ac411e887875794057a11046bb697241ea7f176d04709a6`. Nothing
+else in the tree is affected, so the cooldown still holds for every
+third-party crate.
+
 ## The local mirror
 
 `gpui-pre` is published by a single maintainer, and crates.io lets an owner
