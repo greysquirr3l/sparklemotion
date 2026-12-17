@@ -123,7 +123,7 @@ stylo_dom = { version = "0.22.0", optional = true }
 # once per paragraph instead of once per span, which needs the line and run types.
 parley = { version = "=0.12.0", optional = true, default-features = false, features = ["std"] }
 # Pinned to the version already in Cargo.lock; it carries the Stylo preference that turns on :has().
-stylo_static_prefs = { version = "=0.22.0", optional = true }
+stylo_static_prefs = { version = "=0.25.0", optional = true }
 # Reads font files: the engine reads the family name, weight, style, colour tables and variation
 # axes of the fonts a display list uses, and the paint backend reads a face's cmap to check that
 # GPUI picked the same face. The version fontique 0.12 already uses, so it adds no crate to the lock
