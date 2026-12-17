@@ -46,7 +46,7 @@ serde_json = "1.0.154"
 # them the way cargo does. Both crates are already in Cargo.lock through gpui-pre's tree, so
 # they add no crate to the graph.
 toml = "1.2.3"
-sha2 = "0.10.9"
+sha2 = "0.11.3"
 
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 # The headless renderer the conformance renders with: Metal on macOS, wgpu on Linux. Windows has none.
