@@ -247,6 +247,12 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The crate that is published is the one the tag names, and the
+          # commit it records in `.cargo_vcs_info.json` is the tagged one. A
+          # manual dispatch names a tag but runs from another ref, so without
+          # this the artifact would come from the branch and not from the tag.
+          ref: ${{ needs.resolve-tag.outputs.tag }}
       - name: Install pinned toolchain
         run: |
           rustup toolchain install
@@ -285,6 +291,22 @@ jobs:
           # before the next one starts.
           version="${TAG#v}"
 
+          # The library depends on the macro crate, and this same job uploaded
+          # the macro crate a moment earlier. The repository's seven-day
+          # cooldown (`.cargo/config.toml`) refuses a release that young, so
+          # the resolve that packages the library would fail on the crate this
+          # run is publishing:
+          #
+          #   version 0.1.1 is too new (published 2 seconds ago, minimum age 7 days)
+          #
+          # The sibling is resolved from the local path instead. It is the same
+          # source at the same commit: the bytes cargo packages from it are
+          # byte-for-byte the bytes the registry serves, checksum and all, so
+          # the verification build is the one a user gets. Only that one
+          # package bypasses the age filter, so the rest of the tree still
+          # resolves to the versions the lockfile pins.
+          sibling_config="patch.crates-io.sparklemotion_macros.path=\"${GITHUB_WORKSPACE}/crates/sparklemotion_macros\""
+
           # Idempotent, for the same reason auto-tag is. Re-running this
           # workflow must not fail on work that is already done: a second
           # dispatch after a partial publish — or a re-run once a later fix
@@ -302,7 +324,14 @@ jobs:
               continue
             fi
             echo "::group::publish ${crate} ${version}"
-            cargo publish -p "${crate}"
+            if [ "${crate}" = "sparklemotion" ]; then
+              # The library's sibling was uploaded by this same job, so it is
+              # resolved from the local path rather than from a release the
+              # cooldown refuses. See the note above.
+              cargo publish -p "${crate}" --config "${sibling_config}"
+            else
+              cargo publish -p "${crate}"
+            fi
             echo "::endgroup::"
           done
 

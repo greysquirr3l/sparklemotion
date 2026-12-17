@@ -80,3 +80,7 @@ before anything is uploaded.
    call sites the patch touches.
 3. Move the pin in `crates/sparklemotion/Cargo.toml` and refresh `Cargo.lock`.
 4. Run the engine's quirks tests (they pin Chrome's numbers) and the full suite.
+5. Take the `quirks-mode` feature out: the published Blitz carries the rules, so the
+   crate can apply them without a local patch, and the gate that kept the crate
+   compiling against an unpatched Blitz has nothing left to guard. That release is
+   0.1.2, and it is the one that ships the rules to the people who depend on the crate.
