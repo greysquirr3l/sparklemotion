@@ -298,6 +298,36 @@ from outside the workspace, where the patch does not apply, and CI runs it as th
 uploaded, so a crate that only compiles against the patched copy never reaches
 crates.io.
 
+### The sibling and the cooldown
+
+The library depends on the macro crate, and the publish job uploads the macro
+crate first, in the same run. The repository's seven-day dependency cooldown
+(`.cargo/config.toml`) refuses a release that young, so the resolve that
+packages the library would fail on the crate the same run has just uploaded:
+
+```
+version 0.1.1 is too new (published 2 seconds ago, minimum age 7 days)
+```
+
+The sibling is resolved from the local path instead. It is the same source at
+the same commit, and the bytes cargo packages from it are byte-for-byte the
+bytes the registry serves: the local `.crate` and the published one have the
+same SHA-256, `c1cd518d…04709a6`. Only that one package bypasses the age
+filter, so every third-party crate in the tree still resolves to the version
+the lockfile pins.
+
+The other way out is to turn the age filter off for the whole resolve, with
+`CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`. That would also let
+third-party releases published in the last seven days into the verification
+build, which is what the cooldown is for. The repository has taken that
+exception twice before, for a yanked crate and for a security fix; both are
+recorded in `docs/dependency-pins.md`.
+
+The publish job also checks out the tag it is publishing, so the commit the
+crate records in `.cargo_vcs_info.json` is the tagged one. A manual dispatch
+names a tag but runs from another ref, so without that the artifact would
+come from the branch.
+
 ### The secret the release needs
 
 The publish job reads `CARGO_REGISTRY_TOKEN` from the repository secrets. A
