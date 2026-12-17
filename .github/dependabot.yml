@@ -14,6 +14,27 @@ updates:
         patterns:
           - "gpui-pre"
           - "gpui-pre-*"
+    # These are pinned to the version another crate in the tree uses, so a
+    # version bump on its own does not compile. They move with the Blitz
+    # family, with the Stylo release Blitz uses, or with gpui-pre, and never
+    # alone. docs/dependency-pins.md has the reasoning and the evidence.
+    ignore:
+      # The Blitz family is one release.
+      - dependency-name: "blitz-dom"
+      - dependency-name: "blitz-html"
+      - dependency-name: "blitz-traits"
+      - dependency-name: "stylo_taffy"
+      # The Stylo family is the Stylo release Blitz uses.
+      - dependency-name: "stylo"
+      - dependency-name: "stylo_dom"
+      - dependency-name: "stylo_static_prefs"
+      - dependency-name: "stylo_traits"
+      # Parley is the release Blitz uses.
+      - dependency-name: "parley"
+      # SVG is the release gpui-pre links, so the tree keeps one copy.
+      - dependency-name: "usvg"
+      - dependency-name: "resvg"
+      - dependency-name: "skrifa"
     open-pull-requests-limit: 5
 
   - package-ecosystem: github-actions

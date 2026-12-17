@@ -10,6 +10,23 @@ depends on the macro crate: a release of one is a release of both.
 
 ## Unreleased
 
+## 0.1.2 - 2026-12-17
+
+Dependency updates. The library's API and behaviour are unchanged.
+
+### Changed
+
+- `trybuild` moves to 1.0.127 in the library's dev-dependencies, and the
+  conformance crate's `sha2` to 0.11.3. Neither is in the library's
+  dependency graph.
+- CI installs `cargo-deny` through `taiki-e/install-action` 2.90.19.
+
+### Notes
+
+- The `stylo`, `usvg` and `resvg` pins did not move. Each is pinned to the
+  version another crate in the tree uses, and a bump on its own does not
+  compile. `docs/dependency-pins.md` has the reasoning.
+
 ## 0.1.1 - 2026-12-17
 
 The first release on crates.io. Two crates, published together.
