@@ -15,6 +15,7 @@ mod layout;
 mod matrix;
 mod mutation_limits;
 mod ports;
+#[cfg(feature = "quirks-mode")]
 mod quirks;
 mod resources;
 mod scroll_snap;

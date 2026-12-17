@@ -34,7 +34,7 @@ name = "survey"
 path = "src/tools/survey.rs"
 
 [dependencies]
-sparklemotion = { path = "../sparklemotion", features = ["document", "raster-effects", "serde"] }
+sparklemotion = { path = "../sparklemotion", features = ["document", "quirks-mode", "raster-effects", "serde"] }
 # HeadlessAppContext and the headless renderers live behind GPUI's test support.
 gpui = { workspace = true, features = ["test-support"] }
 anyhow = "1.0.105"

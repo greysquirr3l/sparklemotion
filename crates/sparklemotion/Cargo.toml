@@ -13,7 +13,13 @@ authors.workspace = true
 
 [features]
 default = []
-document = ["dep:regex", "dep:euclid", "dep:blitz-dom", "dep:blitz-html", "dep:blitz-traits", "dep:html5ever", "dep:stylo_dom", "dep:stylo_static_prefs", "dep:libc", "dep:parley", "dep:cssparser", "dep:style", "dep:usvg", "dep:resvg"]
+document = ["dep:regex", "dep:euclid", "dep:blitz-dom", "dep:blitz-html", "dep:blitz-traits", "dep:stylo_dom", "dep:stylo_static_prefs", "dep:libc", "dep:parley", "dep:cssparser", "dep:style", "dep:usvg", "dep:resvg"]
+# The quirks-mode rules: a document with no doctype, or with one from before HTML 4, is laid
+# out the way the quirks standard lays it out. The rules are a patch to Blitz (see
+# third_party/README.md), and crates.io does not carry the patch, so the feature is off by
+# default: the published crate compiles against crates.io's Blitz. Every build in this
+# repository patches Blitz, so it turns the rules on.
+quirks-mode = ["document", "dep:html5ever"]
 raster-effects = ["dep:tiny-skia", "dep:rayon"]
 hot-reload = []
 serde = ["dep:serde"]

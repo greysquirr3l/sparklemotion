@@ -66,7 +66,10 @@ Two things follow from it:
   reads the resolved tree, and the two path packages have no `=` requirement of their own.
 - The published `sparklemotion` crate depends on the crates.io `blitz-dom`, because a path
   dependency is not published. The quirks-mode rules are therefore in the repository and in
-  the tests, but not in the crate on crates.io, until the patch is merged upstream.
+  the tests, but not in the crate on crates.io, until the patch is merged upstream. The
+  `quirks-mode` feature that turns them on is off by default for the same reason, so the
+  published crate compiles against crates.io's Blitz. `scripts/check-publishable.sh` is the
+  check that it does.
 
 ## gpui-kit
 

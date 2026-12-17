@@ -3,6 +3,10 @@
 //! This is the only place in the crate that imports a blitz-family crate, and nothing here
 //! exposes a Blitz type. Stylo, Taffy, and Parley sit behind it.
 //!
+//! The quirks-mode rules are behind the `quirks-mode` feature. They need a Blitz that
+//! carries the patch described in `third_party/README.md`, and crates.io does not carry that
+//! patch, so a build against crates.io lays every document out by the CSS rules alone.
+//!
 //! Parse, don't validate: the base URL, selectors, names, and declarations that come from
 //! outside are checked once, at this boundary, and rejected with an [`EngineError`] that
 //! names what was wrong. Node ids are the domain [`NodeId`](crate::domain::ids::NodeId);
@@ -70,6 +74,7 @@ mod ports;
 mod prefs;
 mod provider;
 mod query;
+#[cfg(feature = "quirks-mode")]
 mod quirks;
 mod scroll;
 mod selection;
@@ -94,6 +99,7 @@ pub use fonts::register_font;
 pub use guard::silence_contained_panics;
 pub use limits::{LimitKind, Limits};
 pub use loader::{ChainLoader, EmbeddedLoader, FileLoader, LoadError, ResourceLoader, ResourceUrl};
+#[cfg(feature = "quirks-mode")]
 pub use quirks::QuirksMode;
 pub use text_input::{CaretMove, TextEdit, TextFieldState};
 pub use top_layer::PopoverAction;

@@ -123,6 +123,7 @@ impl DocumentModel {
     /// Sets whether the quirks-mode rules that fill the viewport apply to this document.
     ///
     /// See [`EngineDocument::set_quirks_fills_viewport`](crate::adapters::secondary::engine::EngineDocument::set_quirks_fills_viewport).
+    #[cfg(feature = "quirks-mode")]
     pub(super) fn set_quirks_fills_viewport(&mut self, fills: bool) {
         self.engine.set_quirks_fills_viewport(fills);
     }

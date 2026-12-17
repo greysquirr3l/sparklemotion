@@ -59,6 +59,7 @@ Modules use `src/name.rs` next to `src/name/`. There are no `mod.rs` files.
 | Feature | Purpose |
 | --- | --- |
 | `document` | Blitz-based HTML/CSS engine |
+| `quirks-mode` | Quirks-mode layout, which needs a patched Blitz (off by default) |
 | `raster-effects` | CPU rasterizer for CSS paint GPUI cannot draw |
 | `hot-reload` | File watcher for live reload |
 | `serde` | Serialization of the display list |
@@ -106,6 +107,10 @@ The engine reads the mode off the doctype the way the HTML parser does
 they are about the *used* height of the two boxes, which no stylesheet can say. That work is
 a patch to Blitz and lives in `third_party/` until it is merged upstream (see
 `third_party/README.md`).
+
+The rules are behind the `quirks-mode` feature, which is off by default. They need
+the patched Blitz, and crates.io does not carry it, so a crate built against
+crates.io's Blitz lays every document out by the CSS rules alone.
 
 The rules fill the viewport, so they apply where there is a viewport to fill. A
 document in `Sizing::ContentHeight` mode is laid out into a box of its own rather than into

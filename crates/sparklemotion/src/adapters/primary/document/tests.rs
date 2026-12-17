@@ -180,10 +180,11 @@ fn a_filling_document_sits_between_native_elements() {
 
 #[test]
 fn a_content_height_document_is_as_tall_as_its_content() {
-    // The document has no doctype, so it is a quirks-mode document, whose body fills the
-    // viewport. A content-height document is laid out into a box of its own rather than into
-    // the viewport, so the rule has no viewport to fill and the document is as tall as its
-    // content.
+    // The document has no doctype, so with the quirks-mode rules on it is a quirks-mode
+    // document, whose body fills the viewport. A content-height document is laid out into a
+    // box of its own rather than into the viewport, so the rule has no viewport to fill and
+    // the document is as tall as its content. Without the rules the document is laid out by
+    // the CSS rules alone, which makes it as tall as its content too.
     let mut h = Harness::new(
         "<div></div>",
         "div{height:50px;background:#0000ff}",
@@ -204,6 +205,7 @@ fn a_content_height_document_is_as_tall_as_its_content() {
     );
 }
 
+#[cfg(feature = "quirks-mode")]
 #[test]
 fn a_filling_document_without_a_doctype_fills_the_viewport() {
     // A page without a doctype is a quirks-mode page: its body fills the viewport, as it does
