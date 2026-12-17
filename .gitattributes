@@ -1,0 +1,11 @@
+# Text files are stored with LF line endings and are checked out with them on every
+# platform. Without this, a Windows checkout with core.autocrlf=true rewrites them to
+# CRLF, and the tests that compare a file's bytes with what the code generates fail on
+# that checkout alone.
+* text=auto eol=lf
+
+# The binary assets keep their bytes.
+*.png binary
+*.ttf binary
+*.otf binary
+*.mp4 binary
