@@ -210,9 +210,9 @@ often. None of the first three is a failure.
 
 | What you see | What it means | What to do |
 | --- | --- | --- |
-| Auto Tag: `tag v0.1.0 already exists; nothing to do` | The workspace version is `0.1.0` and `v0.1.0` is already tagged on an earlier commit. Correct — this push is not a release. | Nothing. To release, bump the version. |
+| Auto Tag: `tag v0.1.1 already exists; nothing to do` | The workspace version is `0.1.1` and `v0.1.1` is already tagged on an earlier commit. Correct — this push is not a release. | Nothing. To release, bump the version. |
 | Release: `No tag points at <sha>; nothing to release` | The consequence of the above, one workflow later. Correct, and the run is green. | Nothing. |
-| Release: `Resolved release tag: v0.1.0` | A tag was found and the release is starting. | Wait, then approve the gate. |
+| Release: `Resolved release tag: v0.1.1` | A tag was found and the release is starting. | Wait, then approve the gate. |
 | Release: `publish` sitting in **waiting** | Packaging verification is done. This is the approval gate, and it is the only place a human is required. | **Approve and deploy** on the run page. |
 | crates.io shows the version, but no GitHub Release yet | The release page is created after the upload, by a later job. | Nothing. |
 
@@ -283,6 +283,20 @@ took:
 
 From the second release onward, the macro crate is on the registry, the
 dry-run passes, and both crates are verified in full.
+
+### The publishable crate
+
+The library is published with its `document` feature, and that feature needs a Blitz
+with the quirks-mode patch. The published crate resolves Blitz from crates.io, where the
+patch is not, so the rules live behind the `quirks-mode` feature, which is off by
+default.
+
+No build inside the workspace can catch that, because the workspace patches Blitz and
+so builds against the patched copy. `scripts/check-publishable.sh` builds the crate
+from outside the workspace, where the patch does not apply, and CI runs it as the
+`publishable` job. The release workflow runs the same script before anything is
+uploaded, so a crate that only compiles against the patched copy never reaches
+crates.io.
 
 ### The secret the release needs
 
