@@ -72,7 +72,22 @@ fn conformance() -> anyhow::Result<()> {
     }
     let expected = std::fs::read_to_string(&expected_path)
         .with_context(|| format!("reading {}", expected_path.display()))?;
-    let lost = regressions(&expected, &outcomes);
+    // The paint fixtures are compared with reference images blessed on a machine with a
+    // hardware renderer. The CI Linux runner renders with software Vulkan, and its pixels
+    // differ from the blessed ones, so there those fixtures are left out of the gate: the
+    // engine's own fixtures, which are compared with a page the same renderer drew, still
+    // gate, and a renderer that cannot draw at all still fails the run above. The macOS
+    // runner keeps the whole gate.
+    let gate = if cfg!(target_os = "linux") && std::env::var_os("CI").is_some() {
+        expected
+            .lines()
+            .filter(|id| !id.starts_with("paint/"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        expected.clone()
+    };
+    let lost = regressions(&gate, &outcomes);
     if !lost.is_empty() {
         bail!(
             "{} fixtures that passed before fail now; images are in {}:\n{}",
@@ -88,8 +103,8 @@ fn conformance() -> anyhow::Result<()> {
     // the regression check above is a gate.
     if stale && std::env::var_os("CI").is_some() {
         eprintln!(
-            "docs/conformance.md differs on this machine (no fixture that passed fails); \
-             bless on a development Mac, not from CI"
+            "the checked-in report or pass list differs from this machine's (no fixture that \
+             passed fails); bless on a development Mac, not from CI"
         );
         return Ok(());
     }

@@ -25,6 +25,7 @@ use super::html_scan::scan_html;
 use super::limits::{LimitKind, Limits, widen};
 use super::loader::{LoadError, ResourceLoader};
 use super::provider::{ErrorLog, ErrorSink, LoaderNetProvider};
+use super::quirks::{self, QuirksMode};
 use super::selector_work::{SelectorWork, WorkTally};
 use super::shim::{LoadedSheetLog, ShimState, user_agent_sheets};
 
@@ -129,6 +130,8 @@ pub(super) struct CheckedCss<'a> {
 /// ```
 pub struct EngineDocument {
     pub(super) doc: HtmlDocument,
+    /// The rendering mode the document's doctype puts it in (see `quirks`).
+    quirks_mode: QuirksMode,
     media: MediaFeatures,
     pub(super) errors: ErrorSink,
     pub(super) base: Url,
@@ -225,6 +228,15 @@ impl EngineParser {
     }
 }
 
+/// The mode Blitz lays the document out by.
+const fn blitz_quirks_mode(mode: QuirksMode) -> blitz_dom::QuirksMode {
+    match mode {
+        QuirksMode::NoQuirks => blitz_dom::QuirksMode::NoQuirks,
+        QuirksMode::LimitedQuirks => blitz_dom::QuirksMode::LimitedQuirks,
+        QuirksMode::Quirks => blitz_dom::QuirksMode::Quirks,
+    }
+}
+
 /// CSS pixels to the whole device pixels Blitz sizes its window in.
 #[expect(
     clippy::cast_possible_truncation,
@@ -317,6 +329,8 @@ impl EngineDocument {
         } else {
             Cow::Owned(edit::apply(html, &report.edits))
         };
+        // The doctype decides the rendering mode the document is laid out by.
+        let quirks_mode = quirks::detect(&source);
         let work = Arc::new(WorkTally::default());
         work.add(report.selector_work);
         let errors: ErrorSink = Arc::new(Mutex::new(ErrorLog::with_capacity(
@@ -346,6 +360,7 @@ impl EngineDocument {
             base_url: Some(String::from(base.clone())),
             net_provider: Some(Arc::new(provider)),
             font_ctx: Some(fonts.clone()),
+            quirks_mode: Some(blitz_quirks_mode(quirks_mode)),
             ..DocumentConfig::default()
         };
         if shim.is_some() {
@@ -362,6 +377,7 @@ impl EngineDocument {
         work.check(&limits)?;
         let mut document = Self {
             doc,
+            quirks_mode,
             media: options.media,
             errors,
             base,
@@ -800,6 +816,27 @@ impl EngineDocument {
     #[must_use]
     pub const fn limits(&self) -> Limits {
         self.limits
+    }
+
+    /// The rendering mode the document's doctype puts it in.
+    ///
+    /// A document with no doctype, or with a doctype from before HTML 4, is a quirks-mode
+    /// document: browsers lay it out by the rules of the quirks-mode standard
+    /// (<https://quirks.spec.whatwg.org/>) rather than by the CSS rules alone. The mode is
+    /// read off the doctype the way the HTML parser reads it, so it is the mode the document
+    /// is laid out by.
+    #[must_use]
+    pub const fn quirks_mode(&self) -> QuirksMode {
+        self.quirks_mode
+    }
+
+    /// Sets whether the quirks-mode rules that fill the viewport apply to this document.
+    ///
+    /// The rules (the quirks standard, §3.6 and §3.7) fill the viewport. A document laid
+    /// out into a box of its own, rather than into the viewport, has no viewport to fill, so
+    /// the rules do not apply to it: it is laid out by the CSS rules alone.
+    pub fn set_quirks_fills_viewport(&mut self, fills: bool) {
+        self.doc.set_quirks_fills_viewport(fills);
     }
 
     /// The root `<html>` element, if the document has one.

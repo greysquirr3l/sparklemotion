@@ -9,6 +9,10 @@ fonts/
 # The licence beside it is tracked for the same reason.
 !crates/sparklemotion/examples/assets/Inter-Regular.ttf
 
+# The vendored Blitz reads a bullet font of its own at build time (`include_bytes!`
+# in blitz-dom), so the font ships with the crate it belongs to.
+!third_party/blitz-dom/assets/moz-bullet-font.otf
+
 # === Rust ===
 # Build artifacts
 target/

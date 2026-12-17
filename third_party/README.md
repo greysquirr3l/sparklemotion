@@ -1,0 +1,75 @@
+# Vendored Blitz
+
+The Blitz crates Sparklemotion lays documents out with, patched in the tree. They are the
+crates.io releases, unpacked and edited, and the workspace manifest points cargo at them:
+
+```toml
+[patch.crates-io]
+blitz-dom = { path = "third_party/blitz-dom" }
+stylo_taffy = { path = "third_party/stylo_taffy" }
+```
+
+## What is here, and where it came from
+
+| Directory | Crate | Version | Upstream commit |
+| --- | --- | --- | --- |
+| `third_party/blitz-dom` | `blitz-dom` | 0.3.0-beta.4 | `92b11f1bd8ab7975411328b0406a95a09445b4e7` |
+| `third_party/stylo_taffy` | `stylo_taffy` | 0.3.0-beta.4 | `92b11f1bd8ab7975411328b0406a95a09445b4e7` |
+
+Both are the published crates, unpacked from the cargo registry cache, with the commit the
+publish came from in `.cargo_vcs_info.json`. The upstream is <https://github.com/DioxusLabs/blitz>
+(`packages/blitz-dom` and `packages/stylo_taffy`). They are MIT OR Apache-2.0, as the
+published manifests say.
+
+The `Cargo.toml.orig` manifest backups of the published crates are not in git: the
+repository's `*.orig` rule keeps patch leftovers out, and nothing in the build reads them.
+Everything else the crates ship is in the tree, including
+`blitz-dom/assets/moz-bullet-font.otf`, which `blitz-dom` reads at build time with
+`include_bytes!` and which the repository's font rule therefore has to except.
+
+## The patch
+
+The patch is the quirks-mode work for issue 6, and it is the only difference from the
+published crates:
+
+- **`blitz-dom`**: a `QuirksMode` on the document (`DocumentConfig::quirks_mode`, default
+  no-quirks), the stylist is built with the matching selector mode, and the layout gives the
+  root and the body the minimum height the quirks standard asks for (§3.6 and §3.7).
+- **`stylo_taffy`**: `TaffyStyloStyle::quirks_min_height`, which the layout sets and
+  `CoreStyle::min_size` reads.
+
+The rules are in `blitz-dom/src/layout/quirks.rs`, and they are described there.
+
+On top of the upstream pull request, the patch carries one piece that is Sparklemotion's
+own: `DocumentConfig::quirks_fills_viewport` (default `true`). The rules fill the viewport,
+so they do not apply to a document laid out into a box of its own rather than into the
+viewport, which is what Sparklemotion's `Sizing::ContentHeight` documents are. The upstream
+pull request leaves the rules unconditional, because Blitz has no such sizing mode.
+
+## Why it is here rather than upstream
+
+Blitz computes the quirks mode in its parser and drops it: `blitz-html` has the mode on its
+sink (`DocumentHtmlParser::quirks_mode`) and the mode never reaches the DOM or the layout.
+The rules cannot be applied outside the layout engine either, because they are about the
+*used* height of the root and the body, which no stylesheet can say. So the work is a patch
+to Blitz, and this tree carries it until it is merged upstream.
+
+The upstream pull request is
+<https://github.com/DioxusLabs/blitz/pull/2002>. When it merges, take the published crate
+again, drop this directory and the `[patch.crates-io]` section, and move the pin forward.
+
+## What a published Sparklemotion gets
+
+The published crate depends on `blitz-dom` from crates.io, because a path dependency is
+not published. So the quirks-mode rules are in the repository and in the tests, but not in
+the crate on crates.io, until the patch is merged upstream. That is the reason the patch is
+on its way upstream rather than only here.
+
+## After a Blitz bump
+
+1. Unpack the new `blitz-dom` and `stylo_taffy` into these directories (the cargo registry
+   cache holds them after `cargo fetch`).
+2. Apply the patch again: the rules are in `blitz-dom/src/layout/quirks.rs` and the four
+   call sites the patch touches.
+3. Move the pin in `crates/sparklemotion/Cargo.toml` and refresh `Cargo.lock`.
+4. Run the engine's quirks tests (they pin Chrome's numbers) and the full suite.

@@ -180,6 +180,10 @@ fn a_filling_document_sits_between_native_elements() {
 
 #[test]
 fn a_content_height_document_is_as_tall_as_its_content() {
+    // The document has no doctype, so it is a quirks-mode document, whose body fills the
+    // viewport. A content-height document is laid out into a box of its own rather than into
+    // the viewport, so the rule has no viewport to fill and the document is as tall as its
+    // content.
     let mut h = Harness::new(
         "<div></div>",
         "div{height:50px;background:#0000ff}",
@@ -197,6 +201,31 @@ fn a_content_height_document_is_as_tall_as_its_content() {
     assert!(
         near(at(&shot, 100.0, 130.0), [255, 255, 255]),
         "nothing after the bar"
+    );
+}
+
+#[test]
+fn a_filling_document_without_a_doctype_fills_the_viewport() {
+    // A page without a doctype is a quirks-mode page: its body fills the viewport, as it does
+    // in Chrome. A page with a doctype is a standards-mode page, and its body is as tall as
+    // its content.
+    //
+    // What shows the body's height is the child the body stretches, not the body's own
+    // background: a body's background propagates to the canvas, so it covers the viewport
+    // whatever the body's height is.
+    let css = "body{display:flex}body>div{background:#0000ff;width:100%}";
+    let mut quirks = Harness::new("<body><div></div></body>", css, Sizing::Fill);
+    let shot = quirks.shot();
+    assert!(
+        near(at(&shot, 100.0, 60.0), [0, 0, 255]),
+        "the body fills the viewport"
+    );
+
+    let mut standards = Harness::new("<!doctype html><body><div></div></body>", css, Sizing::Fill);
+    let shot = standards.shot();
+    assert!(
+        near(at(&shot, 100.0, 60.0), [255, 255, 255]),
+        "the body is as tall as its content"
     );
 }
 

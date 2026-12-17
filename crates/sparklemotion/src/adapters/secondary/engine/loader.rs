@@ -198,6 +198,16 @@ impl ResourceUrl {
         self.0.path()
     }
 
+    /// The file this URL names, when it names one.
+    ///
+    /// `None` when the URL does not name a file, or names one that cannot be written as a
+    /// path. The path is the one the file is at: a Windows URL carries its drive letter in
+    /// the path, and this drops it back where the path expects it.
+    #[must_use]
+    pub fn file_path(&self) -> Option<PathBuf> {
+        self.0.to_file_path().ok()
+    }
+
     /// The URL as text.
     #[must_use]
     pub fn as_str(&self) -> &str {

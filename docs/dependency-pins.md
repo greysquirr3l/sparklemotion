@@ -34,6 +34,40 @@ The workspace manifest pins the GPUI family exactly:
 
 `gpui-pre` 0.3.15 depends on `taffy` 0.15 (resolved: 0.15.1).
 
+## The Blitz family
+
+Sparklemotion lays documents out with Blitz, and pins it exactly:
+
+| Workspace key | Package | Requirement |
+| --- | --- | --- |
+| `blitz-dom` | `blitz-dom` | `=0.3.0-beta.4` |
+| `blitz-html` | `blitz-html` | `=0.3.0-beta.4` |
+| `blitz-traits` | `blitz-traits` | `=0.3.0-beta.4` |
+
+Blitz is a beta, so the pin moves with the family: `blitz-dom`, `blitz-html` and
+`blitz-traits` are one release, and `stylo_taffy` is pulled in by `blitz-dom` at the same
+version. Move the pin only in a change that does nothing else, and take the family
+together.
+
+### The local patch
+
+`blitz-dom` and `stylo_taffy` are vendored in `third_party/` and patched, because the
+quirks-mode rules cannot be applied outside the layout engine (see
+`third_party/README.md` for what the patch is and where it is going upstream). The patch is
+the only difference from the published crates, apart from one option the upstream pull
+request does not carry: `DocumentConfig::quirks_fills_viewport`, which says that a document
+is laid out into a box of its own rather than into the viewport, so the quirks-mode rules
+have no viewport to fill.
+
+Two things follow from it:
+
+- `Cargo.lock` records the two crates as path packages, so they lose their registry source
+  and their checksum. The `cargo metadata` command at the top of this file still works: it
+  reads the resolved tree, and the two path packages have no `=` requirement of their own.
+- The published `sparklemotion` crate depends on the crates.io `blitz-dom`, because a path
+  dependency is not published. The quirks-mode rules are therefore in the repository and in
+  the tests, but not in the crate on crates.io, until the patch is merged upstream.
+
 ## gpui-kit
 
 `gpui-kit` 0.12.0 (current as of 2026-11-30) pins `gpui-pre =0.3.15`. Sparklemotion

@@ -15,6 +15,7 @@ mod layout;
 mod matrix;
 mod mutation_limits;
 mod ports;
+mod quirks;
 mod resources;
 mod scroll_snap;
 mod shim;

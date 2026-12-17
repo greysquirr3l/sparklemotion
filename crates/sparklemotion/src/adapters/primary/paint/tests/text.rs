@@ -4,14 +4,23 @@
 //! tests check what it did not: Parley's own output against GPUI's shaping of the same text in
 //! the same face, for system fonts, weights and styles, a ligature, a right-to-left script and
 //! emoji, the faces registering under the family Parley reports, and painting at 1x and 2x.
+//!
+//! The checks that put Parley's shaping beside GPUI's are macOS-only. They name families the
+//! macOS system has, and they ask both font stacks for one family by name. On Linux the two
+//! stacks answer with different faces of one family (the engine asks `fontconfig` and gets
+//! `DejaVu Sans`, GPUI asks `fontdb` and gets `DejaVu Sans Condensed`), so the same text is
+//! shaped with different advances and the comparison measures the fonts rather than the code.
 
+#[cfg(target_os = "macos")]
 use gpui::{Font, FontFeatures, FontStyle as GpuiFontStyle, FontWeight, SharedString, TextRun, px};
 
 use super::harness::{Scene, inked};
 use crate::adapters::primary::paint::DegradedKind;
+#[cfg(target_os = "macos")]
 use crate::adapters::primary::paint::fonts::{FontRegistry, Instance};
 use crate::adapters::secondary::engine::{EngineDocument, EngineOptions};
 use crate::domain::build_report::DisplayListBuild;
+#[cfg(target_os = "macos")]
 use crate::domain::font::FontStyle;
 #[cfg(target_os = "macos")]
 use crate::domain::font::FontTag;
@@ -42,10 +51,12 @@ fn paragraph(family: &str, extra: &str, text: &str) -> String {
 }
 
 /// One glyph as GPUI shapes it: id and pen x relative to the line start.
+#[cfg(target_os = "macos")]
 type Shaped = Vec<(u32, f32)>;
 
 /// Shapes `text` with GPUI in the face a run uses, and resolves the face with the painter's
 /// registry, returning GPUI's glyphs and how many fonts the registry had to register.
+#[cfg(target_os = "macos")]
 fn gpui_shape(
     scene: &mut Scene,
     build: &DisplayListBuild,
@@ -117,11 +128,13 @@ fn gpui_shape(
         .expect("window alive")
 }
 
+#[cfg(target_os = "macos")]
 fn parley(run: &GlyphRunItem) -> Shaped {
     run.glyphs.iter().map(|g| (g.id.0, g.x.get())).collect()
 }
 
 /// Parley and GPUI agree on every glyph id and on each pen position within `tolerance` pixels.
+#[cfg(target_os = "macos")]
 fn assert_agree(label: &str, ours: &Shaped, theirs: &Shaped, tolerance: f32) {
     let ids = |s: &Shaped| s.iter().map(|g| g.0).collect::<Vec<_>>();
     assert_eq!(ids(ours), ids(theirs), "{label}: glyph ids");
@@ -135,6 +148,7 @@ fn assert_agree(label: &str, ours: &Shaped, theirs: &Shaped, tolerance: f32) {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn single_run_agrees(family: &str, extra: &str, text: &str) -> GlyphRunItem {
     let built = build(&paragraph(family, extra, text));
     let found = runs(&built);
@@ -156,6 +170,7 @@ fn single_run_agrees(family: &str, extra: &str, text: &str) -> GlyphRunItem {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
 fn paint_parley_glyphs_match_gpui_for_system_fonts() {
     let text = "Sphinx of black quartz, judge my vow 0123";
     for family in ["Helvetica", "Times", "Georgia", "Menlo"] {
@@ -177,6 +192,7 @@ fn paint_parley_glyphs_match_gpui_for_weights_and_styles() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
 fn paint_parley_glyphs_match_gpui_for_a_ligature() {
     let run = single_run_agrees("Baskerville", "", "office affine");
     assert!(
@@ -188,6 +204,7 @@ fn paint_parley_glyphs_match_gpui_for_a_ligature() {
 /// Hoefler Text and Hoefler Text Ornaments tie on family, weight and style in two files; the
 /// engine's font context must pick the text face on every build, which GPUI then matches.
 #[test]
+#[cfg(target_os = "macos")]
 fn paint_a_family_tied_across_files_picks_the_same_face_every_build() {
     for _ in 0..4 {
         let run = single_run_agrees("Hoefler Text", "", "office affine");

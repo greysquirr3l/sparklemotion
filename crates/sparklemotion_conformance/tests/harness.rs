@@ -5,9 +5,11 @@
 
 use std::path::Path;
 
+use sparklemotion_conformance::compare::compare;
 use sparklemotion_conformance::fixture::{paint_fixture, reference_png, wpt_fixture};
 use sparklemotion_conformance::fixtures_dir;
-use sparklemotion_conformance::render::Renderer;
+use sparklemotion_conformance::paint::PaintScene;
+use sparklemotion_conformance::render::{Renderer, Route};
 use sparklemotion_conformance::run::{Settings, Verdict, run};
 
 fn settings(root: &Path) -> Settings {
@@ -40,8 +42,6 @@ fn a_display_list_renders_alone_and_a_changed_fill_colour_fails() -> anyhow::Res
     let root = fixtures_dir();
     let mut renderer = Renderer::new()?;
     let fills = paint_fixture(&root, &root.join("paint/fills.json"))?;
-    let outcome = run(&mut renderer, &fills, &settings(&root));
-    assert_eq!(outcome.verdict, Verdict::Pass, "{outcome:?}");
 
     // The same scene with its first solid fill turned from red to blue, next to a copy of the
     // reference image.
@@ -59,6 +59,22 @@ fn a_display_list_renders_alone_and_a_changed_fill_colour_fails() -> anyhow::Res
         reference_png(&mutated),
     )?;
     let changed = paint_fixture(&root, &mutated)?;
+
+    // The two scenes are rendered by this machine, so what they say does not depend on how
+    // this machine's renderer rounds the same pixels as the machine the reference image was
+    // blessed on. The colour is what differs.
+    let before = PaintScene::read(&root.join("paint/fills.json"))?;
+    let resources = before.resources(&root)?;
+    let first = renderer.list(before.list, resources.clone(), fills.size, Route::Raster)?;
+    let after = PaintScene::read(&mutated)?;
+    let second = renderer.list(after.list, resources, fills.size, Route::Raster)?;
+    let difference = compare(&second, &first, 0)?;
+    assert!(
+        difference.max_difference > 100,
+        "the changed colour shows: {difference:?}"
+    );
+
+    // And the comparison with the reference catches it.
     let outcome = run(&mut renderer, &changed, &settings(&root));
     std::fs::remove_dir_all(&scratch)?;
     assert!(

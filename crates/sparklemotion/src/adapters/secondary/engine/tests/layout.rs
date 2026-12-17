@@ -238,7 +238,12 @@ fn a_scale_change_alone_keeps_a_short_document_unscrollable() {
             .expect("a viewport"),
         ..MediaFeatures::default()
     };
-    let mut doc = styled("<body><div id=a></div></body>", &css("#a{height:50px}"));
+    // A standards-mode document: the quirks-mode rules would make the document as tall as
+    // the viewport, and this is about the scale change rather than the mode.
+    let mut doc = styled(
+        "<!doctype html><body><div id=a></div></body>",
+        &css("#a{height:50px}"),
+    );
     doc.set_media(at(2.0)).expect("media");
     doc.resolve(0.0).expect("resolves");
     assert_eq!(scroll_content(&doc), (400.0, 50.0), "at scale 2");

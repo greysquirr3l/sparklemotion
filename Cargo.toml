@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/sparklemotion", "crates/sparklemotion_macros", "crates/sparklemotion_conformance"]
-exclude = ["vendor"]
+exclude = ["vendor", "third_party"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,6 +13,12 @@ authors = ["Nick Campbell"]
 
 # gpui-pre is a crates.io snapshot of Zed's GPUI. Library names stay `gpui` and
 # `gpui_platform`. The pin is exact because the gpui-pre crates pin each other.
+# The Blitz crates Sparklemotion lays documents out with, patched for the quirks-mode
+# rules (see third_party/README.md). The patch is in the tree until it is merged upstream.
+[patch.crates-io]
+blitz-dom = { path = "third_party/blitz-dom" }
+stylo_taffy = { path = "third_party/stylo_taffy" }
+
 [workspace.dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.15" }
 # `font-kit` is required: without it GPUI installs NoopTextSystem and draws no text.

@@ -13,7 +13,7 @@ authors.workspace = true
 
 [features]
 default = []
-document = ["dep:regex", "dep:euclid", "dep:blitz-dom", "dep:blitz-html", "dep:blitz-traits", "dep:stylo_dom", "dep:stylo_static_prefs", "dep:libc", "dep:parley", "dep:cssparser", "dep:style", "dep:usvg", "dep:resvg"]
+document = ["dep:regex", "dep:euclid", "dep:blitz-dom", "dep:blitz-html", "dep:blitz-traits", "dep:html5ever", "dep:stylo_dom", "dep:stylo_static_prefs", "dep:libc", "dep:parley", "dep:cssparser", "dep:style", "dep:usvg", "dep:resvg"]
 raster-effects = ["dep:tiny-skia", "dep:rayon"]
 hot-reload = []
 serde = ["dep:serde"]
@@ -127,6 +127,9 @@ read-fonts = "0.41.0"
 # The geometry types `blitz_dom::resolve_2d_transform` takes, to resolve an element's transform
 # from its computed style. The version Stylo and Blitz already use, so it adds no crate.
 euclid = { version = "=0.22.14", optional = true }
+# The HTML tokenizer, used to read the doctype that decides the document's quirks mode (see
+# `engine/quirks.rs`). The version blitz-html already uses, so it adds no crate to the graph.
+html5ever = { version = "0.40.1", optional = true }
 # The tokenizer Stylo uses, at the version already in Cargo.lock. The CSS rewriting passes tokenize
 # with it so they edit only real number tokens and `@import` keywords.
 cssparser = { version = "=0.38.0", optional = true }

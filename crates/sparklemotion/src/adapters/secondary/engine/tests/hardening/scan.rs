@@ -2,8 +2,10 @@
 
 use super::support::base;
 use crate::adapters::secondary::engine::css_scan::scan_css;
+use crate::adapters::secondary::engine::dom_check::tree_stats;
 use crate::adapters::secondary::engine::html_scan::scan_html;
 use crate::adapters::secondary::engine::limits::{Exceeded, LimitKind, Limits};
+use crate::adapters::secondary::engine::{EngineDocument, EngineOptions};
 
 fn html_trip(html: &str, limits: Limits) -> Option<LimitKind> {
     scan_html(html, &limits, &base()).err().map(|e| e.limit)
@@ -86,6 +88,47 @@ fn hardening_scan_counts_nodes_attributes_and_ignores_script_and_comment_text() 
     assert_eq!(
         html_trip("<p a b c='x y' d=1 e>", attrs),
         Some(LimitKind::AttributeCount)
+    );
+}
+
+#[test]
+fn hardening_scan_counts_no_node_the_parser_does_not_make() {
+    // The parser drops a doctype, and it merges a text run into the text node before it when
+    // nothing but an end tag it ignores separates them. A scan that counts either of them
+    // refuses a document the parser accepts.
+    let four = Limits::default().with_limit(LimitKind::NodeCount, 4);
+    // The html, the body, a div and its text: four nodes. The doctype is not one of them,
+    // because the parser does not make a node for it.
+    let doctype = "<!doctype html><html><body><div>x</div></body></html>";
+    assert_eq!(html_trip(doctype, four), None);
+    let three = Limits::default().with_limit(LimitKind::NodeCount, 3);
+    assert_eq!(html_trip(doctype, three), Some(LimitKind::NodeCount));
+    // The div and one text node: the runs after the end tags the parser ignores are merged
+    // into the text node before them, so the three of them are one node.
+    assert_eq!(html_trip("<div>a</span>b</span>c</div>", four), None);
+}
+
+#[test]
+fn hardening_the_scan_accepts_a_document_the_parser_merges_text_in() {
+    // The parser closes an open anchor when another one starts, and merges the text around
+    // them into one text node, so the tree it builds is smaller than the tag stream. The
+    // scan must not count a node the parser does not make, or it refuses the document.
+    let html = "<!doctype html><html><head></head><body><div><a><a></a>a</a>a</div></body></html>";
+    let parsed = EngineDocument::from_html(
+        html,
+        EngineOptions::default().with_limits(Limits::unlimited()),
+    )
+    .expect("parses");
+    let stats = tree_stats(&parsed.doc);
+    // The limits are exactly what the finished tree measures, so the scan has to accept the
+    // document the parser accepts.
+    let exact = Limits::default()
+        .with_limit(LimitKind::NodeCount, stats.nodes)
+        .with_limit(LimitKind::DomDepth, stats.depth)
+        .with_limit(LimitKind::AttributeCount, stats.attributes);
+    assert!(
+        scan_html(html, &exact, &base()).is_ok(),
+        "the scan accepts a document the parser accepts"
     );
 }
 
