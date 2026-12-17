@@ -248,6 +248,11 @@ each version to become resolvable on the registry before starting the next
 upload, because a crate uploaded a second ago is not necessarily in the
 registry index yet.
 
+The first release took two runs, and the idempotency is what carried it. The
+macro crate went up in the run that failed on the library, and the library went
+up in a re-dispatch, which skipped the crate that was already on crates.io.
+Both crates record the commit the tag names.
+
 ### The first release
 
 The first release is the one where the two crates are published for the first
