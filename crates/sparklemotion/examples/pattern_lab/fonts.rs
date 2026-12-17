@@ -68,7 +68,10 @@ impl ResourceLoader for LabFonts {
         if url.as_str().starts_with(GOOGLE_FONTS) {
             return self.stylesheet();
         }
-        if url.scheme() == "file" && Path::new(url.path()) == self.font {
+        // The URL of a file names it the way the platform writes a path, so the two are
+        // compared as paths: a Windows URL carries its drive letter in the path, and the
+        // path of the file has it too.
+        if url.scheme() == "file" && url.file_path().as_deref() == Some(self.font.as_path()) {
             return std::fs::read(&self.font).map_err(|_| LoadError::NotFound {
                 url: self.font.display().to_string(),
             });
