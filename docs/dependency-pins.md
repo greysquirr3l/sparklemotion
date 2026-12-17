@@ -71,6 +71,40 @@ Two things follow from it:
   published crate compiles against crates.io's Blitz. `scripts/check-publishable.sh` is the
   check that it does.
 
+## The pins that move with another crate
+
+Four groups in the tree are pinned to a version that another crate in the
+tree uses, so a version bump on its own does not compile:
+
+| Family | Pinned to | Follows |
+| --- | --- | --- |
+| `blitz-dom`, `blitz-html`, `blitz-traits`, `stylo_taffy` | `=0.3.0-beta.4` | one Blitz release |
+| `style` (Stylo), `stylo_dom`, `stylo_static_prefs`, `stylo_traits` | `=0.22.0` | the Stylo release Blitz uses |
+| `parley` | `=0.12.0` | the Parley release Blitz uses |
+| `usvg`, `resvg` | `=0.49.0` | the release `gpui-pre` links |
+
+The engine passes Stylo's computed values into Blitz's display list, so the
+Stylo the engine holds has to be the Stylo Blitz holds. Taking Stylo 0.25
+while Blitz stays on 0.3.0-beta.4 puts two copies of `stylo_dom` in the tree,
+and the types stop matching:
+
+```
+error[E0308]: mismatched types
+   expected `stylo_dom::ElementState`, found a different `stylo_dom::ElementState`
+note: there are multiple different versions of crate `stylo_dom` in the dependency graph
+```
+
+The same happens to `usvg`: `resvg 0.49.0` re-exports the `usvg` it was
+built against, so a direct `usvg 0.51.0` does not match the tree the engine
+renders with.
+
+`blitz-dom 0.3.0-beta.7` is the release that carries `stylo ^0.25.0` and
+`usvg ^0.51.0`, so these bumps land with the Blitz family bump and not
+before it. The last three pull requests Dependabot opened for them were closed
+with that reasoning, and `.github/dependabot.yml` ignores these
+dependencies, so the queue does not fill with pull requests that cannot be
+taken. The ignore list comes off when the pin moves.
+
 ## gpui-kit
 
 `gpui-kit` 0.12.0 (current as of 2026-11-30) pins `gpui-pre =0.3.15`. Sparklemotion
@@ -385,3 +419,7 @@ pull request, because the family pins itself exactly and has to move together.
 Dependabot never merges it. Treat that pull request as the start of the bump
 policy above: confirm the version matches the current `gpui-kit` pin and rerun
 the conformance suite before merging.
+
+The families that move with another crate are ignored in
+`.github/dependabot.yml`, so Dependabot does not open a pull request that
+cannot be taken. The ignore list comes off when the pin moves.
