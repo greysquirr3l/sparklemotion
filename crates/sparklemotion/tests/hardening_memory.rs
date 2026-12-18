@@ -151,11 +151,13 @@ fn refused_before_a_tree_is_built() -> TestResult {
         // Only a srcdoc value is copied (once, decoded), so the document is allowed one copy
         // of its own size plus a margin for the error value and bookkeeping. The claim is
         // that nothing grows beyond that copy in proportion to the document, not that the
-        // copy is exact. Everything else is read in place and gets 1 KiB.
-        let allowed = if name == "srcdoc bomb" {
-            html.len() + 16 * 1024
-        } else {
-            1024
+        // copy is exact. Everything else is read in place and gets 1 KiB, except a deep
+        // document: the scan keeps the stack of open elements the parser keeps, so it costs
+        // that stack, which the depth limit bounds and not the document.
+        let allowed = match name {
+            "srcdoc bomb" => html.len() + 16 * 1024,
+            "deep nesting" => 64 * 1024,
+            _ => 1024,
         };
         assert!(
             peak < allowed,

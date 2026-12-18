@@ -391,10 +391,15 @@ checked twice:
 1. **Pre-scan (`html_scan.rs`)**: a linear tokenizer pass over the source before Blitz sees it.
    It counts start tags, text runs and comments, tracks nesting, counts attributes, runs the
    CSS scan over `<style>` content, and reads `<iframe srcdoc>` values as nested documents
-   (Blitz parses those into sub-documents the tree check does not enter). It stops at the first
-   limit crossed and builds nothing. Measured: refusing a 3.5 MiB node bomb, a 3 MB nesting
-   bomb or a 3.2 MB attribute bomb allocates 20 bytes (the error); a `srcdoc` bomb allocates
-   one decoded copy of the value (2.85 MB for a 2.85 MB value). A start tag that ends in `/>`
+   (Blitz parses those into sub-documents the tree check does not enter). It keeps the stack
+   of open elements the parser keeps, with the namespace each element is in, because that is
+   what decides where a tag is read: a tag inside `svg` or `math` holds markup and not
+   text, so a URL written in what looks like a raw-text element there is a URL the parser
+   builds. It stops at the first limit crossed and builds nothing. Measured: refusing a
+   3.5 MiB node bomb or a 3.2 MB attribute bomb allocates 20 bytes (the error), a 3 MB
+   nesting bomb allocates the stack of open elements (a few kilobytes, which the depth
+   limit bounds and not the document); a `srcdoc` bomb allocates one decoded copy of the
+   value (2.85 MB for a 2.85 MB value). A start tag that ends in `/>`
    closes nothing unless the element is void or inside `svg` or `math`, so `<div/>` counts as
    open: 90 000 of them used to pass the scan and reach Blitz, which built a 90 000-deep tree
    and refused it after 46 s. They are now refused by the scan in milliseconds. The scan also
@@ -412,8 +417,8 @@ checked twice:
    CSS.
 
 The scan has false positives: a document with very many start tags the parser ignores (stray
-`<td>` outside a table, a second `<html>`, tags inside `<select>`) is counted as if they
-built nodes. That only matters near the limits.
+`<td>` outside a table, a second `<html>`) is counted as if they built nodes. That only
+matters near the limits.
 
 ## What a hostile document can still cost
 

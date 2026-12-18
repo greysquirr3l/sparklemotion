@@ -5,6 +5,15 @@
 //! make, tracks element nesting, counts attributes per tag, and runs the CSS scan over
 //! `<style>` content. It stops at the first limit it sees cross.
 //!
+//! It keeps the stack of open elements the parser keeps, with the namespace each element
+//! is in, because that is what decides where a tag is read. A tag inside `svg` or `math`
+//! is read with the foreign-content rules, where the elements hold markup and not text, so
+//! a URL written in what looks like a raw-text element there is a URL the parser builds and
+//! the scan has to see. The end tags follow the parser's own rules, so the stack ends up
+//! where the parser's stack is. A stack that grows past the limit is read as foreign
+//! content from there on, which is the safe direction: the scan sees markup the parser
+//! may build.
+//!
 //! It must never reject a document the parser would accept within the same limits, so where
 //! the real tree is smaller than the tag stream it errs on the side of counting less:
 //!
@@ -167,6 +176,230 @@ const DEPTH_NEUTRAL: &[&[u8]] = &[
     b"h6",
 ];
 
+/// The elements that end a scope, so a search for an element in scope stops at them.
+const SCOPE_MARKERS: &[&[u8]] = &[
+    b"applet",
+    b"caption",
+    b"html",
+    b"marquee",
+    b"object",
+    b"select",
+    b"table",
+    b"td",
+    b"template",
+    b"th",
+];
+
+/// The elements that end the list item scope, which is the default scope and these.
+const LIST_SCOPE_MARKERS: &[&[u8]] = &[b"ol", b"ul"];
+
+/// The elements that end the button scope, which is the default scope and this one.
+const BUTTON_SCOPE_MARKERS: &[&[u8]] = &[b"button"];
+
+/// The elements that end the table scope.
+const TABLE_SCOPE_MARKERS: &[&[u8]] = &[b"html", b"table", b"template"];
+
+/// The elements the parser closes on its own, as the implied end tags do.
+const CURSORY_IMPLIED_END: &[&[u8]] = &[
+    b"dd",
+    b"dt",
+    b"li",
+    b"option",
+    b"optgroup",
+    b"p",
+    b"rb",
+    b"rp",
+    b"rt",
+    b"rtc",
+];
+
+/// The headings, which close each other.
+const HEADINGS: &[&[u8]] = &[b"h1", b"h2", b"h3", b"h4", b"h5", b"h6"];
+
+/// The end tags that close a block element of the same name.
+const BLOCK_END: &[&[u8]] = &[
+    b"address",
+    b"applet",
+    b"article",
+    b"aside",
+    b"blockquote",
+    b"button",
+    b"center",
+    b"details",
+    b"dialog",
+    b"dir",
+    b"div",
+    b"dl",
+    b"fieldset",
+    b"figcaption",
+    b"figure",
+    b"footer",
+    b"header",
+    b"hgroup",
+    b"listing",
+    b"main",
+    b"marquee",
+    b"menu",
+    b"nav",
+    b"object",
+    b"ol",
+    b"pre",
+    b"search",
+    b"section",
+    b"select",
+    b"summary",
+    b"ul",
+];
+
+/// The end tags the adoption agency closes.
+const FORMATTING_END: &[&[u8]] = &[
+    b"a", b"b", b"big", b"code", b"em", b"font", b"i", b"nobr", b"s", b"small", b"strike",
+    b"strong", b"tt", b"u",
+];
+
+/// The elements in the special category, which stop the search for an element to close.
+const SPECIAL: &[&[u8]] = &[
+    b"address",
+    b"applet",
+    b"area",
+    b"article",
+    b"aside",
+    b"base",
+    b"basefont",
+    b"bgsound",
+    b"blockquote",
+    b"body",
+    b"br",
+    b"button",
+    b"caption",
+    b"center",
+    b"col",
+    b"colgroup",
+    b"dd",
+    b"details",
+    b"dir",
+    b"div",
+    b"dl",
+    b"dt",
+    b"embed",
+    b"fieldset",
+    b"figcaption",
+    b"figure",
+    b"footer",
+    b"form",
+    b"frame",
+    b"frameset",
+    b"h1",
+    b"h2",
+    b"h3",
+    b"h4",
+    b"h5",
+    b"h6",
+    b"head",
+    b"header",
+    b"hgroup",
+    b"hr",
+    b"html",
+    b"iframe",
+    b"img",
+    b"input",
+    b"isindex",
+    b"li",
+    b"link",
+    b"listing",
+    b"main",
+    b"marquee",
+    b"menu",
+    b"meta",
+    b"nav",
+    b"noembed",
+    b"noframes",
+    b"noscript",
+    b"object",
+    b"ol",
+    b"p",
+    b"param",
+    b"plaintext",
+    b"pre",
+    b"script",
+    b"section",
+    b"select",
+    b"source",
+    b"style",
+    b"summary",
+    b"table",
+    b"tbody",
+    b"td",
+    b"template",
+    b"textarea",
+    b"tfoot",
+    b"th",
+    b"thead",
+    b"title",
+    b"tr",
+    b"track",
+    b"ul",
+    b"wbr",
+    b"xmp",
+];
+
+/// The SVG elements that hold HTML content.
+const SVG_INTEGRATION: &[&[u8]] = &[b"foreignobject", b"desc", b"title"];
+
+/// The `MathML` elements that hold HTML content.
+const MATH_INTEGRATION: &[&[u8]] = &[b"mi", b"mo", b"mn", b"ms", b"mtext"];
+
+/// The start tags that close an open `<p>` before they open, as the HTML standard's list of
+/// them does.
+const CLOSES_P: &[&[u8]] = &[
+    b"address",
+    b"article",
+    b"aside",
+    b"blockquote",
+    b"button",
+    b"center",
+    b"dd",
+    b"details",
+    b"dialog",
+    b"dir",
+    b"div",
+    b"dl",
+    b"dt",
+    b"fieldset",
+    b"figcaption",
+    b"figure",
+    b"footer",
+    b"form",
+    b"h1",
+    b"h2",
+    b"h3",
+    b"h4",
+    b"h5",
+    b"h6",
+    b"header",
+    b"hgroup",
+    b"hr",
+    b"image",
+    b"input",
+    b"li",
+    b"listing",
+    b"main",
+    b"menu",
+    b"nav",
+    b"ol",
+    b"p",
+    b"plaintext",
+    b"pre",
+    b"section",
+    b"select",
+    b"summary",
+    b"table",
+    b"textarea",
+    b"ul",
+    b"xmp",
+    b"iframe",
+];
+
 /// Elements whose content is text up to the matching end tag.
 const RAW_TEXT: &[&[u8]] = &[
     b"script",
@@ -219,7 +452,8 @@ fn scan_document(
         depth: 2,
         columns: 0,
         spanned: Vec::new(),
-        foreign: Vec::new(),
+        open: Vec::new(),
+        overflow: false,
         text_pending: false,
         nesting,
         report: HtmlReport::default(),
@@ -235,6 +469,11 @@ struct TagAttributes {
     srcdoc: Option<(String, (usize, usize))>,
     colspan: usize,
     rowspan: usize,
+    /// The `encoding` of an `annotation-xml`, which decides whether it holds HTML.
+    encoding: Option<String>,
+    /// The tag has a `color`, `face` or `size` attribute, which a `font` in foreign
+    /// content leaves the foreign content with.
+    font_attrs: bool,
 }
 
 /// The comment states of the HTML5 tokenizer.
@@ -391,26 +630,55 @@ struct AttributeValue<'a> {
     value_at: (usize, usize),
 }
 
-/// The most foreign elements the scan tracks at once.
-const FOREIGN_STACK_MAX: usize = 256;
+/// The most open elements the scan tracks at once.
+const FOREIGN_STACK_MAX: usize = 1024;
 
-/// The namespace of an open element the scan tracks inside foreign content.
+/// The namespace of an open element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Namespace {
+    Html,
     Svg,
     Math,
-    /// An HTML element opened inside an integration point.
-    Html,
+}
+
+/// What an open element is to the rules that read HTML inside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Integration {
+    /// Not an integration point: its children are read in the namespace it is in.
+    None,
+    /// An SVG HTML integration point (`foreignObject`, `desc`, `title`): its children
+    /// are read as HTML.
+    Svg,
+    /// A `MathML` text integration point (`mi`, `mo`, `mn`, `ms`, `mtext`): its
+    /// children are read as HTML, except `mglyph` and `malignmark`.
+    MathText,
+    /// A `MathML` `annotation-xml` that holds HTML, by its `encoding` attribute.
+    AnnotationHtml,
+    /// A `MathML` `annotation-xml` that does not: only an `svg` start tag is read as
+    /// HTML.
+    Annotation,
 }
 
 /// An open element, for the rules that depend on what the current node is.
 #[derive(Debug, Clone, Copy)]
-struct ForeignElement<'a> {
+struct OpenElement<'a> {
     name: &'a [u8],
     namespace: Namespace,
-    /// An HTML integration point (`foreignObject`, `desc`, `title` in `svg`; `mi`, `mo`, `mn`,
-    /// `ms`, `mtext` in `math`): its children are read as HTML.
-    integration: bool,
+    /// What the element is to the rules that read HTML inside it.
+    integration: Integration,
+}
+
+/// The scope a search for an open element runs in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    /// The default scope, which `SCOPE_MARKERS` ends.
+    Default,
+    /// The list item scope, which the default scope and `ol` and `ul` end.
+    ListItem,
+    /// The button scope, which the default scope and `button` end.
+    Button,
+    /// The table scope, which `html`, `table` and `template` end.
+    Table,
 }
 
 struct Tokenizer<'a> {
@@ -425,8 +693,11 @@ struct Tokenizer<'a> {
     columns: usize,
     /// For each open `table`, the `colspan` summed over its cells that have a `rowspan`.
     spanned: Vec<usize>,
-    /// Open `svg` and `math` elements, where a trailing `/` does close an element.
-    foreign: Vec<ForeignElement<'a>>,
+    /// The open elements, with the namespace the parser gives each. The end tag rules and the
+    /// implied end tags both depend on what is open, so the scan keeps the parser's own stack.
+    open: Vec<OpenElement<'a>>,
+    /// The stack is full, so the scan can no longer follow the parser.
+    overflow: bool,
     /// Whether the parser may merge the next text run into a text node it already has, so the
     /// run is not a node of its own.
     text_pending: bool,
@@ -609,103 +880,436 @@ impl<'a> Tokenizer<'a> {
         false
     }
 
-    /// True while the current open element is a foreign (`svg` or `math`) one that is not an
-    /// HTML integration point, so tags are read with the foreign-content rules.
-    fn in_foreign_content(&self) -> bool {
-        self.foreign
-            .last()
-            .is_some_and(|top| top.namespace != Namespace::Html && !top.integration)
+    /// The current node: the element the parser is inside.
+    fn current(&self) -> Option<OpenElement<'a>> {
+        self.open.last().copied()
     }
 
-    /// True when the tokenizer would read `<![CDATA[` as a CDATA section: the current node is a
-    /// foreign element, which includes an integration point that has no HTML child open. In
+    /// True when the tokenizer would read `<![CDATA[` as a CDATA section: the current node is
+    /// a foreign element, which includes an integration point that has no HTML child open. In
     /// HTML it is a bogus comment that ends at the first `>`.
     fn cdata_allowed(&self) -> bool {
-        self.foreign
-            .last()
-            .is_some_and(|top| top.namespace != Namespace::Html)
+        !self.overflow
+            && self
+                .current()
+                .is_some_and(|top| top.namespace != Namespace::Html)
     }
 
-    /// Pops the foreign elements the parser pops when an HTML tag breaks out of foreign content.
+    /// Pops the foreign elements the parser pops when an HTML tag breaks out of foreign
+    /// content: everything down to the current node that is not an HTML element or an
+    /// integration point.
     fn leave_foreign_content(&mut self) {
-        while self.in_foreign_content() {
-            self.foreign.pop();
+        while let Some(top) = self.current() {
+            if top.namespace == Namespace::Html
+                || matches!(top.integration, Integration::Svg | Integration::MathText)
+            {
+                break;
+            }
+            self.open.pop();
         }
     }
 
-    /// Records an open element for the foreign-content rules. `closed` is true for a void
-    /// element or one closed by `/>`.
-    fn foreign_start(&mut self, name: &'a [u8], closed: bool) {
-        if closed || self.foreign.len() >= FOREIGN_STACK_MAX {
+    /// Closes the open elements a start tag closes on its own, as the parser closes them.
+    fn close_implied(&mut self, name: &[u8]) {
+        // A block element closes an open `p`, which cannot hold it.
+        if is_any(name, CLOSES_P) && self.in_scope(Scope::Button, b"p") {
+            self.close_p();
+        }
+        if name.eq_ignore_ascii_case(b"li") {
+            self.close_in_scope(Scope::ListItem, name);
+        } else if is_any(name, &[b"dd", b"dt"]) {
+            self.close_in_scope(Scope::Default, name);
+        } else if is_any(name, HEADINGS) {
+            // A heading closes an open heading.
+            if let Some(top) = self.current()
+                && top.namespace == Namespace::Html
+                && is_any(top.name, HEADINGS)
+            {
+                self.open.pop();
+            }
+        } else if name.eq_ignore_ascii_case(b"option") {
+            // An option closes an open option.
+            self.close_current(&[b"option"]);
+        } else if name.eq_ignore_ascii_case(b"optgroup") {
+            // An optgroup closes an open option and an open optgroup.
+            self.close_current(&[b"option", b"optgroup"]);
+        } else if is_any(name, &[b"td", b"th"]) {
+            // A cell closes the cell before it.
+            self.close_current(&[b"td", b"th"]);
+        } else if name.eq_ignore_ascii_case(b"tr") {
+            // A row closes the cell and the row before it.
+            self.close_current(&[b"td", b"th", b"tr"]);
+        } else if is_any(name, &[b"thead", b"tbody", b"tfoot"]) {
+            // A section closes the cells, the row and the section before it.
+            self.close_current(&[b"td", b"th", b"tr", b"thead", b"tbody", b"tfoot"]);
+        } else if name.eq_ignore_ascii_case(b"table") {
+            if self.in_scope(Scope::Table, b"table") {
+                self.pop_until_named(b"table");
+            }
+        } else if name.eq_ignore_ascii_case(b"select") {
+            if self.in_scope(Scope::Default, b"select") {
+                self.pop_until_named(b"select");
+            }
+        } else if name.eq_ignore_ascii_case(b"button") {
+            if self.in_scope(Scope::Default, b"button") {
+                self.generate_implied_end();
+                self.pop_until_named(b"button");
+            }
+        } else if name.eq_ignore_ascii_case(b"nobr") {
+            self.close_formatting(b"nobr");
+        } else if name.eq_ignore_ascii_case(b"form") {
+            if self.in_scope(Scope::Default, b"form") {
+                self.generate_implied_end();
+                self.pop_until_named(b"form");
+            }
+        } else if is_any(name, &[b"rt", b"rp"]) {
+            if self.in_scope_any(Scope::Default, &[b"rt", b"rp"]) {
+                self.generate_implied_end();
+                self.pop_until_any(&[b"rt", b"rp"]);
+            }
+        } else if name.eq_ignore_ascii_case(b"a") {
+            self.close_formatting(b"a");
+        }
+    }
+
+    /// Closes the open elements of those names the parser closes with the current one.
+    fn close_current(&mut self, names: &[&[u8]]) {
+        while let Some(top) = self.current() {
+            if top.namespace == Namespace::Html && is_any(top.name, names) {
+                self.open.pop();
+            } else {
+                return;
+            }
+        }
+    }
+
+    /// True when an open element of that name is in scope.
+    fn in_scope(&self, scope: Scope, name: &[u8]) -> bool {
+        self.in_scope_any(scope, &[name])
+    }
+
+    /// True when an open element of one of those names is in scope.
+    fn in_scope_any(&self, scope: Scope, names: &[&[u8]]) -> bool {
+        for element in self.open.iter().rev() {
+            if element.namespace == Namespace::Html && is_any(element.name, names) {
+                return true;
+            }
+            if Self::ends_scope(scope, element) {
+                return false;
+            }
+        }
+        false
+    }
+
+    /// True when an open element ends the scope a search runs in.
+    fn ends_scope(scope: Scope, element: &OpenElement<'a>) -> bool {
+        if element.namespace != Namespace::Html {
+            // A foreign integration point ends the scope, as the standard's lists say.
+            return matches!(
+                element.integration,
+                Integration::Svg | Integration::MathText
+            );
+        }
+        match scope {
+            Scope::Default => is_any(element.name, SCOPE_MARKERS),
+            Scope::ListItem => {
+                is_any(element.name, SCOPE_MARKERS) || is_any(element.name, LIST_SCOPE_MARKERS)
+            }
+            Scope::Button => {
+                is_any(element.name, SCOPE_MARKERS) || is_any(element.name, BUTTON_SCOPE_MARKERS)
+            }
+            Scope::Table => is_any(element.name, TABLE_SCOPE_MARKERS),
+        }
+    }
+
+    /// Closes the elements the parser closes on its own, as it does before a block end tag.
+    fn generate_implied_end(&mut self) {
+        while let Some(top) = self.current() {
+            if top.namespace != Namespace::Html || !is_any(top.name, CURSORY_IMPLIED_END) {
+                return;
+            }
+            self.open.pop();
+        }
+    }
+
+    /// Closes the elements the parser closes on its own, except the one named.
+    fn generate_implied_end_except(&mut self, except: &[u8]) {
+        while let Some(top) = self.current() {
+            if top.namespace != Namespace::Html
+                || top.name.eq_ignore_ascii_case(except)
+                || !is_any(top.name, CURSORY_IMPLIED_END)
+            {
+                return;
+            }
+            self.open.pop();
+        }
+    }
+
+    /// Closes the elements up to and including the open element of that name.
+    fn pop_until_named(&mut self, name: &[u8]) {
+        self.pop_until_any(&[name]);
+    }
+
+    /// Closes the elements up to and including the first open element of one of those names.
+    fn pop_until_any(&mut self, names: &[&[u8]]) {
+        while let Some(top) = self.current() {
+            self.open.pop();
+            if top.namespace == Namespace::Html && is_any(top.name, names) {
+                break;
+            }
+        }
+    }
+
+    /// Records the open element a start tag makes, with the namespace the parser gives it.
+    ///
+    /// An element in HTML content is an HTML element, except for `svg` and `math`, which
+    /// start foreign content. An element in foreign content takes the namespace of the
+    /// current node, and the integration points among them hold HTML.
+    fn push_element(&mut self, name: &'a [u8], encoding: Option<&str>) {
+        if self.open.len() >= FOREIGN_STACK_MAX {
+            // The scan lost track of the parser, so it reads the rest as foreign content,
+            // which is the safe direction: the scan sees the markup the parser may build.
+            self.overflow = true;
             return;
         }
-        let root = is_any(name, &[b"svg", b"math"]);
-        let html_context = self
-            .foreign
-            .last()
-            .is_none_or(|top| top.namespace == Namespace::Html || top.integration);
-        let element = if html_context {
-            if root {
-                ForeignElement {
-                    name,
-                    namespace: if name.eq_ignore_ascii_case(b"math") {
-                        Namespace::Math
-                    } else {
-                        Namespace::Svg
-                    },
-                    integration: false,
-                }
-            } else if self.foreign.is_empty() {
-                return;
+        let element = if self.html_rules(name) {
+            let namespace = if name.eq_ignore_ascii_case(b"svg") {
+                Namespace::Svg
+            } else if name.eq_ignore_ascii_case(b"math") {
+                Namespace::Math
             } else {
-                ForeignElement {
-                    name,
-                    namespace: Namespace::Html,
-                    integration: false,
-                }
+                Namespace::Html
+            };
+            OpenElement {
+                name,
+                namespace,
+                integration: Integration::None,
             }
         } else {
-            // An element in foreign content belongs to the namespace of the current node, so
-            // `<math><svg>` holds a MathML element called `svg`.
-            let namespace = self
-                .foreign
-                .last()
-                .map_or(Namespace::Svg, |top| top.namespace);
-            let integration = if namespace == Namespace::Math {
-                is_any(name, &[b"mi", b"mo", b"mn", b"ms", b"mtext"])
-            } else {
-                is_any(name, &[b"foreignobject", b"desc", b"title"])
+            let namespace = self.current().map_or(Namespace::Html, |top| top.namespace);
+            let integration = match namespace {
+                Namespace::Svg if is_any(name, SVG_INTEGRATION) => Integration::Svg,
+                Namespace::Math if is_any(name, MATH_INTEGRATION) => Integration::MathText,
+                Namespace::Math if name.eq_ignore_ascii_case(b"annotation-xml") => match encoding {
+                    Some("text/html" | "application/xhtml+xml") => Integration::AnnotationHtml,
+                    _ => Integration::Annotation,
+                },
+                _ => Integration::None,
             };
-            ForeignElement {
+            OpenElement {
                 name,
                 namespace,
                 integration,
             }
         };
-        self.foreign.push(element);
+        self.open.push(element);
     }
 
-    /// An end tag. In HTML content it closes the nearest open HTML element of its name, and one
-    /// that matches nothing is ignored. In foreign content it closes the nearest open element of
-    /// its name, and again one that matches nothing is ignored (`<svg></math>` is still inside
-    /// the `svg`).
-    fn foreign_end(&mut self, name: &[u8]) {
-        let html = self
-            .foreign
-            .last()
-            .is_some_and(|top| top.namespace == Namespace::Html);
-        let found = self.foreign.iter().rposition(|open| {
-            open.name.eq_ignore_ascii_case(name) && (!html || open.namespace == Namespace::Html)
+    /// True when the parser reads a start tag with this name as HTML, and not with the
+    /// foreign-content rules.
+    ///
+    /// The foreign rules apply unless the current node is an HTML element or an integration
+    /// point, where the parser reads HTML. A `MathML` text integration point keeps
+    /// `mglyph` and `malignmark` in `MathML`, and an `annotation-xml` reads an `svg` start
+    /// tag as HTML.
+    fn html_rules(&self, name: &[u8]) -> bool {
+        if self.overflow {
+            return false;
+        }
+        let Some(top) = self.current() else {
+            return true;
+        };
+        match top.namespace {
+            Namespace::Html => true,
+            _ => match top.integration {
+                Integration::Svg | Integration::AnnotationHtml => true,
+                Integration::MathText => !is_any(name, &[b"mglyph", b"malignmark"]),
+                Integration::Annotation => name.eq_ignore_ascii_case(b"svg"),
+                Integration::None => false,
+            },
+        }
+    }
+
+    /// True when a start tag leaves the foreign content, as the breakout list says.
+    fn breaks_out(name: &[u8], font_attrs: bool) -> bool {
+        if name.eq_ignore_ascii_case(b"font") {
+            // A `font` only leaves the foreign content with a `color`, `face` or
+            // `size` attribute.
+            return font_attrs;
+        }
+        is_any(name, BREAKOUT)
+    }
+
+    /// An end tag closes the elements the parser closes with it.
+    ///
+    /// In HTML content it closes the nearest open element of its name. In foreign content it
+    /// walks down the stack, closing the nearest open element of its name, and stops at the
+    /// first HTML element, which the parser then closes with the HTML rules.
+    fn close_element(&mut self, name: &'a [u8]) {
+        if self
+            .current()
+            .is_some_and(|top| top.namespace != Namespace::Html)
+        {
+            // `</p>` and `</br>` leave the foreign content, as the standard says.
+            if is_any(name, &[b"p", b"br"]) {
+                self.leave_foreign_content();
+            } else {
+                self.close_foreign(name);
+                return;
+            }
+        }
+        self.close_in_html(name);
+    }
+
+    /// An end tag in foreign content closes the nearest open element of its name, walking
+    /// down the stack, and stops at the first HTML element, which the parser hands back to
+    /// the HTML rules.
+    fn close_foreign(&mut self, name: &'a [u8]) {
+        let mut first = true;
+        let mut at = self.open.len();
+        while at > 0 {
+            at -= 1;
+            let Some(element) = self.open.get(at).copied() else {
+                return;
+            };
+            if !first && element.namespace == Namespace::Html {
+                self.close_in_html(name);
+                return;
+            }
+            if element.name.eq_ignore_ascii_case(name) {
+                // The element and everything above it are closed.
+                self.open.truncate(at);
+                return;
+            }
+            first = false;
+        }
+        // Nothing matched: the parser ignores the tag.
+    }
+
+    /// An end tag in HTML content closes the element the parser closes with it.
+    fn close_in_html(&mut self, name: &'a [u8]) {
+        if name.eq_ignore_ascii_case(b"p") {
+            self.close_p();
+        } else if name.eq_ignore_ascii_case(b"li") {
+            self.close_in_scope(Scope::ListItem, name);
+        } else if is_any(name, &[b"dd", b"dt"]) {
+            self.close_in_scope(Scope::Default, name);
+        } else if is_any(name, HEADINGS) {
+            self.close_heading();
+        } else if is_any(name, BLOCK_END) {
+            self.close_block(name);
+        } else if is_any(name, FORMATTING_END) {
+            self.close_formatting(name);
+        } else if name.eq_ignore_ascii_case(b"form") {
+            self.close_block(name);
+        } else if is_any(name, &[b"body", b"html", b"br"]) {
+            // The parser only changes its insertion mode, and leaves the elements open.
+        } else {
+            self.close_any_other_end_tag(name);
+        }
+    }
+
+    /// Closes a `p` element, as the `</p>` end tag and the block start tags do.
+    fn close_p(&mut self) {
+        self.generate_implied_end_except(b"p");
+        // The parser pops the elements up to and including the `p`.
+        while let Some(top) = self.current() {
+            self.open.pop();
+            if top.namespace == Namespace::Html && top.name.eq_ignore_ascii_case(b"p") {
+                break;
+            }
+        }
+    }
+
+    /// Closes the open element an end tag names, when it is in scope.
+    fn close_in_scope(&mut self, scope: Scope, name: &[u8]) {
+        if !self.in_scope(scope, name) {
+            return;
+        }
+        self.generate_implied_end_except(name);
+        self.pop_until_named(name);
+    }
+
+    /// Closes a block element an end tag names, when it is in scope.
+    fn close_block(&mut self, name: &[u8]) {
+        if !self.in_scope(Scope::Default, name) {
+            return;
+        }
+        self.generate_implied_end();
+        self.pop_until_named(name);
+    }
+
+    /// Closes a heading: the parser pops the elements up to and including the heading.
+    fn close_heading(&mut self) {
+        if !self.in_scope_any(Scope::Default, HEADINGS) {
+            return;
+        }
+        self.generate_implied_end();
+        self.pop_until_any(HEADINGS);
+    }
+
+    /// The generic end tag closes the nearest open element of its name. A special element in
+    /// the way stops the search, and the parser ignores the tag then.
+    fn close_any_other_end_tag(&mut self, name: &[u8]) {
+        let mut found = None;
+        for (at, element) in self.open.iter().enumerate().rev() {
+            if element.namespace == Namespace::Html && element.name.eq_ignore_ascii_case(name) {
+                found = Some(at);
+                break;
+            }
+            if element.namespace == Namespace::Html && is_any(element.name, SPECIAL) {
+                return;
+            }
+        }
+        let Some(at) = found else {
+            return;
+        };
+        self.generate_implied_end_except(name);
+        self.open.truncate(at);
+    }
+
+    /// The adoption agency closes the formatting element an end tag names.
+    ///
+    /// Without a special element below it the parser closes everything down to and including
+    /// the formatting element. With one, the formatting element is closed where it stands and
+    /// a copy of it takes the place of the special element.
+    fn close_formatting(&mut self, name: &'a [u8]) {
+        let Some(target) = self.open.iter().rposition(|element| {
+            element.namespace == Namespace::Html && element.name.eq_ignore_ascii_case(name)
+        }) else {
+            // No formatting element is open: the generic rule applies.
+            self.close_any_other_end_tag(name);
+            return;
+        };
+        // The furthest block is the first special element at or above the formatting one.
+        let block = self.open.get(target..).and_then(|rest| {
+            rest.iter()
+                .position(|element| {
+                    element.namespace == Namespace::Html && is_any(element.name, SPECIAL)
+                })
+                .map(|offset| target + offset)
         });
-        if let Some(open) = found {
-            self.foreign.truncate(open);
+        match block {
+            None => self.open.truncate(target),
+            Some(block) => {
+                self.open.remove(target);
+                let at = block.min(self.open.len());
+                self.open.insert(
+                    at,
+                    OpenElement {
+                        name,
+                        namespace: Namespace::Html,
+                        integration: Integration::None,
+                    },
+                );
+            }
         }
     }
 
     fn end_tag(&mut self) {
         self.at += 2;
         let name = self.name();
-        self.foreign_end(name);
+        self.close_element(name);
         if name.eq_ignore_ascii_case(b"table") {
             self.spanned.pop();
         }
@@ -724,31 +1328,39 @@ impl<'a> Tokenizer<'a> {
         let name_start = self.at;
         let mut name = self.name();
         let name_end = self.at;
-        self.count_node()?;
-        // An element sits between the text around it, so the text after it is a node of its own.
-        self.text_pending = false;
         let TagAttributes {
             slash,
             srcdoc,
             colspan,
             rowspan,
+            encoding,
+            font_attrs,
         } = self.attributes(name)?;
         self.count_table_columns(name, colspan, rowspan)?;
-        let is_root_of_foreign = is_any(name, &[b"svg", b"math"]);
-        if is_any(name, BREAKOUT) {
+        // Whether the tag is read with the HTML rules or with the foreign-content rules,
+        // which is decided by what is open before it.
+        let mut html = self.html_rules(name);
+        if !html && Self::breaks_out(name, font_attrs) {
+            // The tag leaves the foreign content, and the parser reads it as HTML.
             self.leave_foreign_content();
+            html = true;
         }
-        // Whether this tag is read with the foreign-content rules, which is decided by what is
-        // open before it.
-        let in_foreign = self.in_foreign_content();
-        // The HTML parser ignores a trailing `/` on an element that is not void, so `<div/>` is
-        // an open div. Only inside foreign content does it close the element.
-        let closed_by_slash = slash && (in_foreign || is_root_of_foreign);
+        if html {
+            // The elements the tag closes on its own, as the parser closes them.
+            self.close_implied(name);
+        }
+        self.count_node()?;
+        // An element sits between the text around it, so the text after it is a node of its own.
+        self.text_pending = false;
+        let is_root_of_foreign = is_any(name, &[b"svg", b"math"]);
+        // The HTML parser ignores a trailing slash on an element that is not void, so
+        // `<div/>` is an open div. Only inside foreign content does it close the element.
+        let closed_by_slash = slash && (!html || is_root_of_foreign);
         let void = is_any(name, VOID);
-        // A `<style>` in foreign content takes the text of all its children as its stylesheet,
-        // so markup inside it splits the CSS where this scan cannot follow. Such an element is
-        // renamed, and what it holds stops being CSS.
-        let renamed = in_foreign
+        // A `<style>` in foreign content takes the text of all its children as its
+        // stylesheet, so markup inside it splits the CSS where this scan cannot follow. Such
+        // an element is renamed, and what it holds stops being CSS.
+        let renamed = !html
             && !closed_by_slash
             && name.eq_ignore_ascii_case(b"style")
             && self.style_holds_markup();
@@ -758,7 +1370,9 @@ impl<'a> Tokenizer<'a> {
                 .push(Edit::fixed(name_start, name_end, RENAMED_STYLE));
             name = RENAMED_STYLE.as_bytes();
         }
-        self.foreign_start(name, void || closed_by_slash);
+        if !(void || closed_by_slash) {
+            self.push_element(name, encoding.as_deref());
+        }
         if !(void || closed_by_slash || is_any(name, DEPTH_NEUTRAL)) {
             self.depth = self.depth.saturating_add(1);
             self.limits.check(LimitKind::DomDepth, widen(self.depth))?;
@@ -775,16 +1389,16 @@ impl<'a> Tokenizer<'a> {
             }
         }
         if !closed_by_slash && is_any(name, RAW_TEXT) {
-            if in_foreign {
-                // Inside `svg` and `math` the HTML parser does not switch to raw text: tags in
-                // a `<style>` are tags. Skipping the content as text would hide a `<link>` or
-                // `<img>` from this scan, so it is tokenised as markup, and a `<style>` also
-                // has its content measured as CSS.
+            if html {
+                self.raw_text(name)?;
+            } else {
+                // Inside `svg` and `math` the HTML parser does not switch to raw text: tags
+                // in a `<style>` are tags. Skipping the content as text would hide a
+                // `<link>` or `<img>` from this scan, so it is tokenised as markup, and a
+                // `<style>` also has its content measured as CSS.
                 if !renamed && name.eq_ignore_ascii_case(b"style") {
                     self.measure_style_ahead(name)?;
                 }
-            } else {
-                self.raw_text(name)?;
             }
         }
         Ok(())
@@ -820,6 +1434,24 @@ impl<'a> Tokenizer<'a> {
         Ok(())
     }
 
+    /// Refuses a URL that Blitz cannot resolve against the base, because it panics on it.
+    fn refuse_unresolvable_url(
+        &mut self,
+        value: Option<&AttributeValue<'_>>,
+        name_at: (usize, usize),
+    ) {
+        let Some(raw) = value else {
+            return;
+        };
+        let decoded = decode_entities(raw.text);
+        if !url_resolves(&decoded, self.base) {
+            let error = LoadError::Unresolvable {
+                url: shorten(&decoded),
+            };
+            self.refuse_attribute(name_at, Some(error));
+        }
+    }
+
     /// Cuts an attribute out by renaming it, and keeps the error for the report.
     fn refuse_attribute(&mut self, name_at: (usize, usize), error: Option<LoadError>) {
         self.report
@@ -840,6 +1472,8 @@ impl<'a> Tokenizer<'a> {
         let mut slash = false;
         let mut colspan = 1_usize;
         let mut rowspan = 1_usize;
+        let mut encoding: Option<String> = None;
+        let mut font_attrs = false;
         while let Some(c) = self.peek(0) {
             match c {
                 b'>' => {
@@ -849,6 +1483,8 @@ impl<'a> Tokenizer<'a> {
                         srcdoc,
                         colspan,
                         rowspan,
+                        encoding,
+                        font_attrs,
                     });
                 }
                 b'/' => {
@@ -907,18 +1543,19 @@ impl<'a> Tokenizer<'a> {
                             .filter(|n| *n > 0)
                             .unwrap_or(1);
                     }
-                    if is_iframe && attr_name.eq_ignore_ascii_case(b"srcdoc") {
-                        srcdoc = value.map(|v| (decode_entities(v.text), v.value_at));
-                    } else if is_any(attr_name, URL_ATTRIBUTES)
+                    if attr_name.eq_ignore_ascii_case(b"encoding")
                         && let Some(raw) = value.as_ref()
                     {
-                        let decoded = decode_entities(raw.text);
-                        if !url_resolves(&decoded, self.base) {
-                            let error = LoadError::Unresolvable {
-                                url: shorten(&decoded),
-                            };
-                            self.refuse_attribute(name_at, Some(error));
-                        }
+                        encoding = Some(decode_entities(raw.text));
+                    }
+                    if is_any(attr_name, &[b"color", b"face", b"size"]) {
+                        // A `font` with one of these leaves the foreign content.
+                        font_attrs = true;
+                    }
+                    if is_iframe && attr_name.eq_ignore_ascii_case(b"srcdoc") {
+                        srcdoc = value.map(|v| (decode_entities(v.text), v.value_at));
+                    } else if is_any(attr_name, URL_ATTRIBUTES) {
+                        self.refuse_unresolvable_url(value.as_ref(), name_at);
                     }
                 }
             }
@@ -928,6 +1565,8 @@ impl<'a> Tokenizer<'a> {
             srcdoc,
             colspan,
             rowspan,
+            encoding,
+            font_attrs,
         })
     }
 
