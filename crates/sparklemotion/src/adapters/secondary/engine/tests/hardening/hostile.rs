@@ -342,6 +342,17 @@ fn hardening_hostile_data_url_bombs() {
 }
 
 #[test]
+fn hardening_hostile_a_url_in_foreign_content_does_not_panic_the_parser() {
+    // The `xmp` sits in foreign content, where the parser reads markup and not text, so the
+    // `img` is an element and Blitz resolves the URL in it. The scan sees it and refuses
+    // it, so the document loads with the URL reported rather than the engine panicking.
+    let html = "<div><math></div <foreignObject><svg><g></math><xmp><img src='http://['>";
+    let doc = EngineDocument::from_html(html, EngineOptions::default()).expect("loads");
+    let errors = doc.take_resource_errors();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+}
+
+#[test]
 fn hardening_hostile_a_resource_that_lies_about_nothing_is_still_bounded() {
     // 9 MiB of one stylesheet: over the 8 MiB resource cap before anything reads it.
     let loader = MapLoader::new([("/big.css", vec![b' '; 9 * 1024 * 1024])]);

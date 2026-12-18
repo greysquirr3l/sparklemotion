@@ -181,6 +181,41 @@ fn hardening_scan_survives_cut_off_markup() {
     }
 }
 
+#[test]
+fn hardening_the_scan_sees_the_markup_the_parser_builds_in_foreign_content() {
+    // A raw-text element in foreign content holds markup and not text: the parser reads the
+    // `img` as an element, and Blitz resolves the URL in it. A scan that read the content
+    // as text would let the URL through, and the engine would panic on it.
+    let html = "<div><math></div <foreignObject><svg><g></math><xmp><img src='http://['>";
+    let report = scan_html(html, &Limits::default(), &base()).expect("scans");
+    assert_eq!(
+        report.refused.len(),
+        1,
+        "the scan refuses the URL the parser builds: {:?}",
+        report.refused
+    );
+    assert_eq!(report.edits.len(), 1, "{:?}", report.edits);
+}
+
+#[test]
+fn hardening_the_scan_does_not_skip_what_the_parser_holds_as_text() {
+    // Every one of these holds its content as text, so the parser builds no element in it
+    // and there is no URL to refuse.
+    for html in [
+        "<xmp><img src='http://['>",
+        "<p><xmp><img src='http://['>",
+        "<table><textarea><img src='http://['>",
+        "<table><script><img src='http://['>",
+        "<select><style></select><img src='http://['>",
+        "<math><mi><script><img src='http://['>",
+        "<svg><desc><script><img src='http://['>",
+    ] {
+        let report = scan_html(html, &Limits::default(), &base()).expect("scans");
+        assert!(report.refused.is_empty(), "{html}: {:?}", report.refused);
+        assert!(report.edits.is_empty(), "{html}: {:?}", report.edits);
+    }
+}
+
 fn selector(parts: usize) -> String {
     format!("{}{{}}", vec!["a"; parts].join(" "))
 }
