@@ -10,6 +10,20 @@ depends on the macro crate: a release of one is a release of both.
 
 ## Unreleased
 
+## 0.1.3 - 2026-12-17
+
+A document with a malformed URL inside foreign content now loads.
+
+### Fixed
+
+- The pre-parse scan did not keep the stack of open elements the parser
+  keeps, so it read a tag in the wrong place. A document whose malformed
+  URL sat inside a raw-text element inside `svg` or `math` slipped past
+  the scan, and the engine reported that the parser panicked instead of
+  loading the document. The scan now keeps the stack, with the namespace
+  each element is in, and refuses the URL the parser builds. The document
+  loads, with the URL reported as unresolvable.
+
 ## 0.1.2 - 2026-12-17
 
 Dependency updates. The library's API and behaviour are unchanged.
