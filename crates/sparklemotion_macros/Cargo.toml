@@ -26,4 +26,4 @@ syn = { version = "2", default-features = false, features = ["full", "parsing", 
 cssparser = "=0.38.0"
 
 [dev-dependencies]
-prettyplease = "0.2"
+prettyplease = "0.3"
