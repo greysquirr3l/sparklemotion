@@ -19,9 +19,13 @@ Node 22.23.4 or newer, and pnpm 11.25.0. The pnpm version is pinned in the
 
 ```bash
 pnpm build        # syncs the documents, then outputs to ./dist
-pnpm check        # syncs the documents, then runs astro check
+pnpm check        # syncs the documents, then type-checks with tsc
 pnpm preview      # serve dist locally
 ```
+
+`pnpm check` runs `tsc --noEmit --runExternalCode` rather than `astro check`: Astro's checker
+refuses TypeScript 7, and `@astrojs/ts-content-mapper` is registered in `tsconfig.json` so `tsc`
+reads `.astro` files itself.
 
 `pnpm build` and `pnpm check` both run `scripts/sync-docs.mjs` first. That
 script copies four documents out of `../docs/` into

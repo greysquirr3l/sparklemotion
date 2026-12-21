@@ -11,7 +11,7 @@
     "build": "node scripts/sync-docs.mjs && astro build",
     "preview": "astro preview",
     "astro": "astro",
-    "check": "node scripts/sync-docs.mjs && astro check",
+    "check": "node scripts/sync-docs.mjs && tsc --noEmit --runExternalCode",
     "deploy": "bash scripts/deploy-docs.sh",
     "deploy:dry": "bash scripts/deploy-docs.sh --no-push"
   },
@@ -22,11 +22,13 @@
     "sourceRepo": "greysquirr3l/sparklemotion"
   },
   "dependencies": {
-    "@astrojs/check": "^0.9.4",
     "@astrojs/starlight": "^0.43.3",
     "@fontsource/inter": "^5.3.2",
-    "astro": "^7.3.6",
-    "sharp": "^0.35.3",
-    "typescript": "^5.7.0"
+    "astro": "^7.5.2",
+    "sharp": "^0.35.6",
+    "typescript": "^7.1.2"
+  },
+  "devDependencies": {
+    "@astrojs/ts-content-mapper": "^0.2.1"
   }
 }

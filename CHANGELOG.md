@@ -10,6 +10,41 @@ depends on the macro crate: a release of one is a release of both.
 
 ## Unreleased
 
+Dependency updates. The library's API and behaviour are unchanged.
+
+### Changed
+
+- `serde` moves to 1.0.230 in the library and the conformance crate.
+  1.0.229 was yanked on 2026-12-08 and 1.0.230 is now past the cooldown,
+  which is the move `docs/dependency-pins.md` asked for.
+- `prettyplease` moves to 0.3 in the macro crate's dev-dependencies. It
+  prints a syn 3 file, so the snapshot tests parse the expansion with syn 3
+  (a `syn3` dev-dependency) and hand that file over; the macro crate itself
+  still parses with syn 2. The checked-in snapshots are unchanged.
+- The rest of `Cargo.lock` moved with them: 52 packages changed version,
+  `zocket` is new in the tree, and `roxmltree` is down to one copy. None
+  of the pinned crates moved.
+- CI installs `cargo-deny` through `taiki-e/install-action` 2.91.1, and
+  CodeQL runs `github/codeql-action/init` and
+  `github/codeql-action/analyze` 4.39.6.
+- The documentation site moves to Astro 7.5.2, `sharp` 0.35.6 and TypeScript
+  7.1.2, with `@astrojs/starlight` 0.43.3 and `@fontsource/inter` 5.3.2 at
+  their current releases. `astro check` refuses TypeScript 7, so `pnpm check`
+  runs `tsc --noEmit --runExternalCode` and `@astrojs/ts-content-mapper`
+  teaches `tsc` to read `.astro` files; `@astrojs/check` is no longer a
+  dependency of the site.
+
+### Notes
+
+- The `stylo`, `usvg`, `resvg`, `skrifa` and `parley` pins did not move,
+  and neither did the Blitz family. Each is pinned to the version another
+  crate in the tree uses, and a bump on its own does not compile: `gpui-pre`
+  0.3.15 links `usvg` 0.49, so a direct `usvg` 0.51 puts two copies in the
+  graph and the types stop matching. The three Dependabot pull requests for
+  them are closed with that reasoning.
+- `swash` stays on 0.2.10. 0.2.11 asks for `skrifa` 0.50 and `read-fonts`
+  0.47, which would put a third copy of each in the tree.
+
 ## 0.1.3 - 2026-12-17
 
 A document with a malformed URL inside foreign content now loads.

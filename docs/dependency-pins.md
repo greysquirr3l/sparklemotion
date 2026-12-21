@@ -82,6 +82,7 @@ tree uses, so a version bump on its own does not compile:
 | `style` (Stylo), `stylo_dom`, `stylo_static_prefs`, `stylo_traits` | `=0.22.0` | the Stylo release Blitz uses |
 | `parley` | `=0.12.0` | the Parley release Blitz uses |
 | `usvg`, `resvg` | `=0.49.0` | the release `gpui-pre` links |
+| `skrifa` | `=0.44.0` | the release `gpui-pre` links through `usvg` |
 
 The engine passes Stylo's computed values into Blitz's display list, so the
 Stylo the engine holds has to be the Stylo Blitz holds. Taking Stylo 0.25
@@ -96,14 +97,24 @@ note: there are multiple different versions of crate `stylo_dom` in the dependen
 
 The same happens to `usvg`: `resvg 0.49.0` re-exports the `usvg` it was
 built against, so a direct `usvg 0.51.0` does not match the tree the engine
-renders with.
+renders with. `skrifa` is pinned the same way, to `=0.44.0`, the release
+`gpui-pre` links through `usvg`.
+
+`swash` is held at 0.2.10 for the same reason. `cosmic-text` 0.19, which
+`gpui-pre-wgpu` links, depends on it, and `swash` 0.2.11 asks for `skrifa`
+0.50 and `read-fonts` 0.47. The tree would then carry three copies of each
+instead of two, and the copy the engine holds would no longer be the copy
+GPUI holds. A plain `cargo update` takes 0.2.11; hold it back with
+`cargo update -p swash --precise 0.2.10` until the SVG family moves.
 
 `blitz-dom 0.3.0-beta.7` is the release that carries `stylo ^0.25.0` and
 `usvg ^0.51.0`, so these bumps land with the Blitz family bump and not
-before it. The last three pull requests Dependabot opened for them were closed
-with that reasoning, and `.github/dependabot.yml` ignores these
-dependencies, so the queue does not fill with pull requests that cannot be
-taken. The ignore list comes off when the pin moves.
+before it. The pull requests Dependabot opened for them are closed with that
+reasoning: `stylo_dom` #4 and #15, `stylo_static_prefs` #1 and #13, `usvg`
+#16, and — in the dependency hotfix of 2026-12-21 — `skrifa` #31, `resvg`
+#33 and `usvg` #34. `.github/dependabot.yml` ignores these dependencies, so
+the queue does not fill with pull requests that cannot be taken. The ignore
+list comes off when the pin moves.
 
 ## gpui-kit
 
@@ -152,7 +163,7 @@ proc-macro or implementation crates pinned by their own authors.
 | `powerfmt` 0.2.1 | `powerfmt-macros =0.1.1` |
 | `ref-cast` 1.0.27 | `ref-cast-impl =1.0.27` |
 | `schemars` 1.2.3 | `schemars_derive =1.2.3` |
-| `serde` 1.0.229 | `serde_core =1.0.229` |
+| `serde` 1.0.230 | `serde_core =1.0.230` |
 | `thiserror` 1.0.69 | `thiserror-impl =1.0.69` |
 | `thiserror` 2.0.21 | `thiserror-impl =2.0.21` |
 | `time` 0.3.55 | `time-core =0.1.9`, `time-macros =0.2.32` |
@@ -163,7 +174,7 @@ proc-macro or implementation crates pinned by their own authors.
 | `web-sys` 0.3.107 | `js-sys =0.3.107`, `wasm-bindgen =0.2.130` |
 | `zerocopy` 0.8.66 | `zerocopy-derive =0.8.66` |
 
-`serde_core` also lists `serde_derive =1.0.229` behind `cfg(any())`, which is
+`serde_core` also lists `serde_derive =1.0.230` behind `cfg(any())`, which is
 never active.
 
 The `wasm-bindgen` family only builds for wasm targets. On macOS, Linux, and
@@ -179,15 +190,16 @@ Windows these pins sit in `Cargo.lock` but are not compiled.
 `zerocopy` (`zerocopy-derive =0.8.66`). Dev-dependencies of dependencies are
 not resolved into a downstream build.
 
-## `serde` 1.0.228 (held back from a yanked release)
+## `serde` 1.0.230 (after the yanked 1.0.229)
 
 On 2026-12-08 `serde`, `serde_core` and `serde_derive` 1.0.229, the versions the lockfile held,
 were yanked with no yank message, and 1.0.230 was published the same day. Rather than take a
 release hours old out of cooldown, the lockfile went back to 1.0.228, the newest release that is
-neither yanked nor inside the cooldown. The workspace manifests asked for `1.0.229` only because
-it was current when they were written; both now ask for `1.0.228`. `serde_json` 1.0.157 needs
-`serde_core` 1.0.220 or later, so it is unaffected. Move to 1.0.230 or later once it is past the
-cooldown, or sooner if an advisory explains the yank.
+neither yanked nor inside the cooldown, and both workspace manifests asked for `1.0.228`.
+
+On 2026-12-21, with 1.0.230 thirteen days old and so outside the seven-day cooldown, the lockfile
+moved to it and both manifests now ask for `1.0.230`. `serde_json` 1.0.157 needs `serde_core`
+1.0.220 or later, so it is unaffected.
 
 ## `serde_json` 1.0.157 (security fix, taken out of cooldown)
 

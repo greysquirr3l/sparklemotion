@@ -16,7 +16,7 @@ fn pretty(source: &str) -> Result<String, String> {
 fn pretty_with(source: &str, expand: fn(TokenStream) -> TokenStream) -> Result<String, String> {
     let input: TokenStream = source.parse().map_err(|e| format!("lex error: {e}"))?;
     let expanded = expand(input);
-    let file = syn::parse2::<syn::File>(quote! {
+    let file = syn3::parse2::<syn3::File>(quote! {
         fn snapshot() {
             let _ = #expanded;
         }
