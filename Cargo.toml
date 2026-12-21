@@ -22,7 +22,10 @@ stylo_taffy = { path = "third_party/stylo_taffy" }
 [workspace.dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.15" }
 # `font-kit` is required: without it GPUI installs NoopTextSystem and draws no text.
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15", features = ["font-kit"] }
+# `wayland` is required on Linux: gpui-pre-platform disables gpui-pre-linux's default
+# backends, so without it GPUI has no display backend at all and can open no window. It
+# also pulls in gpui_wgpu, which carries the Linux text system.
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15", features = ["font-kit", "wayland"] }
 
 [workspace.lints.rust]
 warnings = "deny"

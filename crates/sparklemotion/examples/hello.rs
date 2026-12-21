@@ -9,6 +9,15 @@ use gpui::{
     rgb, size,
 };
 
+/// The window's application identifier. On Wayland this is the compositor's
+/// "class" (Hyprland reports it as `class:`), which is what window rules match
+/// on, so an app that wants to be matched by the compositor needs one.
+const APP_ID: &str = "io.github.greysquirr3l.sparklemotion";
+
+/// The window's title. On Wayland this is the toplevel title the compositor
+/// shows and matches on.
+const WINDOW_TITLE: &str = "Sparklemotion";
+
 struct Hello {
     text: SharedString,
 }
@@ -39,6 +48,11 @@ impl fmt::Display for OpenWindowFailed {
 impl std::error::Error for OpenWindowFailed {}
 
 fn main() -> Result<(), OpenWindowFailed> {
+    // Say which build this is: cargo skips an example whose required features
+    // are off and leaves the previous binary in place, so a stale program can
+    // answer for the current source.
+    eprintln!("[build] sparklemotion {}", env!("SPARKLEMOTION_BUILD"));
+
     let failure: Rc<RefCell<Option<OpenWindowFailed>>> = Rc::new(RefCell::new(None));
 
     gpui_platform::application().run({
@@ -53,9 +67,11 @@ fn main() -> Result<(), OpenWindowFailed> {
             let opened = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    app_id: Some(APP_ID.to_string()),
                     ..Default::default()
                 },
-                |_window, cx| {
+                |window, cx| {
+                    window.set_window_title(WINDOW_TITLE);
                     cx.new(|_cx| Hello {
                         text: "Sparklemotion".into(),
                     })

@@ -8,6 +8,12 @@ The example lives in the repository as
 `crates/sparklemotion/examples/document_basic.rs`. The Rust is the same, with a simpler page and
 shorter styling.
 
+The examples need the `document` feature, which is off by default. Cargo skips
+an example whose required features are off and leaves the binary it built
+earlier in place, so build them with `scripts/build-examples.sh`, or with
+`cargo build --release --workspace --all-features --examples`. Every example
+prints the revision it was built from, so it says which build it is.
+
 ```rust
 use std::cell::RefCell;
 use std::fmt;
@@ -15,6 +21,12 @@ use std::rc::Rc;
 
 use gpui::{App, Bounds, WindowBounds, WindowOptions, px, size};
 use sparklemotion::adapters::primary::document::HtmlDocument;
+
+/// The window's application identifier: on Wayland the compositor's "class",
+/// which is what its window rules match on.
+const APP_ID: &str = "io.github.greysquirr3l.sparklemotion";
+/// The window's title: the toplevel title the compositor shows and matches on.
+const WINDOW_TITLE: &str = "Sparklemotion";
 
 const PAGE: &str = r#"<!doctype html>
 <html>
@@ -63,9 +75,13 @@ fn main() -> Result<(), Failed> {
             let opened = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    app_id: Some(APP_ID.to_string()),
                     ..Default::default()
                 },
-                |_window, cx| cx.new(|_| page),
+                |window, cx| {
+                    window.set_window_title(WINDOW_TITLE);
+                    cx.new(|_| page)
+                },
             );
             if let Err(error) = opened {
                 *failure.borrow_mut() = Some(Failed(error.to_string()));

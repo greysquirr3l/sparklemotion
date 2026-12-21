@@ -16,6 +16,11 @@ use gpui::{
     rgb, size,
 };
 
+/// The window's application identifier: on Wayland the compositor's "class",
+/// which is what its window rules match on.
+const APP_ID: &str = "io.github.greysquirr3l.sparklemotion.spike-coexist";
+/// The window's title: the toplevel title the compositor shows and matches on.
+const WINDOW_TITLE: &str = "Sparklemotion - Coexist Spike";
 const SAMPLE_HTML: &str = r#"<!doctype html>
 <html>
   <head>
@@ -125,6 +130,11 @@ impl Render for Summary {
 }
 
 fn main() -> Result<(), SpikeError> {
+    // Say which build this is: cargo skips an example whose required features
+    // are off and leaves the previous binary in place, so a stale program can
+    // answer for the current source.
+    eprintln!("[build] sparklemotion {}", env!("SPARKLEMOTION_BUILD"));
+
     let (report, node_count) = layout_report()?;
     println!("{report}");
     println!("layout tree printed: {node_count} nodes");
@@ -138,9 +148,13 @@ fn main() -> Result<(), SpikeError> {
             let opened = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    app_id: Some(APP_ID.to_string()),
                     ..Default::default()
                 },
-                |_window, cx| cx.new(|_cx| Summary { text }),
+                |window, cx| {
+                    window.set_window_title(WINDOW_TITLE);
+                    cx.new(|_cx| Summary { text })
+                },
             );
             if let Err(error) = opened {
                 *failure.borrow_mut() = Some(SpikeError::OpenWindow(error.to_string()));

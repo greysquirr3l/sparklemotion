@@ -19,6 +19,12 @@ use gpui::{
 use sparklemotion::adapters::primary::document::HtmlDocument;
 
 /// The theme the three recipes share.
+/// The window's application identifier: on Wayland the compositor's "class",
+/// which is what its window rules match on.
+const APP_ID: &str = "io.github.greysquirr3l.sparklemotion.css-recipes";
+/// The window's title: the toplevel title the compositor shows and matches on.
+const WINDOW_TITLE: &str = "Sparklemotion - CSS Recipes";
+
 const THEME: &str = "\n/* The theme the three recipes share. */\n:root { --brand: #415f91; --surface: #f0f2f8; --tint: #e9eef6; --ink: #1a1c20; }\nhtml, body {\n  margin: 0;\n  font: 15px/1.5 -apple-system, 'Helvetica Neue', sans-serif;\n  color: var(--ink);\n  background: #ffffff;\n}\n";
 
 /// The collapsing header, from the guide.
@@ -131,9 +137,11 @@ fn open(cx: &mut App) -> Result<(), Failed> {
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            app_id: Some(APP_ID.to_string()),
             ..Default::default()
         },
-        |_window, cx| {
+        |window, cx| {
+            window.set_window_title(WINDOW_TITLE);
             let recipes = pages
                 .into_iter()
                 .map(|page| cx.new(|_| page))
@@ -149,6 +157,11 @@ fn open(cx: &mut App) -> Result<(), Failed> {
 }
 
 fn main() -> Result<(), Failed> {
+    // Say which build this is: cargo skips an example whose required features
+    // are off and leaves the previous binary in place, so a stale program can
+    // answer for the current source.
+    eprintln!("[build] sparklemotion {}", env!("SPARKLEMOTION_BUILD"));
+
     let failure: Rc<RefCell<Option<Failed>>> = Rc::new(RefCell::new(None));
     gpui_platform::application().run({
         let failure = Rc::clone(&failure);

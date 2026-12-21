@@ -18,6 +18,11 @@ use gpui::{
 };
 use sparklemotion::adapters::primary::document::{DocumentEvent, HtmlDocument};
 
+/// The window's application identifier: on Wayland the compositor's "class",
+/// which is what its window rules match on.
+const APP_ID: &str = "io.github.greysquirr3l.sparklemotion.hybrid-editor";
+/// The window's title: the toplevel title the compositor shows and matches on.
+const WINDOW_TITLE: &str = "Sparklemotion - Hybrid Editor";
 const PAGE: &str = r##"<!doctype html>
 <html>
 <head>
@@ -198,9 +203,11 @@ fn open(cx: &mut App) -> Result<(), Failed> {
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            app_id: Some(APP_ID.to_string()),
             ..Default::default()
         },
-        |_window, cx| {
+        |window, cx| {
+            window.set_window_title(WINDOW_TITLE);
             let page = cx.new(|_| page);
             let editor = cx.new(Editor::new);
             if let Err(error) = page.update(cx, |page, cx| page.mount("editor", editor.clone(), cx))
@@ -224,6 +231,11 @@ fn open(cx: &mut App) -> Result<(), Failed> {
 }
 
 fn main() -> Result<(), Failed> {
+    // Say which build this is: cargo skips an example whose required features
+    // are off and leaves the previous binary in place, so a stale program can
+    // answer for the current source.
+    eprintln!("[build] sparklemotion {}", env!("SPARKLEMOTION_BUILD"));
+
     let failure: Rc<std::cell::RefCell<Option<Failed>>> = Rc::new(std::cell::RefCell::new(None));
     gpui_platform::application().run({
         let failure = Rc::clone(&failure);

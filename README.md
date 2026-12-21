@@ -27,6 +27,9 @@ the library crate cannot be renamed without changing the expansion with it.
 use gpui::{App, Bounds, WindowBounds, WindowOptions, px, size};
 use sparklemotion::adapters::primary::document::HtmlDocument;
 
+const APP_ID: &str = "io.github.greysquirr3l.sparklemotion";
+const WINDOW_TITLE: &str = "Sparklemotion";
+
 const PAGE: &str = r#"<!doctype html>
 <html>
   <body>
@@ -50,9 +53,13 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                app_id: Some(APP_ID.to_string()),
                 ..Default::default()
             },
-            |_window, cx| cx.new(|_| page),
+            |window, cx| {
+                window.set_window_title(WINDOW_TITLE);
+                cx.new(|_| page)
+            },
         )
         .expect("the window opens");
         cx.activate(true);
@@ -62,6 +69,19 @@ fn main() {
 
 The full example, with native elements around the document and the error handling
 it deserves, is `crates/sparklemotion/examples/document_basic.rs`.
+
+### The class and the title
+
+An app should set both, or the compositor cannot tell one window from another:
+
+* `app_id` is the window's application identifier. On Wayland it is the toplevel
+  `app_id`, which the compositor reports as the window's class (Hyprland shows it
+  as `class:`). Window rules match on it, so `windowrule float, class:^(…)$` only
+  finds a window whose app sets one.
+* The title is the toplevel title, which the compositor shows and matches on.
+
+Both are set when the window is opened: `app_id` goes in `WindowOptions`, and
+the title is set on the window itself.
 
 ## The crate is not published yet
 
@@ -79,6 +99,49 @@ different build of the GPUI family gets types that do not match. The repository
 pins one exact release, `0.3.15`, and `font-kit` is not optional in practice:
 without it GPUI installs a text system that draws no text and the window comes
 up blank. Rust 1.100.1 or newer.
+
+## Building the examples
+
+The examples that lay a document out need the `document` feature, which is off
+by default, and cargo skips an example whose required features are off. It
+leaves the binary it built earlier in place, so a program built from an older
+tree keeps running and looks like the one the current tree would build. A
+stale binary is worse than a missing one, because it answers.
+
+`scripts/build-examples.sh` builds them the way they are meant to be built:
+
+```sh
+scripts/build-examples.sh
+```
+
+It removes the example binaries first, so a missing binary means it was not
+built rather than that it is out of date, and it builds from the workspace,
+where the conformance crate turns the `document` feature on, with every
+feature, so nothing is skipped.
+
+A build from the workspace root does the same thing:
+
+```sh
+cargo build --release --workspace --all-features --examples
+```
+
+and a build scoped to the package does not, because nothing in that package
+turns the feature on:
+
+```sh
+cargo build --release -p sparklemotion --examples
+```
+
+Every example prints the revision it was built from, so a program says which
+build it is:
+
+```
+[build] sparklemotion 3cd59a9-dirty
+```
+
+The stamp is the short hash of the commit, with `-dirty` when the tree had
+uncommitted changes, and `unknown` when the build did not come from a git
+checkout.
 
 ## What is in the repository
 
