@@ -72,7 +72,9 @@ static FORM_SHEET: LazyLock<UserAgentStylesheet> =
 /// view reports (`slots.rs`). Its children are not shown; the view paints there instead. An
 /// element asked to fill a fullscreen window does, above everything (the view's `window.rs`).
 /// Then the top layer (`top_layer.rs`): popovers, modal dialogs and their backdrops, as
-/// Chrome's user-agent sheet styles them. Blitz's own sheet hides every popover with
+/// Chrome's user-agent sheet styles them. The backdrop sits one z-index below its dialog:
+/// at equal z-indices the backdrop, later in DOM order, wins Blitz's hit test and the
+/// dialog ignores every pointer. Blitz's own sheet hides every popover with
 /// `[popover]:not(:popover-open):not(dialog[open])`, whose `:popover-open` never matches, so the
 /// open rule repeats its attribute selectors to outrank it; author rules still win, as an
 /// author origin beats a user-agent one whatever the specificity.
@@ -89,7 +91,7 @@ const SLOTS: &str = "gpui-view{display:block}gpui-view>*{display:none}\
     dialog[data-sparklemotion-modal]{position:fixed;inset:0;margin:auto;z-index:2147483647;\
     max-width:calc(100% - 6px - 2em);max-height:calc(100% - 6px - 2em);overflow:auto}\
     sparklemotion-backdrop{display:block;position:fixed;inset:0;background:rgba(0,0,0,0.1);\
-    z-index:2147483647}";
+    z-index:2147483646}";
 
 static SLOT_SHEET: LazyLock<UserAgentStylesheet> =
     LazyLock::new(|| UserAgentStylesheet::parse(SLOTS));
