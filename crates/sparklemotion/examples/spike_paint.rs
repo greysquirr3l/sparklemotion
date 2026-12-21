@@ -62,6 +62,11 @@ use element::{Kind, PaintSpike, strategy_for};
 use error::SpikeError;
 use glyphs::{FAMILY, GlyphRun, TextAssets, load_font};
 use raster::RasterLayer;
+/// The window's application identifier: on Wayland the compositor's "class",
+/// which is what its window rules match on.
+const APP_ID: &str = "io.github.greysquirr3l.sparklemotion.spike-paint";
+/// The window's title: the toplevel title the compositor shows and matches on.
+const WINDOW_TITLE: &str = "Sparklemotion - Paint Spike";
 use session::Session;
 use surface::SurfaceLayer;
 
@@ -176,9 +181,13 @@ fn main() -> Result<(), SpikeError> {
             let opened = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    app_id: Some(APP_ID.to_string()),
                     ..Default::default()
                 },
-                |_window, cx| cx.new(|_cx| Spike { session }),
+                |window, cx| {
+                    window.set_window_title(WINDOW_TITLE);
+                    cx.new(|_cx| Spike { session })
+                },
             );
             if let Err(error) = opened {
                 *failure.borrow_mut() = Some(SpikeError(format!("open_window: {error}")));

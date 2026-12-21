@@ -20,6 +20,12 @@ use gpui::{
 };
 use sparklemotion::adapters::primary::document::{DocumentEvent, HtmlDocument};
 
+/// The window's application identifier: on Wayland the compositor's "class",
+/// which is what its window rules match on.
+const APP_ID: &str = "io.github.greysquirr3l.sparklemotion.document-basic";
+/// The window's title: the toplevel title the compositor shows and matches on.
+const WINDOW_TITLE: &str = "Sparklemotion - Document";
+
 const PAGE: &str = r#"<!doctype html>
 <html>
 <body>
@@ -191,9 +197,11 @@ fn open(cx: &mut App) -> Result<(), Failed> {
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            app_id: Some(APP_ID.to_string()),
             ..Default::default()
         },
-        |_window, cx| {
+        |window, cx| {
+            window.set_window_title(WINDOW_TITLE);
             let page = cx.new(|_| page);
             cx.new(|cx| {
                 cx.subscribe(&page, |shell: &mut Shell, _, event: &DocumentEvent, cx| {

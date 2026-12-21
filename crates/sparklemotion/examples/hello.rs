@@ -9,6 +9,15 @@ use gpui::{
     rgb, size,
 };
 
+/// The window's application identifier. On Wayland this is the compositor's
+/// "class" (Hyprland reports it as `class:`), which is what window rules match
+/// on, so an app that wants to be matched by the compositor needs one.
+const APP_ID: &str = "io.github.greysquirr3l.sparklemotion";
+
+/// The window's title. On Wayland this is the toplevel title the compositor
+/// shows and matches on.
+const WINDOW_TITLE: &str = "Sparklemotion";
+
 struct Hello {
     text: SharedString,
 }
@@ -53,9 +62,11 @@ fn main() -> Result<(), OpenWindowFailed> {
             let opened = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    app_id: Some(APP_ID.to_string()),
                     ..Default::default()
                 },
-                |_window, cx| {
+                |window, cx| {
+                    window.set_window_title(WINDOW_TITLE);
                     cx.new(|_cx| Hello {
                         text: "Sparklemotion".into(),
                     })

@@ -30,6 +30,11 @@ use sparklemotion::adapters::secondary::engine::{EngineError, EngineOptions};
 use navigation::Target;
 
 /// The page the example opens first.
+/// The window's application identifier: on Wayland the compositor's "class",
+/// which is what its window rules match on.
+const APP_ID: &str = "io.github.greysquirr3l.sparklemotion.pattern-lab";
+/// The window's title: the toplevel title the compositor shows and matches on.
+const WINDOW_TITLE: &str = "Sparklemotion - Pattern Lab";
 const INDEX: &str = "index.html";
 
 /// The directory the Pattern Lab pages live in: the conformance crate's fixtures.
@@ -361,9 +366,11 @@ fn open(cx: &mut App) -> Result<(), Failed> {
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            app_id: Some(APP_ID.to_string()),
             ..Default::default()
         },
-        |_window, cx| {
+        |window, cx| {
+            window.set_window_title(WINDOW_TITLE);
             let page = cx.new(|_| page);
             let shell = cx.new(|_| Shell {
                 page: page.clone(),
