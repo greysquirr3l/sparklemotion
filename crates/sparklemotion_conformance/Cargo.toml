@@ -40,7 +40,7 @@ gpui = { workspace = true, features = ["test-support"] }
 anyhow = "1.0.105"
 # All three are already in Cargo.lock through gpui-pre, so they add no crate to the graph.
 image = { version = "0.25.10", default-features = false, features = ["png"] }
-serde = { version = "1.0.228", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.154"
 # The mirror tool reads Cargo.lock to find the pinned archives and their checksums, and hashes
 # them the way cargo does. Both crates are already in Cargo.lock through gpui-pre's tree, so

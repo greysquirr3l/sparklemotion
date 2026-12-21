@@ -26,4 +26,9 @@ syn = { version = "2", default-features = false, features = ["full", "parsing", 
 cssparser = "=0.38.0"
 
 [dev-dependencies]
-prettyplease = "0.2"
+prettyplease = "0.3"
+# prettyplease 0.3 prints a syn 3 file, and the crate itself parses with syn 2. The snapshots
+# only need the expansion parsed, so the tests parse it with syn 3 and hand that file over.
+# syn 3 is already in Cargo.lock through the tree, and deny.toml warns on duplicate versions
+# rather than refusing them.
+syn3 = { package = "syn", version = "3", default-features = false, features = ["full", "parsing"] }
