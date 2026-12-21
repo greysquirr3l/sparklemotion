@@ -83,15 +83,17 @@ An app should set both, or the compositor cannot tell one window from another:
 Both are set when the window is opened: `app_id` goes in `WindowOptions`, and
 the title is set on the window itself.
 
-## The crate is not published yet
+## Depending on the crate
 
-The library is not on crates.io, so a clone and a path dependency is the way in:
+The library is on crates.io as `sparklemotion` and the macros as
+`sparklemotion_macros`; `0.1.3` is the current release. A clone and a path
+dependency works the same way, and is what the examples here use.
 
 ```toml
 [dependencies]
-sparklemotion = { path = "../sparklemotion/crates/sparklemotion", features = ["document"] }
+sparklemotion = { version = "0.1.3", features = ["document"] }
 gpui = { package = "gpui-pre", version = "=0.3.15" }
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15", features = ["font-kit"] }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15", features = ["font-kit", "wayland"] }
 ```
 
 GPUI has to be the same GPUI: the library hands out GPUI types, so an app on a
@@ -99,6 +101,15 @@ different build of the GPUI family gets types that do not match. The repository
 pins one exact release, `0.3.15`, and `font-kit` is not optional in practice:
 without it GPUI installs a text system that draws no text and the window comes
 up blank. Rust 1.100.1 or newer.
+
+On Linux `wayland` is not optional either. `gpui-pre-platform` declares its
+Linux backend with default features off, so an app that asks for `font-kit`
+alone has no display library mapped into the process: it starts, says GPUI will
+draw no text, and no window ever appears. `wayland` brings the backend and,
+through `gpui_wgpu`, the Linux text system; `x11` is the other backend. The
+library does not depend on `gpui-pre-platform` — the app declares it — so the
+backend is the app's to choose, and the workspace here enables `wayland` for
+the examples and the tests.
 
 ## Building the examples
 

@@ -10,7 +10,38 @@ depends on the macro crate: a release of one is a release of both.
 
 ## Unreleased
 
-Dependency updates. The library's API and behaviour are unchanged.
+A window opens on Linux, every window now has a compositor class and a
+title, and the dependency tree moved. The library's API is unchanged.
+
+### Added
+
+- Every program that opens a window sets an application id and a title. The
+  app id goes in `WindowOptions` and the title is set on the window itself.
+  On Wayland the app id is the toplevel `app_id`, which the compositor
+  reports as the window's class (Hyprland shows it as `class:`), so a window
+  rule can match one program. Each example carries an app id of its own.
+- A build script stamps the package with the revision it was built from: the
+  short hash of the commit, `-dirty` when the tree had uncommitted changes,
+  and `unknown` outside a git checkout. An example prints the stamp when it
+  starts, so it says which build it is.
+
+### Fixed
+
+- An app built from this workspace started on Linux, printed that GPUI would
+  draw no text, and sat with no window at all. `gpui-pre-platform` declares
+  its Linux backend with default features off, so gpui-pre-linux's own
+  defaults, the wayland and the x11 backends, were dropped with them, and the
+  workspace enabled only `font-kit`, which forwards to macOS and does nothing
+  on Linux. The workspace manifest now enables `wayland`, which brings the
+  backend and, through `gpui_wgpu`, the Linux text system. The tests are
+  unaffected: they render through `gpui_platform::current_headless_renderer`,
+  which is a wgpu path and never touches a display.
+- Cargo skips an example whose required features are off and leaves the binary
+  it built earlier in place, so a program built from an older tree kept
+  running and answered for the current source. `scripts/build-examples.sh`
+  removes the old binaries first and builds from the workspace, where the
+  conformance crate turns the `document` feature on, with every feature, so a
+  missing binary means it was not built rather than that it is out of date.
 
 ### Changed
 
