@@ -100,6 +100,49 @@ pins one exact release, `0.3.15`, and `font-kit` is not optional in practice:
 without it GPUI installs a text system that draws no text and the window comes
 up blank. Rust 1.100.1 or newer.
 
+## Building the examples
+
+The examples that lay a document out need the `document` feature, which is off
+by default, and cargo skips an example whose required features are off. It
+leaves the binary it built earlier in place, so a program built from an older
+tree keeps running and looks like the one the current tree would build. A
+stale binary is worse than a missing one, because it answers.
+
+`scripts/build-examples.sh` builds them the way they are meant to be built:
+
+```sh
+scripts/build-examples.sh
+```
+
+It removes the example binaries first, so a missing binary means it was not
+built rather than that it is out of date, and it builds from the workspace,
+where the conformance crate turns the `document` feature on, with every
+feature, so nothing is skipped.
+
+A build from the workspace root does the same thing:
+
+```sh
+cargo build --release --workspace --all-features --examples
+```
+
+and a build scoped to the package does not, because nothing in that package
+turns the feature on:
+
+```sh
+cargo build --release -p sparklemotion --examples
+```
+
+Every example prints the revision it was built from, so a program says which
+build it is:
+
+```
+[build] sparklemotion 3cd59a9-dirty
+```
+
+The stamp is the short hash of the commit, with `-dirty` when the tree had
+uncommitted changes, and `unknown` when the build did not come from a git
+checkout.
+
 ## What is in the repository
 
 | Path | What it is |

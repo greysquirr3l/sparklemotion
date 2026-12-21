@@ -156,6 +156,11 @@ fn build_session(
 }
 
 fn main() -> Result<(), SpikeError> {
+    // Say which build this is: cargo skips an example whose required features
+    // are off and leaves the previous binary in place, so a stale program can
+    // answer for the current source.
+    eprintln!("[build] sparklemotion {}", env!("SPARKLEMOTION_BUILD"));
+
     let (config, font_path) = Config::from_args()?;
     let failure: Rc<RefCell<Option<SpikeError>>> = Rc::new(RefCell::new(None));
 

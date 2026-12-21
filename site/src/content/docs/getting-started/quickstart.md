@@ -8,6 +8,12 @@ The example lives in the repository as
 `crates/sparklemotion/examples/document_basic.rs`. The Rust is the same, with a simpler page and
 shorter styling.
 
+The examples need the `document` feature, which is off by default. Cargo skips
+an example whose required features are off and leaves the binary it built
+earlier in place, so build them with `scripts/build-examples.sh`, or with
+`cargo build --release --workspace --all-features --examples`. Every example
+prints the revision it was built from, so it says which build it is.
+
 ```rust
 use std::cell::RefCell;
 use std::fmt;

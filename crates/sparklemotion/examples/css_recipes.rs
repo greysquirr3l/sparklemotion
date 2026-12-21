@@ -157,6 +157,11 @@ fn open(cx: &mut App) -> Result<(), Failed> {
 }
 
 fn main() -> Result<(), Failed> {
+    // Say which build this is: cargo skips an example whose required features
+    // are off and leaves the previous binary in place, so a stale program can
+    // answer for the current source.
+    eprintln!("[build] sparklemotion {}", env!("SPARKLEMOTION_BUILD"));
+
     let failure: Rc<RefCell<Option<Failed>>> = Rc::new(RefCell::new(None));
     gpui_platform::application().run({
         let failure = Rc::clone(&failure);
