@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 760" width="760" height="760" role="img" aria-labelledby="t d">
+<title id="t">SparkleMotion mark</title>
+<desc id="d">An S formed by two orange chevrons and two blue swooshes, crossed by a comet of streaks ending in a bright star.</desc>
+<defs>
+  <linearGradient id="orange" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#FF8A2A"/><stop offset=".55" stop-color="#E8622C"/><stop offset="1" stop-color="#C9502F"/>
+  </linearGradient>
+  <linearGradient id="swoosh" x1="0" y1="1" x2="1" y2="0">
+    <stop offset="0" stop-color="#5B5FE0"/><stop offset=".5" stop-color="#3F86EA"/><stop offset="1" stop-color="#27C6EA"/>
+  </linearGradient>
+  <linearGradient id="swoosh2" gradientUnits="userSpaceOnUse" x1="218" y1="718" x2="520" y2="520">
+    <stop offset="0" stop-color="#6E62EE"/><stop offset=".6" stop-color="#5E70EE"/><stop offset="1" stop-color="#4C80EC"/>
+  </linearGradient>
+  <linearGradient id="hl" gradientUnits="userSpaceOnUse" x1="222" y1="521" x2="498" y2="246">
+    <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#EAFBFF" stop-opacity=".95"/><stop offset="1" stop-color="#BDF4FF" stop-opacity=".9"/>
+  </linearGradient>
+  <linearGradient id="blade" gradientUnits="userSpaceOnUse" x1="35" y1="703" x2="590" y2="150">
+    <stop offset="0" stop-color="#6A5CEA"/><stop offset=".45" stop-color="#4C86F0"/><stop offset=".8" stop-color="#2BC4EA"/><stop offset="1" stop-color="#8FF0FF"/>
+  </linearGradient>
+  <linearGradient id="blade2" gradientUnits="userSpaceOnUse" x1="120" y1="600" x2="520" y2="190">
+    <stop offset="0" stop-color="#6A5CEA"/><stop offset=".6" stop-color="#4A86F0"/><stop offset="1" stop-color="#35CBEF"/>
+  </linearGradient>
+  <linearGradient id="sheen" gradientUnits="userSpaceOnUse" x1="-200" y1="0" x2="0" y2="0">
+    <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    <animateTransform attributeName="gradientTransform" type="translate" values="0 0; 1000 0" dur="5.5s" begin="2.4s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines=".45 0 .25 1"/>
+  </linearGradient>
+  <!-- glows are many-stop radial gradients with an eased falloff: no blur filter, no banding -->
+  <radialGradient id="glowBlue">
+    <stop offset="0" stop-color="#6FE3FF" stop-opacity=".62"/><stop offset=".12" stop-color="#5BD0FF" stop-opacity=".46"/>
+    <stop offset=".28" stop-color="#3FA8F5" stop-opacity=".25"/><stop offset=".48" stop-color="#3A7CF0" stop-opacity=".10"/>
+    <stop offset=".72" stop-color="#4A66E8" stop-opacity=".03"/><stop offset="1" stop-color="#4A66E8" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="glowViolet">
+    <stop offset="0" stop-color="#8C86FF" stop-opacity=".45"/><stop offset=".25" stop-color="#6F72F5" stop-opacity=".22"/>
+    <stop offset=".55" stop-color="#5A66EE" stop-opacity=".07"/><stop offset="1" stop-color="#5A66EE" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="glowWhite">
+    <stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".3" stop-color="#CFF4FF" stop-opacity=".35"/>
+    <stop offset=".65" stop-color="#7FD8FF" stop-opacity=".08"/><stop offset="1" stop-color="#7FD8FF" stop-opacity="0"/>
+  </radialGradient>
+  <clipPath id="reveal"><rect x="-40" y="-40" width="840" height="840"><animate attributeName="x" from="-880" to="-40" dur="1.1s" begin="0.35s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines=".2 .7 .2 1"/></rect></clipPath>
+  <style>
+    .tw{transform-box:fill-box;transform-origin:center;animation:tw 3.2s ease-in-out infinite;opacity:0}
+    .tw.a{animation-delay:1.2s} .tw.b{animation-delay:1.9s;animation-duration:3.8s} .tw.c{animation-delay:2.6s;animation-duration:2.9s}
+    .tw.d{animation-delay:1.5s;animation-duration:4.2s} .tw.e{animation-delay:3.1s}
+    @keyframes tw{0%{opacity:0;transform:scale(.2) rotate(-20deg)}18%{opacity:1;transform:scale(1) rotate(0)}38%{opacity:.85;transform:scale(.88) rotate(6deg)}60%{opacity:1;transform:scale(1.05) rotate(0)}100%{opacity:0;transform:scale(.2) rotate(20deg)}}
+    .chev{opacity:0;animation:in .8s cubic-bezier(.2,.7,.2,1) forwards}
+    .c1{animation-delay:.05s;--dx:-40px;--dy:20px} .c2{animation-delay:.2s;--dx:40px;--dy:-20px}
+    .sw{opacity:0;animation:in .9s cubic-bezier(.2,.7,.2,1) forwards} .s1{animation-delay:.3s;--dx:-30px;--dy:30px} .s2{animation-delay:.45s;--dx:30px;--dy:-30px}
+    @keyframes in{from{opacity:0;transform:translate(var(--dx),var(--dy))}to{opacity:1;transform:none}}
+    .pulse{transform-box:fill-box;transform-origin:center;opacity:0;animation:glow 3.6s ease-in-out 1.2s infinite}
+    @keyframes glow{0%{opacity:.0;transform:scale(.85)}20%{opacity:1;transform:scale(1)}55%{opacity:.7;transform:scale(.94)}100%{opacity:0;transform:scale(.85)}}
+    .core{transform-box:fill-box;transform-origin:center;animation:core 3.6s ease-in-out 1.2s infinite}
+    @keyframes core{0%,100%{transform:scale(1) rotate(0)}50%{transform:scale(1.06) rotate(8deg)}}
+    @media (prefers-reduced-motion:reduce){
+      *{animation:none!important} .chev,.sw,.pulse{opacity:1!important} .tw{opacity:1!important}
+      animate,animateTransform{display:none}
+    }
+  </style>
+</defs>
+
+<!-- orange chevrons: the S's turns -->
+<g id="chevrons" stroke-linejoin="round">
+  <g class="chev c1"><path id="chev" fill="url(#orange)" d="M212,168 L66,258 Q30,300 66,342 L206,442 L242,394 L86,308 L214,226Z"/>
+    <path fill="#FFB04A" opacity=".35" d="M212,168 L86,308 L214,226Z"/></g>
+  <g class="chev c2"><use href="#chev" transform="rotate(180 350 390)"/>
+    <path fill="#FFB04A" opacity=".35" d="M488,612 L614,472 L486,554Z"/></g>
+</g>
+
+<!-- blue swooshes -->
+<g id="swooshes">
+  <g class="sw s1" fill="url(#swoosh)"><path id="sw" d="M86,308 L194,208 Q300,168 374,132 Q440,100 483,62 Q452,150 392,204 L336,258 L332,226 Q246,236 192,278Z"/>
+    <path fill="#fff" opacity=".10" d="M194,208 Q300,168 374,132 Q440,100 483,62 Q420,128 330,172 Q250,196 194,208Z"/></g>
+  <g class="sw s2" fill="url(#swoosh2)"><use href="#sw" transform="rotate(180 350 390)"/></g>
+</g>
+
+<!-- ambient glows -->
+<ellipse class="pulse" cx="280" cy="333" rx="150" ry="150" fill="url(#glowViolet)"/>
+<ellipse class="pulse" cx="425" cy="450" rx="130" ry="130" fill="url(#glowViolet)" style="animation-delay:2s"/>
+
+<!-- comet streaks, revealed along the diagonal -->
+<g clip-path="url(#reveal)">
+  <path fill="url(#blade)" d="M35,703 C150,520 330,330 566,172 C500,260 400,330 300,430 C200,540 110,630 35,703Z"/>
+  <path fill="url(#blade2)" d="M120,566 C230,420 360,290 500,192 C420,290 340,360 260,440 C210,490 160,530 120,566Z"/>
+  <path fill="url(#blade2)" d="M185,607 C300,500 440,350 550,246 C500,340 430,420 340,500 C290,540 240,575 185,607Z"/>
+  <path fill="url(#hl)" d="M222,521 C320,440 420,340 498,246 C440,330 380,400 320,446 C280,478 250,500 222,521Z"/>
+  <path fill="url(#sheen)" opacity=".7" d="M35,703 C150,520 330,330 566,172 C500,260 400,330 300,430 C200,540 110,630 35,703Z"/>
+</g>
+
+<!-- star glow + stars -->
+<circle class="pulse" cx="592" cy="152" r="170" fill="url(#glowBlue)"/>
+<circle class="pulse" cx="280" cy="333" r="70" fill="url(#glowWhite)" style="animation-delay:1.6s"/>
+<circle class="pulse" cx="425" cy="450" r="62" fill="url(#glowWhite)" style="animation-delay:2.4s"/>
+<g class="core"><path d="M592.0,39.0 Q595.8,142.8 635.8,108.2 Q601.2,148.2 705.0,152.0 Q601.2,155.8 635.8,195.8 Q595.8,161.2 592.0,265.0 Q588.2,161.2 548.2,195.8 Q582.8,155.8 479.0,152.0 Q582.8,148.2 548.2,108.2 Q588.2,142.8 592.0,39.0Z" fill="#3CBDF0"/><path d="M592.0,39.0 Q595.8,142.8 635.8,108.2 Q601.2,148.2 705.0,152.0 Q601.2,155.8 635.8,195.8 Q595.8,161.2 592.0,265.0 Q588.2,161.2 548.2,195.8 Q582.8,155.8 479.0,152.0 Q582.8,148.2 548.2,108.2 Q588.2,142.8 592.0,39.0Z" fill="url(#glowWhite)" opacity=".5"/><path d="M592.0,100.0 Q598.6,145.4 644.0,152.0 Q598.6,158.6 592.0,204.0 Q585.4,158.6 540.0,152.0 Q585.4,145.4 592.0,100.0Z" fill="#fff"/><circle cx="592" cy="152" r="20" fill="#fff"/></g>
+<path class="tw a" d="M280.0,277.0 Q284.0,329.0 336.0,333.0 Q284.0,337.0 280.0,389.0 Q276.0,337.0 224.0,333.0 Q276.0,329.0 280.0,277.0Z" fill="#fff"/>
+<path class="tw d" d="M425.0,404.0 Q428.3,446.7 471.0,450.0 Q428.3,453.3 425.0,496.0 Q421.7,453.3 379.0,450.0 Q421.7,446.7 425.0,404.0Z" fill="#fff"/>
+<path class="tw b" d="M570.0,281.0 Q572.3,310.7 602.0,313.0 Q572.3,315.3 570.0,345.0 Q567.7,315.3 538.0,313.0 Q567.7,310.7 570.0,281.0Z" fill="#34B4E4"/>
+<path class="tw c" d="M450.0,167.0 Q451.3,183.7 468.0,185.0 Q451.3,186.3 450.0,203.0 Q448.7,186.3 432.0,185.0 Q448.7,183.7 450.0,167.0Z" fill="#34B4E4"/>
+<path class="tw e" d="M122.0,451.0 Q123.8,475.2 148.0,477.0 Q123.8,478.8 122.0,503.0 Q120.2,478.8 96.0,477.0 Q120.2,475.2 122.0,451.0Z" fill="#6D6BE6"/>
+</svg>

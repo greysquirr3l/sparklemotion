@@ -1,5 +1,7 @@
 # Sparklemotion
 
+![Sparklemotion](assets/sparklemotion.png)
+
 Desktop UI for Rust, from HTML and CSS, painted by GPUI.
 
 There are two ways to write the interface, and an app can mix them.

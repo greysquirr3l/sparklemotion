@@ -192,3 +192,4 @@ pnpm-debug.log*
 .direnv/
 .envrc
 target
+assets/sparklemotion_raw.jpeg
