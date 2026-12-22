@@ -1,6 +1,7 @@
 # Sparklemotion
 
-![Sparklemotion](assets/sparklemotion.png)
+<img src="https://raw.githubusercontent.com/greysquirr3l/sparklemotion/refs/heads/main/assets/hero-mark.svg" alt="Sparklemotion logo" width="128" height="128"></img>
+<a href="https://github.com/greysquirr3l/sparklemotion">GitHub</a> | <a href="https://crates.io/crates/sparklemotion">crates.io</a> | <a href="https://docs.rs/sparklemotion">docs.rs</a>
 
 Desktop UI for Rust, from HTML and CSS, painted by GPUI.
 
