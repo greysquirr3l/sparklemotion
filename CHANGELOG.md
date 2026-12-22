@@ -42,6 +42,12 @@ title, and the dependency tree moved. The library's API is unchanged.
   removes the old binaries first and builds from the workspace, where the
   conformance crate turns the `document` feature on, with every feature, so a
   missing binary means it was not built rather than that it is out of date.
+- A modal dialog ignored every pointer. The top-layer backdrop carried
+  the same z-index as its dialog and was inserted after it, so Blitz's
+  hit test resolved every point over the dialog to the backdrop. The
+  backdrop now sits one z-index below its dialog, so the dialog takes
+  the hits and paints above the backdrop, and the backdrop still blocks
+  the page beneath.
 
 ### Changed
 
