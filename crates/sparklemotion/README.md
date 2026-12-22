@@ -3,8 +3,8 @@
 Render desktop UI with GPUI, either from native elements written with an
 HTML-like macro or from standards-based HTML and CSS documents.
 
-This is the crate behind Sparklemotion. It is not on crates.io yet: it lives in
-the repository, so a clone and a path dependency is the way in.
+This is the crate behind Sparklemotion. It is on crates.io as `sparklemotion`,
+and a clone with a path dependency works the same way.
 
 ```toml
 [dependencies]
