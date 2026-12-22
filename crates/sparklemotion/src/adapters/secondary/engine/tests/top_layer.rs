@@ -121,6 +121,53 @@ fn window_a_modal_dialog_has_a_backdrop_and_closes_on_escape() {
 }
 
 #[test]
+fn window_a_modal_dialog_takes_its_hits_and_its_backdrop_blocks_the_page() {
+    use crate::domain::geometry::{Point, Px};
+    let mut doc = page(
+        "<style>body { margin: 0 } main { height: 100vh } dialog { width: 200px; height: 120px }</style>\
+         <main id=main>page</main><dialog id=d><p id=inside>Sure?</p></dialog>",
+    );
+    let dialog = by_id(&doc, "d");
+    let main = by_id(&doc, "main");
+    doc.show_modal(dialog).expect("opens");
+    doc.resolve(0.0).expect("resolves");
+    let layer = doc.top_layer();
+    assert_eq!(layer.len(), 2, "backdrop, then dialog");
+    let backdrop = layer.first().copied().expect("backdrop");
+    assert_eq!(layer.last(), Some(&dialog));
+
+    let inside = rect(&doc, "inside");
+    let point = Point::new(
+        Px(inside.origin.x.0 + inside.size.width.0 / 2.0),
+        Px(inside.origin.y.0 + inside.size.height.0 / 2.0),
+    );
+    let hit = doc.node_at_point(point).expect("hits").expect("a node");
+    let mut current = Some(hit);
+    let mut in_dialog = false;
+    while let Some(node) = current {
+        if node == dialog {
+            in_dialog = true;
+            break;
+        }
+        current = doc.parent_element(node);
+    }
+    assert!(
+        in_dialog,
+        "a point inside the dialog hits it or a descendant, got {hit:?}"
+    );
+
+    let hit = doc
+        .node_at_point(Point::new(Px(4.0), Px(4.0)))
+        .expect("hits")
+        .expect("a node");
+    assert_eq!(
+        hit, backdrop,
+        "outside the dialog the backdrop takes the hit"
+    );
+    assert_ne!(hit, main, "the page underneath stays blocked");
+}
+
+#[test]
 fn window_the_top_layer_paints_after_everything_else() {
     use crate::domain::item::DisplayItem;
     let mut doc = page(
