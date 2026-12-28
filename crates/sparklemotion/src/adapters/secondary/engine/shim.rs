@@ -41,7 +41,7 @@ static REGISTRATIONS: LazyLock<UserAgentStylesheet> =
 /// Form controls Blitz leaves unstyled: a `<select>` gets the box of a field and shows its
 /// selected option's label, which the document view keeps in `data-sparklemotion-label`. The rest is
 /// Chrome's own user-agent sheet: the frame of a text control, the size of a check box, radio
-/// button and slider, and the margins around them.
+/// button and slider, the margins around them, and the border box of a button.
 ///
 /// The margins leave out the bottom one. Chrome lines a control up with the line's baseline by
 /// the bottom edge of its box, and Blitz by the bottom edge of its margin box, so a bottom
@@ -59,6 +59,7 @@ const FORMS: &str = "select{display:inline-block;box-sizing:border-box;min-width
     background:none;box-sizing:border-box}\
     input[type=range]{width:129px;height:16px;margin:2px 2px 0 2px;border:0;padding:0;\
     background:none}\
+    button,input[type=button],input[type=submit],input[type=reset]{box-sizing:border-box}\
     input,textarea,select,button{font:400 13.3333px Arial}\
     input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):\
     not([type=submit]):not([type=reset]):not([type=file]):not([type=image]){\

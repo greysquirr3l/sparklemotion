@@ -309,3 +309,67 @@ fn the_engines_own_alignment_is_not_the_authors_own() {
         "an alignment of the author's own is left alone",
     );
 }
+
+/// Chrome's own sheet gives a button, and the button flavours of an input, a border box: a
+/// height or width the author sets is the border box, so the padding and the border fit
+/// inside it. Blitz's sheet gives them a border and a padding but no border box, so a
+/// button came out four pixels taller and wider than Chrome's.
+#[test]
+fn the_user_agent_sheet_gives_a_button_its_border_box() {
+    let doc = page(
+        "<body><button id=b>first</button>\
+         <input id=i type=button value=second>\
+         <input id=s type=submit value=third>\
+         <input id=r type=reset value=fourth></body>",
+        "button,input{display:block;height:20px;width:60px}",
+    );
+    for id in ["b", "i", "s", "r"] {
+        assert_eq!(
+            style(&doc, id, "box-sizing"),
+            "border-box",
+            "{id} is a border box, as Chrome's sheet has it",
+        );
+        assert_eq!(rect(&doc, id).size.height.0, 20.0, "{id} is 20 pixels tall");
+        assert_eq!(rect(&doc, id).size.width.0, 60.0, "{id} is 60 pixels wide");
+    }
+}
+
+/// A button whose width is the whole line still fits inside it: the padding and the border
+/// are inside the border box, so the button does not overflow the page it sits in.
+#[test]
+fn a_button_whose_width_is_the_line_fits_inside_it() {
+    let doc = page(
+        "<body><div id=line><button id=b>first</button></div></body>",
+        "button{width:100%;padding:4px;border:2px solid black}",
+    );
+    let line = rect(&doc, "line");
+    let button = rect(&doc, "b");
+    assert_eq!(button.size.width.0, line.size.width.0, "the button is the line wide");
+    assert!(
+        button.origin.x.0 + button.size.width.0 <= line.origin.x.0 + line.size.width.0 + 0.01,
+        "the button stays inside the line",
+    );
+}
+
+/// Chrome's sheet gives a button the small form font, not the page's. The engine's font
+/// size lands on the 1/64 pixel grid the cascade works in, so it reads a hair under the
+/// 13.3333 pixels Chrome writes, which is too little to see.
+#[test]
+fn the_user_agent_sheet_gives_a_button_the_form_font() {
+    let doc = page(
+        "<body><button id=b>first</button><input id=i type=button value=second></body>",
+        "",
+    );
+    for id in ["b", "i"] {
+        let size = style(&doc, id, "font-size");
+        let size = size
+            .strip_suffix("px")
+            .and_then(|n| n.parse::<f32>().ok())
+            .unwrap_or_else(|| panic!("{id} has a font size in pixels, not {size}"));
+        assert!(
+            (size - 13.3333).abs() < 0.01,
+            "{id} has the form font, not {size}",
+        );
+    }
+}
+
