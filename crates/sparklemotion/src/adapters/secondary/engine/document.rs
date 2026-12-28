@@ -387,7 +387,16 @@ impl EngineDocument {
             ..DocumentConfig::default()
         };
         if shim.is_some() {
-            config.ua_stylesheets = user_agent_sheets(quirks_mode == QuirksMode::Quirks);
+            // A document is in quirks mode only when the rules are on, so without them every
+            // document is a standards-mode document and gets the standards-mode sheet alone.
+            #[cfg(feature = "quirks-mode")]
+            {
+                config.ua_stylesheets = user_agent_sheets(quirks_mode == QuirksMode::Quirks);
+            }
+            #[cfg(not(feature = "quirks-mode"))]
+            {
+                config.ua_stylesheets = user_agent_sheets(false);
+            }
         }
         let (doc, size) = contain("parse", || {
             let doc = HtmlDocument::from_html(&source, config);

@@ -11,10 +11,11 @@
 # crate from outside the workspace, where the patch does not apply, so Blitz
 # comes from the registry and the build is the one a crates.io user gets.
 #
-# The features it builds are every feature the crate has except quirks-mode,
-# which is the one that needs the patched Blitz. The rules are off by default
-# for exactly that reason (see crates/sparklemotion/Cargo.toml), so the
-# published crate compiles and lays every document out by the CSS rules alone.
+# The features it builds are every feature the crate has except the two that
+# need a patched dependency: quirks-mode needs the patched Blitz, and
+# chrome-font-metrics needs the patched Parley engine. Both are off by default
+# for exactly that reason (see crates/sparklemotion/Cargo.toml), so the published
+# crate compiles and lays every document out by the CSS rules alone.
 #
 # It is a shell script because it has to work in the release workflow before
 # anything is uploaded, and there the crate cannot be packaged yet: the macro
@@ -31,10 +32,10 @@ if [ ! -f "$crate/Cargo.toml" ]; then
 fi
 
 # Every feature the crate has, except the ones that are off by default and the
-# one that needs the patched Blitz.
+# two that need a patched dependency.
 features=$(sed -n '/^\[features\]/,/^\[/p' "$crate/Cargo.toml" \
     | sed -n 's/^\([a-z0-9-]*\) = \[.*/\1/p' \
-    | grep -v -e '^default$' -e '^quirks-mode$' \
+    | grep -v -e '^default$' -e '^quirks-mode$' -e '^chrome-font-metrics$' \
     | sed 's/.*/"&"/' \
     | paste -sd, -)
 
