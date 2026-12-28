@@ -2,9 +2,10 @@
 //!
 //! Parley lays text out in device pixels (`layout.scale()`), and a run knows its font, size,
 //! baseline and glyphs. Each Parley run becomes one [`GlyphRunItem`] in CSS pixels, with the
-//! glyph ids and pen positions relative to the run's baseline origin. The colour, text shadows
-//! and decorations come from the element the run belongs to (its brush id), not from the
-//! inline root that owns the layout.
+//! glyph ids and pen positions relative to the run's baseline origin. The colour and the text
+//! shadows come from the element the run belongs to (its brush id), not from the inline root
+//! that owns the layout. The decorations come from that element and from the ancestors whose
+//! boxes cover the text.
 //!
 //! Inline-element backgrounds are drawn here too, run by run, as Blitz does: a run's box is its
 //! advance wide and its font's ascent plus descent tall.
@@ -16,6 +17,7 @@ use std::sync::Arc;
 use blitz_dom::node::TextBrush;
 use blitz_dom::{BaseDocument, NodeId};
 use parley::{Layout, PositionedLayoutItem};
+use style::computed_values::position::T as Position;
 use style::computed_values::text_decoration_style::T as DecorationStyle;
 use style::values::computed::{Length, LengthPercentage, TextDecorationLength, TextDecorationLine};
 use style::values::generics::text::GenericTextDecorationLength;
@@ -128,7 +130,10 @@ fn run_style(
         })
         .collect();
     // `text-decoration-*` does not inherit; a decoration on an ancestor box covers the text of
-    // its descendants, so walk up to the inline root collecting the boxes that set one.
+    // its descendants, so walk up from the run's element collecting the boxes that set one. The
+    // walk goes past the inline root, because the decoration of the block that holds the text
+    // covers it as well, and it stops at an out-of-flow box, because the text inside an
+    // out-of-flow box does not take the decorations of the ancestors above it.
     let drawn = TextDecorationLine::UNDERLINE
         | TextDecorationLine::OVERLINE
         | TextDecorationLine::LINE_THROUGH;
@@ -155,12 +160,15 @@ fn run_style(
                     underline_offset: s.get_inherited_text().text_underline_offset.non_auto(),
                 });
             }
-        }
-        if n.id == root {
-            break;
+            if matches!(s.clone_position(), Position::Absolute | Position::Fixed) {
+                break;
+            }
         }
         at = n.parent;
     }
+    // The decorations are painted in the order they are collected, so the outermost one goes
+    // first and the element's own decoration ends up on top of it, as it does in Chrome.
+    decorations.reverse();
     Some(RunStyle {
         color: color::rgba(&current),
         background,

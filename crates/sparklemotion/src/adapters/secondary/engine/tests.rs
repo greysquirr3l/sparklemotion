@@ -6,6 +6,7 @@
 
 mod cascade;
 mod css_properties;
+mod decorations;
 mod form_fields;
 pub(in crate::adapters::secondary::engine) mod hardening;
 mod horizontal_scroll;
