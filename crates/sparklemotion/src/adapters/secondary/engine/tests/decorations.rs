@@ -80,17 +80,17 @@ fn a_decoration_reaches_the_text_of_a_table_cell() {
 }
 
 #[test]
-fn in_quirks_mode_a_decoration_does_not_reach_the_text_of_a_table_cell() {
-    // In quirks mode a decoration does not propagate into a table (the quirks standard, §3.11),
-    // so the text in the cell takes no decoration from the boxes above the table.
+fn a_decoration_reaches_the_text_of_a_table_cell_in_quirks_mode_too() {
+    // Chrome propagates a decoration into a table in quirks mode as well, so the quirks
+    // standard's §3.11 is not a rule Chrome applies.
     let doc = page(
         "<body><table><tr><td>Text</td></tr></table></body>",
         "body{text-decoration:underline}",
     );
-    let decorations = decorations(&doc).expect("a run of text");
-    assert!(
-        decorations.is_empty(),
-        "the text in the cell takes no decoration: {decorations:?}"
+    assert_eq!(
+        lines(&doc),
+        [DecorationLine::Underline],
+        "the decoration of the body covers the text in the cell"
     );
 }
 

@@ -128,8 +128,6 @@ pub(super) struct Ctx<'a> {
     diag: Diagnostics,
     /// The device pixel ratio of the viewport.
     scale: f32,
-    /// Whether the document is in quirks mode, which changes how a decoration propagates.
-    quirks: bool,
     /// The element whose background colour went to the canvas instead of its own box.
     canvas_source: Option<blitz_dom::NodeId>,
     /// Elements whose CSS says `background-clip: text`, which the style engine drops.
@@ -365,7 +363,6 @@ impl EngineDocument {
                 resources: Resources::new(image_budget, &self.blobs),
                 diag: Diagnostics::default(),
                 scale: doc.viewport().scale(),
-                quirks: self.in_quirks_mode(),
                 canvas_source: None,
                 clip_text: clip_text::elements(doc, clip_source),
                 spatial: vec![SpatialNode::root(
