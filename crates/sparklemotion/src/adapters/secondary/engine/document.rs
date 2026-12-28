@@ -840,6 +840,19 @@ impl EngineDocument {
         self.quirks_mode
     }
 
+    /// Whether the document is in quirks mode, which the quirks-mode rules apply to.
+    ///
+    /// A document without the rules on is laid out by the CSS rules alone, so it is never in
+    /// quirks mode.
+    #[must_use]
+    pub fn in_quirks_mode(&self) -> bool {
+        #[cfg(feature = "quirks-mode")]
+        let quirks = self.quirks_mode == QuirksMode::Quirks;
+        #[cfg(not(feature = "quirks-mode"))]
+        let quirks = false;
+        quirks
+    }
+
     /// Sets whether the quirks-mode rules that fill the viewport apply to this document.
     ///
     /// The rules (the quirks standard, §3.6 and §3.7) fill the viewport. A document laid

@@ -15,7 +15,7 @@ use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
 use blitz_dom::node::TextBrush;
-use blitz_dom::{BaseDocument, NodeId};
+use blitz_dom::{BaseDocument, Node, NodeId, local_name};
 use parley::{Layout, PositionedLayoutItem};
 use style::computed_values::position::T as Position;
 use style::computed_values::text_decoration_style::T as DecorationStyle;
@@ -104,6 +104,7 @@ fn run_style(
     id: NodeId,
     root: NodeId,
     clips_to_text: bool,
+    quirks: bool,
 ) -> Option<RunStyle> {
     let node = doc.get_node(id)?;
     let style = node.primary_styles()?;
@@ -137,6 +138,9 @@ fn run_style(
     let drawn = TextDecorationLine::UNDERLINE
         | TextDecorationLine::OVERLINE
         | TextDecorationLine::LINE_THROUGH;
+    // In quirks mode a decoration does not propagate into a table (the quirks standard,
+    // §3.11): the table's own decoration still covers its text, but the decorations of the
+    // boxes above it do not, so the walk stops at a table.
     let mut decorations = Vec::new();
     let mut at = Some(id);
     let mut steps = 0_u32;
@@ -163,6 +167,9 @@ fn run_style(
             if matches!(s.clone_position(), Position::Absolute | Position::Fixed) {
                 break;
             }
+            if quirks && is_table(n) {
+                break;
+            }
         }
         at = n.parent;
     }
@@ -175,6 +182,16 @@ fn run_style(
         shadows,
         decorations,
     })
+}
+
+/// Whether the node is a table element.
+///
+/// A decoration does not propagate into a table in quirks mode, so the walk that collects the
+/// decorations of the ancestors stops at one.
+fn is_table(node: &Node) -> bool {
+    node.data
+        .downcast_element()
+        .is_some_and(|element| element.name.local == local_name!("table"))
 }
 
 fn thickness(spec: &TextDecorationLength, from_font: f32, font_size: f32) -> f32 {
@@ -227,7 +244,7 @@ pub(super) fn emit_layout(
                 Entry::Occupied(e) => e.into_mut(),
                 Entry::Vacant(v) => {
                     let clips = ctx.clip_text.contains_key(&owner);
-                    let made = run_style(doc, &mut ctx.diag, owner, root, clips);
+                    let made = run_style(doc, &mut ctx.diag, owner, root, clips, ctx.quirks);
                     if let Some(s) = &made {
                         ctx.charge(s.shadows.len());
                     }
