@@ -526,6 +526,7 @@ fn collect_table_cells(
     first_cell_border: &mut Option<ServoArc<Border>>,
     percent_columns: &mut Vec<(u16, f32, f32)>,
 ) {
+    let quirks = doc.quirks_mode();
     let node = &mut doc.nodes[node_id];
 
     if !node.is_element() {
@@ -633,6 +634,29 @@ fn collect_table_cells(
                 .map(|v| v.clamp(1, 65534))
                 .unwrap_or(1);
             let mut style = table_taffy_style(stylo_style, wm);
+            // In quirks mode a table cell's height is its border box (the quirks standard,
+            // §3.13), so the height the cell is given is less its padding and border.
+            if quirks == crate::quirks::QuirksMode::Quirks
+                && style.box_sizing == taffy::BoxSizing::ContentBox
+            {
+                let padding = style.padding.resolve_or_zero(None, resolve_calc_value);
+                let border = style.border.resolve_or_zero(None, resolve_calc_value);
+                let edges = padding.top + padding.bottom + border.top + border.bottom;
+                if style.size.height.tag() == taffy::CompactLength::LENGTH_TAG {
+                    style.size.height =
+                        style_helpers::length((style.size.height.value() - edges).max(0.0));
+                }
+                let min = style.min_size.height.into_raw();
+                if min.tag() == taffy::CompactLength::LENGTH_TAG {
+                    style.min_size.height =
+                        taffy::LengthPercentageAuto::length((min.value() - edges).max(0.0));
+                }
+                let max = style.max_size.height.into_raw();
+                if max.tag() == taffy::CompactLength::LENGTH_TAG {
+                    style.max_size.height =
+                        taffy::LengthPercentageAuto::length((max.value() - edges).max(0.0));
+                }
+            }
             let col = cursor.next_free();
 
             // In the collapsed borders model the borders are laid out as gutters between

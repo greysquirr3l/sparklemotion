@@ -105,6 +105,24 @@ fn in_quirks_mode_the_second_flex_row_is_stretched_down() {
     );
 }
 
+/// In quirks mode a table cell's height is its border box (the quirks standard, §3.13),
+/// so a cell with a height of 40px and 6px of padding and 2px of border is 40px tall rather
+/// than 56px.
+#[test]
+fn in_quirks_mode_a_table_cells_height_is_its_border_box() {
+    let css = "table{border-collapse:separate;border-spacing:0}\
+              td{height:40px;padding:6px;border:2px solid #333}";
+    let body = "<body><table><tr><td id=c>Cell</td></tr></table></body>";
+    let quirks = document(body, css);
+    assert_eq!(box_of(&quirks, "c").3, 40.0, "the cell in quirks mode");
+    let standards = document(&format!("<!doctype html>{body}"), css);
+    assert_eq!(
+        box_of(&standards, "c").3,
+        56.0,
+        "the cell in standards mode"
+    );
+}
+
 #[test]
 fn a_body_taller_than_the_viewport_still_grows() {
     // The rules take the larger of the viewport's height and the height the box would have
