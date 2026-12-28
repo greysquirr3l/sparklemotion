@@ -112,10 +112,9 @@ fn colours(value: &str, at: usize) -> Vec<Edit> {
     // The `!important` marker is not part of the value.
     let trimmed = value.trim();
     let offset = value.find(trimmed).unwrap_or(0);
-    let text = match trimmed.find('!') {
-        Some(bang) => trimmed[..bang].trim_end(),
-        None => trimmed,
-    };
+    let text = trimmed
+        .find('!')
+        .map_or(trimmed, |bang| trimmed[..bang].trim_end());
     if text.is_empty() || text.contains(char::is_whitespace) {
         // No value, or more than one value: not a colour.
         return Vec::new();
@@ -130,7 +129,11 @@ fn colours(value: &str, at: usize) -> Vec<Edit> {
     }
     // A number or a dimension of one to six hex digits is the number of the colour.
     if matches!(text.len(), 1..=6) && text.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return vec![Edit::owned(start, start + text.len(), format!("#{text:0>6}"))];
+        return vec![Edit::owned(
+            start,
+            start + text.len(),
+            format!("#{text:0>6}"),
+        )];
     }
     Vec::new()
 }

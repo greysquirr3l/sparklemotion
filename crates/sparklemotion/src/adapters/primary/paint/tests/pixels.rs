@@ -249,7 +249,9 @@ fn paint_dashed_border_with_round_corners_has_gaps_and_rounded_corners() {
     );
     assert_eq!(
         kinds(&shot.report),
-        vec![DegradedKind::Approximated(RasterReason::UnsupportedBorderStyle)],
+        vec![DegradedKind::Approximated(
+            RasterReason::UnsupportedBorderStyle
+        )],
         "a dashed border over rounded corners is rasterised, for Chrome's dashes"
     );
 }

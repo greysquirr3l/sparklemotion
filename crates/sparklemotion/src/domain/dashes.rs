@@ -90,12 +90,7 @@ pub fn dash_count(length: f32, dash: f32, gap: f32, closed: bool) -> Option<u32>
 #[must_use]
 pub fn outline_length(shape: &RoundedRect) -> f32 {
     let (w, h) = (shape.rect.size.width.get(), shape.rect.size.height.get());
-    let corners: f32 = shape
-        .radii
-        .all()
-        .iter()
-        .map(|r| corner_excess(*r))
-        .sum();
+    let corners: f32 = shape.radii.all().iter().map(|r| corner_excess(*r)).sum();
     2.0f32.mul_add(w + h, corners)
 }
 
@@ -143,14 +138,7 @@ impl Quarter {
 
     /// The chords of the curve between the t values `from_t` and `to_t`, whose ends are
     /// at `from` and `to`.
-    fn chords(
-        &self,
-        from_t: i64,
-        to_t: i64,
-        from: (f32, f32),
-        to: (f32, f32),
-        depth: u32,
-    ) -> f32 {
+    fn chords(&self, from_t: i64, to_t: i64, from: (f32, f32), to: (f32, f32), depth: u32) -> f32 {
         let half = (from_t + to_t) >> 1;
         let middle = self.at(half);
         if depth < MAX_DEPTH && ((to_t - from_t) >> 10) != 0 && too_curvy(from, middle, to) {

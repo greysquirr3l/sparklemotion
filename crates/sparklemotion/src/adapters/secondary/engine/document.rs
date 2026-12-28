@@ -311,6 +311,10 @@ impl EngineDocument {
     /// document crosses a limit (including [`LimitKind::SelectorWork`](super::LimitKind), the
     /// estimate of cascade cost), and [`EngineError::EnginePanic`] when the engine panicked
     /// while parsing. Nothing is kept after an error.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the construction is one sequence of steps from the source text to the document, and each step names what it does"
+    )]
     pub fn from_html(html: &str, options: EngineOptions) -> Result<Self, EngineError> {
         super::prefs::apply();
         let limits = options.limits;
@@ -354,7 +358,12 @@ impl EngineDocument {
         let loaded = Arc::new(Mutex::new(LoadedSheetLog::default()));
         let fetches = Arc::new(AtomicU64::new(0));
         let shim = (!options.raw_css).then(|| {
-            ShimState::new(options.capabilities, options.media, quirks, Arc::clone(&loaded))
+            ShimState::new(
+                options.capabilities,
+                options.media,
+                quirks,
+                Arc::clone(&loaded),
+            )
         });
         let provider = LoaderNetProvider::new(
             options.loader,

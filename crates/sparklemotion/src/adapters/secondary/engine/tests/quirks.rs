@@ -62,7 +62,10 @@ fn a_doctype_puts_the_document_in_standards_mode() {
 
 #[test]
 fn the_document_says_whether_the_quirks_rules_apply_to_it() {
-    assert!(repro(false).in_quirks_mode(), "a document without a doctype");
+    assert!(
+        repro(false).in_quirks_mode(),
+        "a document without a doctype"
+    );
     assert!(!repro(true).in_quirks_mode(), "a document with a doctype");
 }
 
@@ -151,12 +154,19 @@ fn in_quirks_mode_chromes_quirks_sheet_applies() {
         "the cell in quirks mode: {}",
         box_of(&quirks, "c").3
     );
-    assert_eq!(box_of(&standards, "c").3, 40.0, "the cell in standards mode");
+    assert_eq!(
+        box_of(&standards, "c").3,
+        40.0,
+        "the cell in standards mode"
+    );
 
     // The form has a margin under it.
     assert_eq!(
         quirks
-            .computed_style(quirks.element_by_id("f").expect("the form"), "margin-bottom")
+            .computed_style(
+                quirks.element_by_id("f").expect("the form"),
+                "margin-bottom"
+            )
             .expect("styled")
             .trim(),
         "16px",
@@ -177,7 +187,10 @@ fn in_quirks_mode_chromes_quirks_sheet_applies() {
     // The aligned image has a margin beside it.
     assert_eq!(
         quirks
-            .computed_style(quirks.element_by_id("g").expect("the image"), "margin-right")
+            .computed_style(
+                quirks.element_by_id("g").expect("the image"),
+                "margin-right"
+            )
             .expect("styled")
             .trim(),
         "3px",
@@ -205,7 +218,11 @@ fn in_quirks_mode_a_length_without_a_unit_is_a_length() {
     let quirks = document(body, css);
     assert_eq!(box_of(&quirks, "d").3, 100.0, "the height in quirks mode");
     let standards = document(&format!("<!doctype html>{body}"), css);
-    assert_eq!(box_of(&standards, "d").3, 0.0, "the height in standards mode");
+    assert_eq!(
+        box_of(&standards, "d").3,
+        0.0,
+        "the height in standards mode"
+    );
 }
 
 /// In quirks mode a colour without a hash is a colour (the quirks standard, §3.1), which is

@@ -87,7 +87,10 @@ fn a_length_without_a_unit_is_left_alone_in_standards_mode() {
 fn in_quirks_mode_a_colour_without_a_hash_is_read_as_a_colour() {
     let env = quirks();
     assert_eq!(shim_with("div{color:f00}", env).css, "div{color:#f00}");
-    assert_eq!(shim_with("div{color:FF0000}", env).css, "div{color:#FF0000}");
+    assert_eq!(
+        shim_with("div{color:FF0000}", env).css,
+        "div{color:#FF0000}"
+    );
     assert_eq!(
         shim_with("div{background-color:f00}", env).css,
         "div{background-color:#f00}"

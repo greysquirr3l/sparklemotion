@@ -344,7 +344,10 @@ fn a_button_whose_width_is_the_line_fits_inside_it() {
     );
     let line = rect(&doc, "line");
     let button = rect(&doc, "b");
-    assert_eq!(button.size.width.0, line.size.width.0, "the button is the line wide");
+    assert_eq!(
+        button.size.width.0, line.size.width.0,
+        "the button is the line wide"
+    );
     assert!(
         button.origin.x.0 + button.size.width.0 <= line.origin.x.0 + line.size.width.0 + 0.01,
         "the button stays inside the line",
@@ -372,4 +375,3 @@ fn the_user_agent_sheet_gives_a_button_the_form_font() {
         );
     }
 }
-

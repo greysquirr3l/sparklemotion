@@ -45,7 +45,10 @@ fn a_decoration_on_the_element_itself_covers_its_text() {
 
 #[test]
 fn a_decoration_on_the_body_covers_the_text_of_a_paragraph() {
-    let doc = page("<body><p>Text</p></body>", "body{text-decoration:underline}");
+    let doc = page(
+        "<body><p>Text</p></body>",
+        "body{text-decoration:underline}",
+    );
     assert_eq!(
         lines(&doc),
         [DecorationLine::Underline],

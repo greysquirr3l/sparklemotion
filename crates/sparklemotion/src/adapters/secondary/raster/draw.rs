@@ -630,7 +630,13 @@ impl<'a> Canvas<'a> {
         let Some(line) = builder.finish() else {
             return;
         };
-        self.stroke_pattern(&line, side, pattern.stroke(length, false), rect, side.width.get());
+        self.stroke_pattern(
+            &line,
+            side,
+            pattern.stroke(length, false),
+            rect,
+            side.width.get(),
+        );
     }
 
     /// Square dots along a side from `from` to `to`, as Chrome draws dots up to 3px: a dot at
@@ -1238,7 +1244,12 @@ impl Pattern {
     fn stroke(self, length: f32, closed: bool) -> SkStroke {
         // tiny-skia drops a dash of no length, so a round dot is a dash of a hair with caps.
         const HAIR: f32 = 1.0e-4;
-        let Self { dash, gap, round, fit } = self;
+        let Self {
+            dash,
+            gap,
+            round,
+            fit,
+        } = self;
         let intervals = if round {
             // Blink trims a hundredth off the spacing so rounding along the line keeps the
             // end dot; a line too short for two dots gets one, the next being past its end.
