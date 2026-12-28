@@ -52,6 +52,19 @@ pub fn extra_ascent(ascent: f32, descent: f32) -> f32 {
     ((ascent + descent) * 0.15 + 0.5).floor()
 }
 
+/// The ascent Chrome gives a font, in pixels: the font's own ascent, raised by the extra.
+///
+/// The ascent is the distance above the baseline and the descent the distance below it, both
+/// in pixels. Chrome rounds the two to whole pixels, computes the extra from them, and adds
+/// the extra to the rounded ascent, so the ascent it lays the text out with is a whole number
+/// of pixels.
+#[must_use]
+pub fn raised_ascent(ascent: f32, descent: f32) -> f32 {
+    let ascent = ascent.round();
+    let descent = descent.abs().round();
+    ascent + extra_ascent(ascent, descent)
+}
+
 /// Whether the family is one Chrome makes taller on macOS.
 #[must_use]
 pub fn family_is_taller(family: &str) -> bool {
@@ -73,9 +86,7 @@ impl FontMetrics {
         }
         // Chrome rounds the ascent and the descent to whole pixels before it computes the
         // extra, and adds the extra to the ascent.
-        let ascent = self.ascent.round();
-        let descent = (-self.descent).round();
-        self.ascent += extra_ascent(ascent, descent);
+        self.ascent = raised_ascent(self.ascent, self.descent);
     }
 }
 

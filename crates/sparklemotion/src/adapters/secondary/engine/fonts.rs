@@ -669,6 +669,21 @@ mod tests {
         assert!(!chrome_ascent::family_is_taller("Arial"));
     }
 
+    /// Chrome's rule, applied: the ascent the text is laid out with is the font's own ascent,
+    /// rounded to whole pixels, raised by the extra.
+    #[cfg(feature = "chrome-font-metrics")]
+    #[test]
+    fn the_ascent_is_the_rounded_one_raised_by_the_extra() {
+        use parley_engine::chrome_ascent;
+        // Times at 16px: the font's ascent is 12 and its descent 4, so the extra is 2.
+        assert_eq!(chrome_ascent::raised_ascent(12.0, 4.0), 14.0);
+        // Times at 30px: the font's ascent is 22.5 and its descent 7.5, so the extra is 5.
+        assert_eq!(chrome_ascent::raised_ascent(22.5, 7.5), 28.0);
+        // The descent is the distance below the baseline, so it counts as it is.
+        assert_eq!(chrome_ascent::raised_ascent(12.0, -4.0), 14.0);
+        assert_eq!(chrome_ascent::raised_ascent(0.0, 0.0), 0.0);
+    }
+
     #[test]
     fn the_ascender_rises_by_the_given_share_of_the_em() {
         let mut bytes = blitz_dom::BULLET_FONT.to_vec();
