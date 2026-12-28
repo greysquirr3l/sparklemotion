@@ -372,7 +372,7 @@ impl EngineDocument {
             ..DocumentConfig::default()
         };
         if shim.is_some() {
-            config.ua_stylesheets = user_agent_sheets();
+            config.ua_stylesheets = user_agent_sheets(quirks_mode == QuirksMode::Quirks);
         }
         let (doc, size) = contain("parse", || {
             let doc = HtmlDocument::from_html(&source, config);

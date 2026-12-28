@@ -69,6 +69,28 @@ const FORMS: &str = "select{display:inline-block;box-sizing:border-box;min-width
 static FORM_SHEET: LazyLock<UserAgentStylesheet> =
     LazyLock::new(|| UserAgentStylesheet::parse(FORMS));
 
+/// The user-agent sheet a quirks-mode document is built with, which is Chrome's own: the
+/// margins of an image with an `align` attribute, the properties a table does not inherit in
+/// quirks mode, the border box of a text field, the margin under a form, and where the marker
+/// of a list is drawn.
+///
+/// Chrome keeps this sheet apart from the one for standards-mode documents and appends it to
+/// that one, so it applies to a quirks-mode document alone and wins over the rules of the
+/// standards-mode sheet.
+const QUIRKS: &str = "img[align=\"left\" i]{margin-right:3px}\
+    img[align=\"right\" i]{margin-left:3px}\
+    table{white-space:normal;line-height:normal;font-weight:normal;font-size:medium;\
+    font-variant:normal;font-style:normal;text-align:start}\
+    input:not([type=image i]),textarea{box-sizing:border-box}\
+    form{margin-block-end:1em}\
+    li{list-style-position:inside}\
+    li dir,li menu,li ol,li ul{list-style-position:outside}\
+    :is(dir,menu,ol,ul) dir,:is(dir,menu,ol,ul) menu,:is(dir,menu,ol,ul) ol,\
+    :is(dir,menu,ol,ul) ul,:is(dir,menu,ol,ul) li{list-style-position:unset}";
+
+static QUIRKS_SHEET: LazyLock<UserAgentStylesheet> =
+    LazyLock::new(|| UserAgentStylesheet::parse(QUIRKS));
+
 /// `<gpui-view>` reserves a box for a native view: a block, sized by CSS or by the size the
 /// view reports (`slots.rs`). Its children are not shown; the view paints there instead. An
 /// element asked to fill a fullscreen window does, above everything (the view's `window.rs`).
@@ -106,14 +128,20 @@ static OPTICAL_SIZING_SHEET: LazyLock<UserAgentStylesheet> =
 /// registrations, so a moved property inherits as the real one does in every author sheet and
 /// `style` attribute, then optical sizing, then the form controls Blitz does not style, then
 /// `<gpui-view>` slots.
-pub(super) fn user_agent_sheets() -> Vec<UserAgentStylesheet> {
-    vec![
+pub(super) fn user_agent_sheets(quirks: bool) -> Vec<UserAgentStylesheet> {
+    let mut sheets = vec![
         UserAgentStylesheet::default_sheet(),
         REGISTRATIONS.clone(),
         OPTICAL_SIZING_SHEET.clone(),
         FORM_SHEET.clone(),
         SLOT_SHEET.clone(),
-    ]
+    ];
+    if quirks {
+        // Chrome appends the quirks-mode sheet to the standards-mode one, so it comes after
+        // every rule of the standards-mode sheet and before the author's sheets.
+        sheets.push(QUIRKS_SHEET.clone());
+    }
+    sheets
 }
 
 /// What the shim reported for stylesheets a loader returned. The provider writes it while the

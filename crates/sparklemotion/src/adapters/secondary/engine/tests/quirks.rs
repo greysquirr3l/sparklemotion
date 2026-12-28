@@ -123,6 +123,71 @@ fn in_quirks_mode_a_table_cells_height_is_its_border_box() {
     );
 }
 
+/// Chrome's quirks-mode user-agent sheet: a table does not inherit the line height of its
+/// ancestors, a form has a margin under it, a list's marker is drawn inside the list, and an
+/// image with an `align` attribute has a margin beside it.
+#[test]
+fn in_quirks_mode_chromes_quirks_sheet_applies() {
+    let body = "<body><table id=t><tr><td id=c>x</td></tr></table>\
+                <form id=f></form><ul id=u><li id=l>x</li></ul>\
+                <img id=g align=left></body>";
+    let css = "body{line-height:40px;margin:0}\
+               table{border-collapse:separate;border-spacing:0}\
+               td{padding:0}";
+    let quirks = document(body, css);
+    let standards = document(&format!("<!doctype html>{body}"), css);
+
+    // The table does not inherit the line height of its ancestors.
+    assert!(
+        box_of(&quirks, "c").3 < 40.0,
+        "the cell in quirks mode: {}",
+        box_of(&quirks, "c").3
+    );
+    assert_eq!(box_of(&standards, "c").3, 40.0, "the cell in standards mode");
+
+    // The form has a margin under it.
+    assert_eq!(
+        quirks
+            .computed_style(quirks.element_by_id("f").expect("the form"), "margin-bottom")
+            .expect("styled")
+            .trim(),
+        "16px",
+        "the margin under the form in quirks mode"
+    );
+    assert_eq!(
+        standards
+            .computed_style(
+                standards.element_by_id("f").expect("the form"),
+                "margin-bottom"
+            )
+            .expect("styled")
+            .trim(),
+        "0px",
+        "the margin under the form in standards mode"
+    );
+
+    // The aligned image has a margin beside it.
+    assert_eq!(
+        quirks
+            .computed_style(quirks.element_by_id("g").expect("the image"), "margin-right")
+            .expect("styled")
+            .trim(),
+        "3px",
+        "the margin beside the image in quirks mode"
+    );
+    assert_eq!(
+        standards
+            .computed_style(
+                standards.element_by_id("g").expect("the image"),
+                "margin-right"
+            )
+            .expect("styled")
+            .trim(),
+        "0px",
+        "the margin beside the image in standards mode"
+    );
+}
+
 #[test]
 fn a_body_taller_than_the_viewport_still_grows() {
     // The rules take the larger of the viewport's height and the height the box would have
