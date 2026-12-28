@@ -255,10 +255,21 @@ pub(super) fn line_metrics(ctx: &mut FontContext, font: &FontStyles) -> Option<L
         LocationRef::from(&face.location),
     );
     // The descent is negative in the font's own metrics.
+    let ascent = metrics.ascent.round();
+    let descent = -metrics.descent.round();
+    let leading = metrics.leading.round();
+    // Chrome raises the ascent of the Times, Helvetica and Courier families on macOS, and the
+    // patched Parley engine raises the text's ascent the same way. The line a control is given
+    // has to be the line its text is drawn in, so the raise belongs here too. Without the
+    // patch the families are registered from copies of their files with a taller ascender, and
+    // the ascent the file gives is the raised one already.
+    #[cfg(feature = "chrome-font-metrics")]
+    let ascent =
+        parley_engine::chrome_ascent::raised_ascent_for(&face.blob, face.index, ascent, descent);
     Some(LineMetrics {
-        ascent: metrics.ascent.round(),
-        descent: -metrics.descent.round(),
-        leading: metrics.leading.round(),
+        ascent,
+        descent,
+        leading,
     })
 }
 
@@ -682,6 +693,43 @@ mod tests {
         // The descent is the distance below the baseline, so it counts as it is.
         assert_eq!(chrome_ascent::raised_ascent(12.0, -4.0), 14.0);
         assert_eq!(chrome_ascent::raised_ascent(0.0, 0.0), 0.0);
+    }
+
+    /// Chrome's rule, applied to a face: the ascent of a family Chrome does not make taller
+    /// is the font's own.
+    #[cfg(feature = "chrome-font-metrics")]
+    #[test]
+    fn a_face_of_another_family_keeps_its_ascent() {
+        use parley_engine::chrome_ascent;
+        let bytes = Blob::new(Arc::new(blitz_dom::BULLET_FONT.to_vec()));
+        assert_eq!(chrome_ascent::raised_ascent_for(&bytes, 0, 12.0, 4.0), 12.0);
+    }
+
+    /// Chrome's rule, applied to a face of one of the families it makes taller: the ascent of
+    /// the face is raised, the way the ascent of the text drawn with it is.
+    #[cfg(all(feature = "chrome-font-metrics", target_os = "macos"))]
+    #[test]
+    fn a_face_of_a_taller_family_is_raised() {
+        use parley_engine::chrome_ascent;
+        // The font context turns the rule on, as it does on macOS.
+        drop(font_context());
+        let mut collection = Collection::new(CollectionOptions {
+            shared: false,
+            system_fonts: true,
+        });
+        let faces = system_faces(&mut collection);
+        let face = faces
+            .iter()
+            .find(|face| face.family == "Helvetica")
+            .expect("macOS has Helvetica");
+        let bytes = Blob::new(Arc::new(
+            std::fs::read(&face.path).expect("the font file is there"),
+        ));
+        // Times at 16px: the font's ascent is 12 and its descent 4, so the extra is 2.
+        assert_eq!(
+            chrome_ascent::raised_ascent_for(&bytes, face.index, 12.0, 4.0),
+            14.0
+        );
     }
 
     #[test]

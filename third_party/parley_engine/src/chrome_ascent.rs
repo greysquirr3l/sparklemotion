@@ -71,6 +71,28 @@ pub fn family_is_taller(family: &str) -> bool {
     FAMILIES.contains(&family)
 }
 
+/// The ascent Chrome gives the face in the file at `index`: the ascent the font's own metrics
+/// give, raised the way Chrome raises it when the face is one of the families it makes taller.
+///
+/// The rule is off by default, and the face is read from the name table of its file, so a face
+/// of another family keeps the ascent its own metrics give.
+///
+/// A caller that works the metrics of a font out for itself, rather than out of a shaped run,
+/// uses this to give the same ascent the shaped text is drawn with.
+#[must_use]
+pub fn raised_ascent_for(data: &Blob<u8>, index: u32, ascent: f32, descent: f32) -> f32 {
+    if !enabled() {
+        return ascent;
+    }
+    let Some(family) = family_name(data, index) else {
+        return ascent;
+    };
+    if !family_is_taller(&family) {
+        return ascent;
+    }
+    raised_ascent(ascent, descent)
+}
+
 impl FontMetrics {
     /// Raises the ascent the way Chrome does on macOS, when the font is one of the families it
     /// makes taller.
