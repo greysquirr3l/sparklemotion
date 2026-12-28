@@ -790,11 +790,18 @@ fn a_native_context_leaves_its_children_to_their_own_rules() {
 /// above only covers dashed borders on square corners and sRGB colours. T09 verifies both
 /// against the GPUI backend; if GPUI paints either differently from CSS, these expectations
 /// change with the rule.
+///
+/// A dashed border over rounded corners goes to the raster: GPUI's shader lays its dashes out
+/// around the perimeter with the spacing changing from side to side, where Chrome keeps one
+/// spacing the whole way round, so the same count puts the dashes in different places.
 #[test]
 fn unverified_by_the_spike_dashed_circular_border_and_display_p3_fill() {
     let p3 = Rgba::display_p3(1.0, 0.0, 0.0, 1.0);
     let dashed_round = border(chrome_dash_rounded(), dashed(red()), dashed(red()));
-    assert_eq!(classify_item(&dashed_round), NATIVE);
+    assert_eq!(
+        classify_item(&dashed_round),
+        r(RasterReason::UnsupportedBorderStyle)
+    );
     // GPUI measures the corners on the outer edge and gets one dash more than Chrome here.
     let miscounted = border(per_corner_circular(), dashed(red()), dashed(red()));
     assert_eq!(
@@ -802,7 +809,10 @@ fn unverified_by_the_spike_dashed_circular_border_and_display_p3_fill() {
         r(RasterReason::UnsupportedBorderStyle)
     );
     let dashed_round_p3 = border(chrome_dash_rounded(), dashed(p3), dashed(p3));
-    assert_eq!(classify_item(&dashed_round_p3), NATIVE);
+    assert_eq!(
+        classify_item(&dashed_round_p3),
+        r(RasterReason::UnsupportedBorderStyle)
+    );
     let dashed_elliptical = border(elliptical(), dashed(red()), dashed(red()));
     assert_eq!(
         classify_item(&dashed_elliptical),

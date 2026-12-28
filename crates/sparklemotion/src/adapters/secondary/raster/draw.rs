@@ -630,7 +630,7 @@ impl<'a> Canvas<'a> {
         let Some(line) = builder.finish() else {
             return;
         };
-        self.stroke_pattern(&line, side, pattern.stroke(length, false), rect);
+        self.stroke_pattern(&line, side, pattern.stroke(length, false), rect, side.width.get());
     }
 
     /// Square dots along a side from `from` to `to`, as Chrome draws dots up to 3px: a dot at
@@ -664,7 +664,7 @@ impl<'a> Canvas<'a> {
             dash: StrokeDash::new(vec![width, width], 0.0),
             ..SkStroke::default()
         };
-        self.stroke_pattern(&line, side, stroke, rect);
+        self.stroke_pattern(&line, side, stroke, rect, side.width.get());
     }
 
     /// A dotted or dashed side of a border with rounded corners, as Chrome draws it: the whole
@@ -676,7 +676,11 @@ impl<'a> Canvas<'a> {
         outer: &RoundedRect,
         widths: [f32; 4],
     ) {
-        let centre = inset(outer, widths.map(|w| w / 2.0));
+        // Chrome's centre line for a curved border is the border box moved in by whole
+        // pixels (the outsets it insets by hold integers), so the corners of a border an odd
+        // number of pixels wide are half a pixel wider than the middle of the border, and its
+        // dashes fall where Chrome's do.
+        let centre = inset(outer, widths.map(|w| (w / 2.0).floor()));
         let Some(line) = shapes::rounded_rect(&centre) else {
             return;
         };
@@ -690,17 +694,24 @@ impl<'a> Canvas<'a> {
             ),
         );
         let stroke = pattern.stroke(outline_length(&fitted), true);
-        self.stroke_pattern(&line, side, stroke, outer.rect);
+        self.stroke_pattern(
+            &line,
+            side,
+            stroke,
+            outer.rect,
+            pattern.pen(side.width.get()),
+        );
     }
 
-    /// Strokes `line` in the side's colour and width with `stroke`'s caps and dashes, inside
-    /// the current mask.
+    /// Strokes `line` in the side's colour with `stroke`'s caps and dashes and a pen
+    /// `width` wide, inside the current mask.
     fn stroke_pattern(
         &mut self,
         line: &SkPath,
         side: &crate::domain::border::BorderSide,
         stroke: SkStroke,
         area: Rect,
+        width: f32,
     ) {
         let Some(shader) = shader::shader(&Fill::Solid(side.color), area) else {
             return;
@@ -710,10 +721,7 @@ impl<'a> Canvas<'a> {
             anti_alias: true,
             ..Paint::default()
         };
-        let stroke = SkStroke {
-            width: side.width.get(),
-            ..stroke
-        };
+        let stroke = SkStroke { width, ..stroke };
         let (transform, mask) = (self.transform, self.mask.take());
         if let Some(target) = self.target() {
             target.stroke_path(line, &paint, &stroke, transform, mask.as_ref());
@@ -1183,6 +1191,10 @@ struct Pattern {
     gap: f32,
     /// Round dots: dashes of (almost) no length with round caps.
     round: bool,
+    /// Whether the gap is fitted to the line. Chrome fits the gap of a dashed border to the
+    /// line it runs along, but a dotted border up to 3px wide keeps a gap of one width
+    /// however long the line is (`DashEffectFromStrokeStyle`).
+    fit: bool,
 }
 
 impl Pattern {
@@ -1194,6 +1206,8 @@ impl Pattern {
                 dash: width,
                 gap: width,
                 round: width > 3.0,
+                // The square dots keep their gap; the round ones space themselves evenly.
+                fit: width > 3.0,
             },
             // Three widths on and two off below 3px, two on and one off from 3px
             // (`DashLengthRatio`, `DashGapRatio`).
@@ -1201,13 +1215,22 @@ impl Pattern {
                 dash: 3.0 * width,
                 gap: 2.0 * width,
                 round: false,
+                fit: true,
             },
             _ => Self {
                 dash: 2.0 * width,
                 gap: width,
                 round: false,
+                fit: true,
             },
         }
+    }
+
+    /// The width of the pen Chrome strokes a rounded border's pattern with: the border's own
+    /// width for the round dots, and more than twice that for the dashes and the square dots,
+    /// which the border clips to its own width.
+    fn pen(self, width: f32) -> f32 {
+        if self.round { width } else { width * 2.2 }
     }
 
     /// The caps and dashes for a line of `length`, closed (the whole ring) or open (one side
@@ -1215,7 +1238,7 @@ impl Pattern {
     fn stroke(self, length: f32, closed: bool) -> SkStroke {
         // tiny-skia drops a dash of no length, so a round dot is a dash of a hair with caps.
         const HAIR: f32 = 1.0e-4;
-        let Self { dash, gap, round } = self;
+        let Self { dash, gap, round, fit } = self;
         let intervals = if round {
             // Blink trims a hundredth off the spacing so rounding along the line keeps the
             // end dot; a line too short for two dots gets one, the next being past its end.
@@ -1226,9 +1249,22 @@ impl Pattern {
             };
             Some(vec![HAIR, spacing - HAIR])
         } else if length <= 2.0 * dash {
+            // No room for two dashes: Blink draws the line solid.
             None
         } else {
-            dash_gap(length, dash, gap, closed).map(|gap| vec![dash, gap])
+            // Blink scales the dash and the gap together when the line holds no more than
+            // two dashes and the gaps between them.
+            let gaps = if closed { gap } else { 0.0 };
+            let two = 2.0f32.mul_add(dash, gap) + gaps;
+            if length <= two {
+                let scale = length / two;
+                Some(vec![dash * scale, gap * scale])
+            } else if fit {
+                // The gap is fitted to the line, so that the dashes fill it.
+                dash_gap(length, dash, gap, closed).map(|gap| vec![dash, gap])
+            } else {
+                Some(vec![dash, gap])
+            }
         };
         SkStroke {
             line_cap: if round { SkCap::Round } else { SkCap::Butt },
