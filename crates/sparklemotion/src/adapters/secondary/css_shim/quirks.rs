@@ -55,7 +55,7 @@ const LENGTH_PROPERTIES: &[&str] = &[
 /// The properties whose value a colour without its hash is a colour in quirks mode.
 ///
 /// Chrome reads such a colour for the `color`, `background-color` and `border-*-color`
-/// properties alone, and only in the three and six digit forms.
+/// properties alone.
 const COLOUR_PROPERTIES: &[&str] = &[
     "background-color",
     "border-bottom-color",
