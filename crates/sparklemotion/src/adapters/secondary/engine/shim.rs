@@ -248,11 +248,17 @@ pub(super) struct ShimState {
 }
 
 impl ShimState {
-    pub(super) fn new(capabilities: Capabilities, media: MediaFeatures, loaded: SharedLog) -> Self {
+    pub(super) fn new(
+        capabilities: Capabilities,
+        media: MediaFeatures,
+        quirks: bool,
+        loaded: SharedLog,
+    ) -> Self {
         Self {
             env: ShimEnvironment {
                 media: ShimMedia::from(media),
                 capabilities,
+                quirks,
             },
             cache: ShimCache::default(),
             sheets: BTreeMap::new(),

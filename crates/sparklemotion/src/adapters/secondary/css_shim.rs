@@ -50,6 +50,7 @@ mod conditions;
 mod edit;
 mod extract;
 mod properties;
+mod quirks;
 mod report;
 mod selectors;
 mod walk;
@@ -99,6 +100,10 @@ pub struct ShimEnvironment {
     pub media: ShimMedia,
     /// What Sparklemotion implements.
     pub capabilities: Capabilities,
+    /// Whether the document is in quirks mode, which changes how a value is read: a length
+    /// without a unit and a colour without a hash are read as Chrome reads them in quirks
+    /// mode (see [`quirks`](self::quirks)).
+    pub quirks: bool,
 }
 
 /// Caps on the work one call does, taken from the engine's limits.

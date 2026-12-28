@@ -335,6 +335,11 @@ impl EngineDocument {
         // The doctype decides the rendering mode the document is laid out by.
         #[cfg(feature = "quirks-mode")]
         let quirks_mode = quirks::detect(&source);
+        // A quirks-mode document reads its values as Chrome reads them in quirks mode.
+        #[cfg(feature = "quirks-mode")]
+        let quirks = quirks_mode == QuirksMode::Quirks;
+        #[cfg(not(feature = "quirks-mode"))]
+        let quirks = false;
         let work = Arc::new(WorkTally::default());
         work.add(report.selector_work);
         let errors: ErrorSink = Arc::new(Mutex::new(ErrorLog::with_capacity(
@@ -348,8 +353,9 @@ impl EngineDocument {
         }
         let loaded = Arc::new(Mutex::new(LoadedSheetLog::default()));
         let fetches = Arc::new(AtomicU64::new(0));
-        let shim = (!options.raw_css)
-            .then(|| ShimState::new(options.capabilities, options.media, Arc::clone(&loaded)));
+        let shim = (!options.raw_css).then(|| {
+            ShimState::new(options.capabilities, options.media, quirks, Arc::clone(&loaded))
+        });
         let provider = LoaderNetProvider::new(
             options.loader,
             limits,

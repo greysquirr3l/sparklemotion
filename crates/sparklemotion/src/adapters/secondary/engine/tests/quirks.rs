@@ -5,7 +5,9 @@
 
 use super::support::xywh;
 use crate::adapters::secondary::engine::{EngineDocument, EngineOptions, QuirksMode};
+use crate::domain::color::Rgba;
 use crate::domain::geometry::{Px, Scale};
+use crate::domain::item::DisplayItem;
 use crate::domain::viewport::{MediaFeatures, Viewport};
 
 /// The viewport Chrome was measured at.
@@ -56,6 +58,12 @@ fn a_document_without_a_doctype_is_in_quirks_mode() {
 fn a_doctype_puts_the_document_in_standards_mode() {
     let doc = repro(true);
     assert_eq!(doc.quirks_mode(), QuirksMode::NoQuirks);
+}
+
+#[test]
+fn the_document_says_whether_the_quirks_rules_apply_to_it() {
+    assert!(repro(false).in_quirks_mode(), "a document without a doctype");
+    assert!(!repro(true).in_quirks_mode(), "a document with a doctype");
 }
 
 #[test]
@@ -186,6 +194,52 @@ fn in_quirks_mode_chromes_quirks_sheet_applies() {
         "0px",
         "the margin beside the image in standards mode"
     );
+}
+
+/// In quirks mode a length without a unit is a length in pixels (the quirks standard, §3.2),
+/// which is how Chrome reads it.
+#[test]
+fn in_quirks_mode_a_length_without_a_unit_is_a_length() {
+    let body = "<body><div id=d></div></body>";
+    let css = "div{height:100}";
+    let quirks = document(body, css);
+    assert_eq!(box_of(&quirks, "d").3, 100.0, "the height in quirks mode");
+    let standards = document(&format!("<!doctype html>{body}"), css);
+    assert_eq!(box_of(&standards, "d").3, 0.0, "the height in standards mode");
+}
+
+/// In quirks mode a colour without a hash is a colour (the quirks standard, §3.1), which is
+/// how Chrome reads it.
+#[test]
+fn in_quirks_mode_a_colour_without_a_hash_is_a_colour() {
+    let body = "<body><p id=p>text</p></body>";
+    let css = "p{color:f00}";
+    let quirks = document(body, css);
+    assert_eq!(
+        colour_of(&quirks),
+        Rgba::srgb8(255, 0, 0, 255),
+        "the colour of the text in quirks mode"
+    );
+    let standards = document(&format!("<!doctype html>{body}"), css);
+    assert_eq!(
+        colour_of(&standards),
+        Rgba::srgb8(0, 0, 0, 255),
+        "the colour of the text in standards mode"
+    );
+}
+
+/// The colour of the first run of text on the page.
+fn colour_of(doc: &EngineDocument) -> Rgba {
+    doc.build_display_list()
+        .expect("builds")
+        .list
+        .items()
+        .iter()
+        .find_map(|item| match item {
+            DisplayItem::GlyphRun(run) => Some(run.color),
+            _ => None,
+        })
+        .expect("a run of text")
 }
 
 #[test]

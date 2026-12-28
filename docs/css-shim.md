@@ -277,6 +277,30 @@ lands in its custom property, an inline `font` shorthand resets the author's axe
 property also removes what was written in its place. Removing a moved property such as
 `accent-color` used to leave its `--sparklemotion-*` copy behind.
 
+### Quirks-mode values
+
+A document with no doctype, or with a doctype from before HTML 4, is a quirks-mode document
+(the quirks standard, <https://quirks.spec.whatwg.org/>). Chrome reads two kinds of value
+differently in quirks mode, and the shim reads them the way Chrome does:
+
+| Author writes | Chrome reads | The shim writes |
+| --- | --- | --- |
+| `width: 10` | 10px | `width: 10px` |
+| `margin: 10 20` | 10px 20px | `margin: 10px 20px` |
+| `color: f00` | red | `color: #f00` |
+| `background-color: 00f` | `#00000f` | `background-color: #00000f` |
+
+The length rule (CSS Values 4, Appendix C) covers the properties that appendix lists, and the
+colour rule (CSS Color 4, Appendix B) covers the `color`, `background-color` and
+`border-*-color` properties. A name of three or six hex digits is a colour the way `#f00` is
+one, and a value that starts with a digit is a number or a dimension, which Chrome reads as the
+number of the colour.
+
+The rules are off in a standards-mode document, where such a value is invalid and the
+declaration is dropped. The shim reads the value with the `cssparser` tokenizer and writes the
+value the browser's parser would have read, so nothing is reformatted: the number keeps its
+digits and gains the unit, and the colour keeps its digits and gains the hash.
+
 ## The capability table
 
 `Capabilities` (`css_shim/capabilities.rs`) says what Sparklemotion and the engine really implement. A

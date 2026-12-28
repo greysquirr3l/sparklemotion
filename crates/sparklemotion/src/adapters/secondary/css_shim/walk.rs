@@ -329,6 +329,14 @@ impl Walker<'_> {
             return;
         }
         let value = self.css.get(colon_end..end).unwrap_or_default();
+        if self.env.quirks {
+            // In quirks mode a length without a unit and a colour without a hash are read
+            // as values, which the shim writes out as the browser's parser would have read
+            // them.
+            for edit in super::quirks::value_edits(&lower, value, colon_end) {
+                self.edit(edit);
+            }
+        }
         if super::properties::declaration_capability(&lower, value)
             == Some(super::Capability::ScrollDrivenAnimations)
         {

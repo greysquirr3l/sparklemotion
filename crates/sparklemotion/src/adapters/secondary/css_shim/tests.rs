@@ -18,6 +18,14 @@ fn shim_with(css: &str, env: ShimEnvironment) -> Shimmed {
     shim_stylesheet(css, env, &ShimLimits::default()).expect("shims")
 }
 
+/// The environment of a quirks-mode document.
+fn quirks() -> ShimEnvironment {
+    ShimEnvironment {
+        quirks: true,
+        ..ShimEnvironment::default()
+    }
+}
+
 fn reduced() -> ShimEnvironment {
     ShimEnvironment {
         media: ShimMedia {
@@ -49,6 +57,80 @@ fn shim_leaves_css_with_nothing_to_rewrite_byte_identical() {
         assert_eq!(out.css, css, "{css}");
         assert_eq!(out.rewrites, 0, "{css}");
         assert!(out.extracted.is_empty(), "{css}");
+    }
+}
+
+/// The quirks-mode rules: a length without a unit and a colour without a hash are read as
+/// values in quirks mode (the quirks standard, §3.1 and §3.2).
+#[test]
+fn in_quirks_mode_a_length_without_a_unit_is_read_in_pixels() {
+    let env = quirks();
+    let cases = [
+        ("div{width:10}", "div{width:10px}"),
+        ("div{height:1.5}", "div{height:1.5px}"),
+        ("div{margin:10 20}", "div{margin:10px 20px}"),
+        ("div{font-size:12}", "div{font-size:12px}"),
+        ("div{text-indent:10}", "div{text-indent:10px}"),
+        ("div{width:-10}", "div{width:-10px}"),
+    ];
+    for (css, want) in cases {
+        assert_eq!(shim_with(css, env).css, want, "{css}");
+    }
+}
+
+#[test]
+fn a_length_without_a_unit_is_left_alone_in_standards_mode() {
+    assert_eq!(shim("div{width:10}").css, "div{width:10}");
+}
+
+#[test]
+fn in_quirks_mode_a_colour_without_a_hash_is_read_as_a_colour() {
+    let env = quirks();
+    assert_eq!(shim_with("div{color:f00}", env).css, "div{color:#f00}");
+    assert_eq!(shim_with("div{color:FF0000}", env).css, "div{color:#FF0000}");
+    assert_eq!(
+        shim_with("div{background-color:f00}", env).css,
+        "div{background-color:#f00}"
+    );
+    assert_eq!(
+        shim_with("div{border-color:f00}", env).css,
+        "div{border-color:#f00}"
+    );
+    assert_eq!(
+        shim_with("div{color:f00 !important}", env).css,
+        "div{color:#f00 !important}"
+    );
+}
+
+#[test]
+fn in_quirks_mode_a_colour_that_starts_with_a_digit_is_read_as_a_number() {
+    // Chrome reads a value that starts with a digit as the number of a colour, where a name
+    // of three or six digits is a colour the way #f00 is one.
+    let env = quirks();
+    assert_eq!(shim_with("div{color:00f}", env).css, "div{color:#00000f}");
+    assert_eq!(shim_with("div{color:0}", env).css, "div{color:#000000}");
+    assert_eq!(shim_with("div{color:1234}", env).css, "div{color:#001234}");
+    assert_eq!(
+        shim_with("div{background-color:0abc}", env).css,
+        "div{background-color:#000abc}"
+    );
+}
+
+#[test]
+fn the_quirks_mode_rules_leave_the_values_they_do_not_apply_to_alone() {
+    let env = quirks();
+    for css in [
+        "div{color:red}",
+        "div{color:f00f}",
+        "div{color:abcde}",
+        "div{color:12g}",
+        "div{width:10px}",
+        "div{width:50%}",
+        "div{line-height:1.5}",
+        "div{gap:10}",
+        "div{width:calc(10 + 5)}",
+    ] {
+        assert_eq!(shim_with(css, env).css, css, "{css}");
     }
 }
 
