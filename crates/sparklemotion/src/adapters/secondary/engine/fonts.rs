@@ -25,11 +25,14 @@
 //!
 //! - Chrome (as Safari does) makes Times, Helvetica and Courier taller than their fonts say: it
 //!   adds 15% of the rounded ascent and descent, rounded again, to the ascent, to match the
-//!   Windows fonts' metrics. Parley reads the font's own metrics, so those families are
-//!   registered again from copies of their files with a taller `hhea` ascender. A font file
-//!   cannot round per size as Chrome does, so each family's extra height is the value that
-//!   matches Chrome exactly at 16px and at most sizes from 9px to 48px, and is 1px short at the
-//!   others (see [`TALLER`]).
+//!   Windows fonts' metrics. The rule is per size, because Chrome rounds the ascent and the
+//!   descent before it computes the extra, while a font file's metrics scale linearly with the
+//!   size. With the `chrome-font-metrics` feature the patched Parley engine applies the rule
+//!   where the metrics of a font are computed for a size, so it holds at every size. Without
+//!   that feature the families are registered again from copies of their files with a taller
+//!   `hhea` ascender, and each family's extra height is the value that matches Chrome exactly
+//!   at 16px and at most sizes from 9px to 48px, and is 1px short at the others (see
+//!   [`TALLER`]).
 //! - Chrome's `monospace` is Menlo; fontique's is Courier.
 //!
 //! Windows and Linux need none of this. fontique's `DirectWrite` backend defaults the generics to
@@ -61,6 +64,10 @@ use style::values::computed::font::{
 /// ascender is raised, in ems. Chrome adds `round(0.15 * (ascent + descent))` pixels to the
 /// rounded ascent; these are the constants, found by comparing both for every size from 9px to
 /// 48px, that match it exactly at 16px and at the most sizes otherwise.
+///
+/// The patched Parley engine applies Chrome's rule itself, at every size, so these are only
+/// used when the patch is not there.
+#[cfg_attr(feature = "chrome-font-metrics", allow(dead_code))]
 const TALLER: [(&str, f32); 3] = [("Helvetica", 0.1355), ("Times", 0.148), ("Courier", 0.144)];
 
 /// The system font files registered again with every document: the families that need a fixed
@@ -71,14 +78,25 @@ static SYSTEM: LazyLock<Vec<Blob<u8>>> = LazyLock::new(|| {
         shared: false,
         system_fonts: true,
     });
+    // The raised copies are only registered without the patched metrics, so the faces are
+    // only sorted then.
+    #[cfg_attr(feature = "chrome-font-metrics", allow(unused_mut))]
     let mut faces = system_faces(&mut collection);
     let mut blobs = Vec::new();
     if cfg!(target_os = "macos") {
-        for bytes in taller(&faces, &|path| std::fs::read(path).ok()) {
-            blobs.push(Blob::new(Arc::new(bytes)));
+        // The patched Parley engine raises the ascent the way Chrome does, at every size, so
+        // the fonts are used as they are. Without the patch they are registered again from
+        // copies of their files with a taller ascender.
+        #[cfg(feature = "chrome-font-metrics")]
+        parley_engine::chrome_ascent::set_enabled(true);
+        #[cfg(not(feature = "chrome-font-metrics"))]
+        {
+            for bytes in taller(&faces, &|path| std::fs::read(path).ok()) {
+                blobs.push(Blob::new(Arc::new(bytes)));
+            }
+            // Their raised copies are already in a fixed order.
+            faces.retain(|face| TALLER.iter().all(|(family, _)| face.family != *family));
         }
-        // Their raised copies are already in a fixed order.
-        faces.retain(|face| TALLER.iter().all(|(family, _)| face.family != *family));
     }
     for files in reorder(&faces, &|path| std::fs::read(path).ok()) {
         for (_, bytes) in files {
@@ -554,6 +572,7 @@ fn chrome_generics(collection: &mut Collection) {
 /// The files of the [`TALLER`] families, read with `read` and raised. A file that also holds
 /// another family's faces is left alone: registering it would make a partial copy of that
 /// family that hides the rest of it.
+#[cfg_attr(feature = "chrome-font-metrics", allow(dead_code))]
 fn taller(faces: &[Face], read: &dyn Fn(&Path) -> Option<Vec<u8>>) -> Vec<Vec<u8>> {
     let mut owners: BTreeMap<&Path, BTreeSet<&str>> = BTreeMap::new();
     for face in faces {
@@ -583,6 +602,7 @@ fn taller(faces: &[Face], read: &dyn Fn(&Path) -> Option<Vec<u8>>) -> Vec<Vec<u8
 
 /// Raises the `hhea` ascender of every face in `bytes` (a font file or collection) by `extra`
 /// ems. False when the file cannot be read as a font or a face has no `head` or `hhea`.
+#[cfg_attr(feature = "chrome-font-metrics", allow(dead_code))]
 fn raise_ascender(bytes: &mut [u8], extra: f32) -> bool {
     let hhea = Tag::new(b"hhea");
     let mut edits: Vec<(usize, i16)> = Vec::new();
@@ -633,6 +653,21 @@ fn raise_ascender(bytes: &mut [u8], extra: f32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Chrome's rule: the extra ascent is 15% of the rounded ascent and descent, rounded
+    /// again, and it is added to the ascent.
+    #[cfg(feature = "chrome-font-metrics")]
+    #[test]
+    fn the_extra_ascent_is_fifteen_percent_of_the_rounded_height() {
+        use parley_engine::chrome_ascent;
+        assert_eq!(chrome_ascent::extra_ascent(12.0, 4.0), 2.0);
+        assert_eq!(chrome_ascent::extra_ascent(13.0, 4.0), 3.0);
+        assert_eq!(chrome_ascent::extra_ascent(0.0, 0.0), 0.0);
+        assert!(chrome_ascent::family_is_taller("Helvetica"));
+        assert!(chrome_ascent::family_is_taller("Times"));
+        assert!(chrome_ascent::family_is_taller("Courier"));
+        assert!(!chrome_ascent::family_is_taller("Arial"));
+    }
 
     #[test]
     fn the_ascender_rises_by_the_given_share_of_the_em() {

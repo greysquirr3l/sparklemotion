@@ -1,12 +1,14 @@
-# Vendored Blitz
+# Vendored Blitz and Parley
 
-The Blitz crates Sparklemotion lays documents out with, patched in the tree. They are the
-crates.io releases, unpacked and edited, and the workspace manifest points cargo at them:
+The Blitz crates Sparklemotion lays documents out with, and the Parley engine they shape text
+with, patched in the tree. They are the crates.io releases, unpacked and edited, and the
+workspace manifest points cargo at them:
 
 ```toml
 [patch.crates-io]
 blitz-dom = { path = "third_party/blitz-dom" }
 stylo_taffy = { path = "third_party/stylo_taffy" }
+parley_engine = { path = "third_party/parley_engine" }
 ```
 
 ## What is here, and where it came from
@@ -15,6 +17,7 @@ stylo_taffy = { path = "third_party/stylo_taffy" }
 | --- | --- | --- | --- |
 | `third_party/blitz-dom` | `blitz-dom` | 0.3.0-beta.4 | `92b11f1bd8ab7975411328b0406a95a09445b4e7` |
 | `third_party/stylo_taffy` | `stylo_taffy` | 0.3.0-beta.4 | `92b11f1bd8ab7975411328b0406a95a09445b4e7` |
+| `third_party/parley_engine` | `parley_engine` | 0.12.0 | 0.12.0 from crates.io |
 
 Both are the published crates, unpacked from the cargo registry cache, with the commit the
 publish came from in `.cargo_vcs_info.json`. The upstream is <https://github.com/DioxusLabs/blitz>
@@ -29,8 +32,8 @@ Everything else the crates ship is in the tree, including
 
 ## The patch
 
-The patch is the quirks-mode work for issue 6, and it is the only difference from the
-published crates:
+The patches are the quirks-mode work for issue 6 and the font metrics work for issue 8, and
+they are the only differences from the published crates:
 
 - **`blitz-dom`**: a `QuirksMode` on the document (`DocumentConfig::quirks_mode`, default
   no-quirks), the stylist is built with the matching selector mode, and the layout gives the
@@ -39,6 +42,14 @@ published crates:
   `CoreStyle::min_size` reads.
 
 The rules are in `blitz-dom/src/layout/quirks.rs`, and they are described there.
+
+- **`parley_engine`**: Chrome's ascent adjustment for the Times, Helvetica and Courier
+  families on macOS, in `parley_engine/src/chrome_ascent.rs`. Chrome adds
+  `round(0.15 * (ascent + descent))` pixels to the font's rounded ascent, at the size the font
+  is used at. The rule is per size, and a font file cannot carry it, because a font file's
+  metrics scale linearly with the size, so the rule is applied where the metrics of a font are
+  computed for a size: in `FontMetrics::from_font_instance`, which the strut of a line uses,
+  and in the shaper, which the runs use.
 
 On top of the upstream pull request, the patch carries one piece that is Sparklemotion's
 own: `DocumentConfig::quirks_fills_viewport` (default `true`). The rules fill the viewport,

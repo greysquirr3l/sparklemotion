@@ -20,6 +20,12 @@ document = ["dep:regex", "dep:euclid", "dep:blitz-dom", "dep:blitz-html", "dep:b
 # default: the published crate compiles against crates.io's Blitz. Every build in this
 # repository patches Blitz, so it turns the rules on.
 quirks-mode = ["document", "dep:html5ever"]
+# The font metrics Chrome computes. On macOS it makes Times, Helvetica and Courier taller than
+# their fonts say, by an amount that depends on the size the font is used at. The rule is
+# applied by a patch to the Parley engine (see third_party/README.md), and crates.io does not
+# carry the patch, so the feature is off by default: the published crate compiles against
+# crates.io's Parley engine, and lays the text out with the fonts' own metrics.
+chrome-font-metrics = ["dep:parley_engine"]
 raster-effects = ["dep:tiny-skia", "dep:rayon"]
 hot-reload = []
 serde = ["dep:serde"]
@@ -122,6 +128,9 @@ stylo_dom = { version = "0.22.0", optional = true }
 # The version and features blitz-dom 0.3.0-beta.4 uses. layout_snapshot reads the inline layout
 # once per paragraph instead of once per span, which needs the line and run types.
 parley = { version = "=0.12.0", optional = true, default-features = false, features = ["std"] }
+# The Parley engine, where the metrics of a font are computed for a size. The version and
+# features parley 0.12.0 uses, so it adds no crate to the graph.
+parley_engine = { version = "=0.12.0", optional = true, default-features = false, features = ["std"] }
 # Pinned to the version already in Cargo.lock; it carries the Stylo preference that turns on :has().
 stylo_static_prefs = { version = "=0.22.0", optional = true }
 # Reads font files: the engine reads the family name, weight, style, colour tables and variation

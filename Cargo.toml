@@ -14,10 +14,13 @@ authors = ["Nick Campbell"]
 # gpui-pre is a crates.io snapshot of Zed's GPUI. Library names stay `gpui` and
 # `gpui_platform`. The pin is exact because the gpui-pre crates pin each other.
 # The Blitz crates Sparklemotion lays documents out with, patched for the quirks-mode
-# rules (see third_party/README.md). The patch is in the tree until it is merged upstream.
+# rules, and the Parley engine they shape text with, patched for the font metrics Chrome
+# computes (see third_party/README.md). The patches are in the tree until they are merged
+# upstream.
 [patch.crates-io]
 blitz-dom = { path = "third_party/blitz-dom" }
 stylo_taffy = { path = "third_party/stylo_taffy" }
+parley_engine = { path = "third_party/parley_engine" }
 
 [workspace.dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.15" }
