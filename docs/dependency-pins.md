@@ -240,6 +240,47 @@ dependency for five more days was judged the larger risk, on the user's decision
 The bump moves a transitive dependency only and is not a `gpui-pre` bump under the policy
 below.
 
+## `zbus` 5.19.1 and 6.9.0 (security fix, taken out of cooldown)
+
+`zbus` is a transitive dependency of `gpui-pre` (through `oo7`, `ashpd` and `notify-rust`
+under `gpui-pre-linux`, and through `gpui-pre-macos`). The lockfile held 5.19.0 and 6.6.0.
+
+RUSTSEC-2026-0724 ("A message with an unknown header field can cut a program off from
+D-Bus") was published on 2026-12-26. A message whose header carries a field with a code the
+reader does not know stops the reader, where the D-Bus specification requires such fields to
+be ignored. A single message from any peer that may send messages to a program can therefore
+cut the program off from the bus: a service keeps its name on the bus but answers no more
+calls, and a client's pending and later calls fail. On a system bus any local user can do
+this to a service, even one that runs as root.
+
+On 2026-12-28 the lockfile moved to 5.19.1 and 6.9.0. Both releases are inside the seven day
+cooldown in `.cargo/config.toml`: 5.19.1 was published eighteen hours earlier and 6.9.0 three
+days earlier, so the resolve needed `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`. The
+cooldown keeps fresh releases out of a fresh resolve in case one is malicious or broken;
+leaving a published advisory in a shipped dependency was judged the larger risk, on the user's
+decision.
+
+### Audit of the releases
+
+- **The bytes are what was published.** Cargo checked the downloaded `.crate` against the
+  checksum in the registry index, which is now the checksum in `Cargo.lock`.
+- **The source change is the fix.** `FieldCode` gains an `Invalid` code and an `Unknown` one,
+  "that of a field that zbus ignores", in `src/message/field_code.rs`, and a header is read
+  through it, so a field with a code the reader does not know is ignored, as the
+  specification asks. 5.19.1 carries the same change as 6.9.0, and adds the test
+  `unknown_field_and_early_fds` for it. 6.8.0, the release before 6.9.0, does not carry it:
+  `src/message/field_code.rs` is the same file as 6.6.0's, so 6.9.0 is the first release of
+  the six that fixes it.
+- **Neither release has a build script.** Nothing in either release runs at build time.
+- **The advisory does not reach the tree.** `cargo deny` reports no advisory against the
+  lockfile with these two versions, checked with cargo-deny 0.22.3 against an advisory
+  database fetched the same day. 5.19.1 is not in the advisory's patched range, which names
+  6.9.0 and later, but it carries the same change, and it came out after the advisory was
+  published.
+
+The bump moves transitive dependencies only. It does not touch the `gpui-pre` pin, and it
+is not a `gpui-pre` bump under the policy above.
+
 ## `pin-project-lite` 0.2.19 (yanked upstream, taken out of cooldown)
 
 `pin-project-lite` is a transitive dependency of `gpui-pre` (through
