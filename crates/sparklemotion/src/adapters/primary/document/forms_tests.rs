@@ -21,7 +21,11 @@ impl Render for Shell {
     }
 }
 
-const CSS: &str = "html,body{margin:0}input,textarea{display:block;width:300px;height:30px;\
+// The pages here carry no doctype, so they are quirks-mode pages, whose user-agent sheet
+// gives a form a margin under it. The margin is reset with the others, so that where a field
+// sits does not depend on the mode the page is in.
+const CSS: &str = "html,body{margin:0}form{margin:0}\
+    input,textarea{display:block;width:300px;height:30px;\
     font:16px sans-serif;border:0;padding:0;margin:0}";
 
 fn open<'a>(
