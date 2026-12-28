@@ -49,7 +49,9 @@ The rules are in `blitz-dom/src/layout/quirks.rs`, and they are described there.
   is used at. The rule is per size, and a font file cannot carry it, because a font file's
   metrics scale linearly with the size, so the rule is applied where the metrics of a font are
   computed for a size: in `FontMetrics::from_font_instance`, which the strut of a line uses,
-  and in the shaper, which the runs use.
+  and in the shaper, which the runs use. `chrome_ascent::raised_ascent_for` applies the same
+  rule to a face the caller has the metrics of, which is how the engine gives a text control the
+  line its text is drawn in.
 
 On top of the upstream pull request, the patch carries one piece that is Sparklemotion's
 own: `DocumentConfig::quirks_fills_viewport` (default `true`). The rules fill the viewport,

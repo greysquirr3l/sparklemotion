@@ -48,6 +48,14 @@ title, and the dependency tree moved. The library's API is unchanged.
   backdrop now sits one z-index below its dialog, so the dialog takes
   the hits and paints above the backdrop, and the backdrop still blocks
   the page beneath.
+- A text control on macOS was shorter than the line its text is drawn in.
+  Chrome raises the ascent of the Times, Helvetica and Courier families
+  there, and the patched Parley engine raised the text's ascent the same
+  way, but the engine worked the line a control is given out of the font's
+  own metrics, so the control's box stopped short of the line and the text
+  beside it rode lower than it does in Chrome. The engine raises the ascent
+  the same way now, so the control's content box is the line its text is
+  drawn in, and the `lh` unit resolves against that line.
 
 ### Changed
 
@@ -70,6 +78,12 @@ title, and the dependency tree moved. The library's API is unchanged.
   runs `tsc --noEmit --runExternalCode` and `@astrojs/ts-content-mapper`
   teaches `tsc` to read `.astro` files; `@astrojs/check` is no longer a
   dependency of the site.
+- `zbus` moves to 5.19.1 and 6.9.0. RUSTSEC-2026-0724 says a message
+  with an unknown header field can cut a program off from D-Bus, and both
+  copies of `zbus` in the tree were affected. Both releases carry the fix,
+  and both are younger than the seven days the dependency cooldown keeps,
+  so they were taken with the cooldown set aside for them. The audit is in
+  `docs/dependency-pins.md`.
 
 ### Notes
 
