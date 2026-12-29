@@ -245,6 +245,150 @@ fn in_quirks_mode_a_colour_without_a_hash_is_a_colour() {
     );
 }
 
+/// In quirks mode a percentage height resolves against the height of the nearest ancestor whose
+/// height is definite, and against the viewport when there is none (the quirks standard, §3.5).
+/// The numbers are Chrome's, measured at a 600 by 220 viewport: the viewport less the body's
+/// margins, which is 204.
+#[test]
+fn in_quirks_mode_a_percentage_height_resolves_against_the_viewport() {
+    let body = "<body><div id=d style=\"height:100%\"></div></body>";
+    let quirks = document(body, "");
+    assert_eq!(box_of(&quirks, "d").3, 204.0, "the height in quirks mode");
+    let standards = document(&format!("<!doctype html>{body}"), "");
+    assert_eq!(
+        box_of(&standards, "d").3,
+        0.0,
+        "the height in standards mode"
+    );
+}
+
+/// The ancestor whose height is set is the one the percentage resolves against, even when the
+/// elements between it and the percentage have no height of their own.
+#[test]
+fn in_quirks_mode_a_percentage_height_resolves_against_the_ancestor_below() {
+    let body = "<body><div id=foo style=\"height:100px\"><div><div id=d style=\"height:100%\">\
+                </div></div></div></body>";
+    let quirks = document(body, "");
+    assert_eq!(box_of(&quirks, "d").3, 100.0, "the height in quirks mode");
+    let standards = document(&format!("<!doctype html>{body}"), "");
+    assert_eq!(
+        box_of(&standards, "d").3,
+        0.0,
+        "the height in standards mode"
+    );
+}
+
+/// The walk stops at a flex or grid container: the percentage resolves against that container,
+/// whose height is not set, so the box is as tall as its content.
+#[test]
+fn in_quirks_mode_the_walk_stops_at_a_flex_container() {
+    let body = "<body><div id=foo style=\"height:100px\"><div id=flex style=\"display:flex\">\
+                <div id=d style=\"height:100%\"></div></div></div></body>";
+    let quirks = document(body, "");
+    assert_eq!(box_of(&quirks, "d").3, 0.0, "the height in quirks mode");
+    let standards = document(&format!("<!doctype html>{body}"), "");
+    assert_eq!(
+        box_of(&standards, "d").3,
+        0.0,
+        "the height in standards mode"
+    );
+}
+
+/// The walk stops at an absolutely positioned ancestor, whose height is not set.
+#[test]
+fn in_quirks_mode_the_walk_stops_at_an_absolutely_positioned_ancestor() {
+    let body = "<body><div id=foo style=\"position:absolute\"><div><div id=d style=\"height:100%\">\
+                </div></div></div></body>";
+    let quirks = document(body, "");
+    assert_eq!(box_of(&quirks, "d").3, 0.0, "the height in quirks mode");
+    let standards = document(&format!("<!doctype html>{body}"), "");
+    assert_eq!(
+        box_of(&standards, "d").3,
+        0.0,
+        "the height in standards mode"
+    );
+}
+
+/// The percentage resolves against the content box of the ancestor: with the border box sizing,
+/// the height less the padding and the border.
+#[test]
+fn in_quirks_mode_a_percentage_height_resolves_against_the_content_box() {
+    let body = "<body><div id=foo style=\"height:100px;box-sizing:border-box;padding:10px;\
+                border:5px solid\"><div id=d style=\"height:100%\"></div></div></body>";
+    let quirks = document(body, "");
+    assert_eq!(box_of(&quirks, "d").3, 70.0, "the height in quirks mode");
+    let standards = document(&format!("<!doctype html>{body}"), "");
+    assert_eq!(
+        box_of(&standards, "d").3,
+        70.0,
+        "the height in standards mode"
+    );
+}
+
+/// A root element with a height of its own: the percentage resolves against the root's
+/// content height less the body's margins, which is 84 at a 600 by 220 viewport.
+#[test]
+fn in_quirks_mode_a_percentage_height_resolves_against_a_root_with_a_height() {
+    let html =
+        "<html style=\"height:100px\"><body><div id=d style=\"height:100%\"></div></body></html>";
+    let quirks = document(html, "");
+    assert_eq!(box_of(&quirks, "d").3, 84.0, "the height in quirks mode");
+    let standards = document(&format!("<!doctype html>{html}"), "");
+    assert_eq!(
+        box_of(&standards, "d").3,
+        0.0,
+        "the height in standards mode"
+    );
+}
+
+/// A percentage height on the body itself resolves against the root element, which fills the
+/// viewport in quirks mode.
+#[test]
+fn in_quirks_mode_a_percentage_height_on_the_body_resolves_against_the_viewport() {
+    let html = "<body id=b style=\"height:100%\"></body>";
+    let quirks = document(html, "");
+    assert_eq!(box_of(&quirks, "b").3, 220.0, "the height in quirks mode");
+    let standards = document(&format!("<!doctype html>{html}"), "");
+    assert_eq!(
+        box_of(&standards, "b").3,
+        0.0,
+        "the height in standards mode"
+    );
+}
+
+/// A root element with a percentage height of its own: the percentage resolves against the
+/// initial containing block, which is the viewport. The body fills the root element, so the
+/// height is the root element's height less the body's margins, which is 204.
+#[test]
+fn in_quirks_mode_a_percentage_height_resolves_against_a_root_with_a_percentage() {
+    let html =
+        "<html style=\"height:100%\"><body><div id=d style=\"height:100%\"></div></body></html>";
+    let quirks = document(html, "");
+    assert_eq!(box_of(&quirks, "d").3, 204.0, "the height in quirks mode");
+    let standards = document(&format!("<!doctype html>{html}"), "");
+    assert_eq!(
+        box_of(&standards, "d").3,
+        0.0,
+        "the height in standards mode"
+    );
+}
+
+/// A root element with a height of its own still has the body fill it: the body's height is
+/// the root element's content height less the body's margins, which is 84 at a 600 by 220
+/// viewport.
+#[test]
+fn in_quirks_mode_the_body_fills_a_root_with_a_height() {
+    let html = "<html style=\"height:100px\"><body id=b></body></html>";
+    let quirks = document(html, "");
+    assert_eq!(box_of(&quirks, "b").3, 84.0, "the height in quirks mode");
+    let standards = document(&format!("<!doctype html>{html}"), "");
+    assert_eq!(
+        box_of(&standards, "b").3,
+        0.0,
+        "the height in standards mode"
+    );
+}
+
 /// The colour of the first run of text on the page.
 fn colour_of(doc: &EngineDocument) -> Rgba {
     doc.build_display_list()

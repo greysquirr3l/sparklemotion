@@ -61,6 +61,10 @@ pub struct TaffyStyloStyle<T: Deref<Target = ComputedValues>> {
     /// box's own `box-sizing`. It replaces the style's own `min-height`, which is a floor as
     /// well, so the larger of the two is what the rules ask for.
     pub quirks_min_height: Option<f32>,
+    /// The height a percentage height resolves against in quirks mode, in pixels (the quirks
+    /// standard, §3.5). The layout works it out, because the rule is about the height of an
+    /// ancestor that a stylesheet cannot name, and the size getter reads it here.
+    pub quirks_height_basis: Option<f32>,
 }
 
 impl<T: Deref<Target = ComputedValues>> TaffyStyloStyle<T> {
@@ -90,6 +94,7 @@ impl<T: Deref<Target = ComputedValues>> TaffyStyloStyle<T> {
             #[cfg(feature = "writing-mode")]
             percent_basis: None,
             quirks_min_height: None,
+            quirks_height_basis: None,
         }
     }
 
@@ -107,6 +112,7 @@ impl<T: Deref<Target = ComputedValues>> TaffyStyloStyle<T> {
             #[cfg(feature = "writing-mode")]
             percent_basis: None,
             quirks_min_height: None,
+            quirks_height_basis: None,
         }
     }
 
@@ -255,9 +261,15 @@ impl<T: Deref<Target = ComputedValues>> taffy::CoreStyle for TaffyStyloStyle<T> 
     #[inline]
     fn size(&self) -> taffy::Size<taffy::Dimension> {
         let position_styles = self.style.get_position();
+        // The quirks-mode rules resolve a percentage height against the height of an
+        // ancestor, which the layout works out (see blitz-dom's `layout::quirks`).
+        let height = match self.quirks_height_basis {
+            Some(basis) => convert::dimension_with_basis(&position_styles.height, basis),
+            None => convert::dimension(&position_styles.height),
+        };
         self.size(taffy::Size {
             width: convert::dimension(&position_styles.width),
-            height: convert::dimension(&position_styles.height),
+            height,
         })
     }
 

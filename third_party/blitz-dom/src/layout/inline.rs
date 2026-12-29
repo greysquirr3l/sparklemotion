@@ -94,7 +94,10 @@ impl LayoutPassState<'_> {
             run_mode,
             ..
         } = inputs;
-        let style = self.nodes[node_id].layout_style();
+        let mut style = self.nodes[node_id].layout_style();
+        // The quirks-mode rules resolve a percentage height against the height of an ancestor
+        // (see `quirks::height_basis`).
+        self.apply_quirks_height_basis(node_id, &mut style);
 
         // Pull these out earlier to avoid borrowing issues
         let is_scroll_container =
