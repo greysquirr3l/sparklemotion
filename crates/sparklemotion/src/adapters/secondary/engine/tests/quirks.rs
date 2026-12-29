@@ -389,6 +389,68 @@ fn in_quirks_mode_the_body_fills_a_root_with_a_height() {
     );
 }
 
+/// In quirks mode the width of a table cell is calculated as if the inline-level replaced
+/// elements in it had no soft wrap opportunity before or after them (the quirks standard,
+/// §3.8). The cell's min-content width is then the sum of their widths rather than the
+/// largest of them: three images of 50 pixels are 150 pixels wide, and the cell is 152 pixels
+/// wide with its own padding. The numbers are Chrome's.
+#[test]
+fn in_quirks_mode_a_table_cells_width_is_the_sum_of_its_images() {
+    let body = "<body><table style=\"width:30px\"><tr><td id=c>\
+                <img id=i1 width=50 height=50><img id=i2 width=50 height=50>\
+                <img id=i3 width=50 height=50></td></tr></table></body>";
+    let quirks = document(body, "");
+    assert_eq!(
+        box_of(&quirks, "c").2,
+        152.0,
+        "the width of the cell in quirks mode"
+    );
+    // The images are on one line: there is no soft wrap opportunity between them.
+    assert_eq!(
+        box_of(&quirks, "i1").1,
+        box_of(&quirks, "i2").1,
+        "the images are on one line"
+    );
+    assert_eq!(
+        box_of(&quirks, "i2").1,
+        box_of(&quirks, "i3").1,
+        "the images are on one line"
+    );
+
+    let standards = document(&format!("<!doctype html>{body}"), "");
+    assert_eq!(
+        box_of(&standards, "c").2,
+        52.0,
+        "the width of the cell in standards mode"
+    );
+    // In standards mode the images wrap, so the cell is as wide as one of them.
+    assert!(
+        box_of(&standards, "i1").1 < box_of(&standards, "i2").1,
+        "the images wrap"
+    );
+}
+
+/// The rule applies only when the cell's width is automatic: a cell with a width of its own
+/// is laid out by the CSS rules alone, in quirks mode as in standards mode.
+#[test]
+fn in_quirks_mode_a_table_cell_with_a_width_keeps_the_standards_width() {
+    let body = "<body><table style=\"width:30px\"><tr><td id=c style=\"width:30px\">\
+                <img id=i1 width=50 height=50><img id=i2 width=50 height=50>\
+                <img id=i3 width=50 height=50></td></tr></table></body>";
+    let quirks = document(body, "");
+    let standards = document(&format!("<!doctype html>{body}"), "");
+    assert_eq!(
+        box_of(&quirks, "c"),
+        box_of(&standards, "c"),
+        "the cell is the same in both modes"
+    );
+    assert_eq!(
+        box_of(&quirks, "i2"),
+        box_of(&standards, "i2"),
+        "the images are the same in both modes"
+    );
+}
+
 /// The colour of the first run of text on the page.
 fn colour_of(doc: &EngineDocument) -> Rgba {
     doc.build_display_list()

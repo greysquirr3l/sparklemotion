@@ -209,6 +209,30 @@ pub(crate) fn height_basis(doc: &BaseDocument, node: &Node) -> Option<f32> {
     basis_of(doc, node, 0)
 }
 
+/// Whether the quirks-mode rule for the width of a table cell applies to the inline
+/// formatting context whose root is `node` (the quirks standard, §3.8).
+///
+/// The rule applies in quirks mode to an inline formatting context whose containing block is a
+/// table cell whose width is automatic. The inline-level replaced elements of that context then
+/// have no soft wrap opportunity before or after them, so the cell's min-content width is the
+/// sum of their widths rather than the largest of them. The rule is only about the width: the
+/// line still wraps where it would otherwise.
+pub(crate) fn cell_width_quirk_applies(doc: &BaseDocument, node: &Node) -> bool {
+    if doc.quirks_mode() != QuirksMode::Quirks {
+        return false;
+    }
+    let Some(styles) = node.primary_styles() else {
+        return false;
+    };
+    let styles = &**styles;
+    // The inline formatting context's containing block must be a table cell.
+    if !matches!(styles.get_box().display.inside(), DisplayInside::TableCell) {
+        return false;
+    }
+    // The rule applies when the cell's width is automatic.
+    matches!(styles.get_position().width, Size::Auto)
+}
+
 /// Whether the quirks-mode rule for the percentage height applies to a box: its height is a
 /// percentage, its position is relative, static or sticky, and it is not part of a table
 /// (§3.5).
