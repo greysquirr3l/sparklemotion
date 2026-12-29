@@ -362,6 +362,13 @@ impl BaseDocument {
         let results: Vec<ConstructionTaskResult> = iter
             .map(|task: ConstructionTask| match task.data {
                 ConstructionTaskData::InlineLayout(mut layout) => {
+                    // The quirks-mode rule for the width of a table cell (§3.8) applies to the
+                    // inline formatting context of a cell whose width is automatic.
+                    let quirks_cell = crate::layout::quirks::cell_width_quirk_applies(
+                        self,
+                        &self.nodes[task.node_id],
+                    );
+
                     #[cfg(feature = "parallel-construct")]
                     let mut layout_ctx = LAYOUT_CTX
                         .take()
@@ -390,6 +397,7 @@ impl BaseDocument {
                         &mut layout,
                         self.viewport.scale(),
                         task.node_id,
+                        quirks_cell,
                     );
 
                     #[cfg(feature = "parallel-construct")]

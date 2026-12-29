@@ -48,10 +48,6 @@ struct Edges {
     block_margin: f32,
     /// The used padding and border on the block axis, top and bottom together.
     block_padding_border: f32,
-    /// The used margins on the inline axis, left and right together.
-    inline_margin: f32,
-    /// The used padding and border on the inline axis, left and right together.
-    inline_padding_border: f32,
     /// Whether the box's height is its border box rather than its content box.
     border_box: bool,
     /// The box's own `min-height`, in the terms of its `box-sizing`.
@@ -111,31 +107,29 @@ impl Floors {
         let Some(root_style) = root.primary_styles() else {
             return floors;
         };
-        // The rules apply to a root element whose height is not set: a root element with a
-        // height of its own is laid out by the CSS rules alone.
-        if !height_is_auto(&root_style) {
-            return floors;
+        // The root element fills the viewport only when its height is not set (§3.6): a root
+        // element with a height of its own is laid out by the CSS rules alone.
+        if height_is_auto(&root_style) {
+            let Some(root_edges) = edges(&root_style, width, height) else {
+                return floors;
+            };
+            // The root element's border box is the viewport's height less its own margins.
+            let root_border_box = height - root_edges.block_margin;
+            let root_content_box = root_border_box - root_edges.block_padding_border;
+            floors.root = Some((
+                root.id,
+                minimum(
+                    root_border_box,
+                    root_content_box,
+                    root_edges.border_box,
+                    root_edges.min_height,
+                ),
+            ));
         }
-        let Some(root_edges) = edges(&root_style, width, height) else {
-            return floors;
-        };
-
-        // The root element fills the viewport: its border box is the viewport's height less its
-        // own margins (§3.6).
-        let root_border_box = height - root_edges.block_margin;
-        let root_content_box = root_border_box - root_edges.block_padding_border;
-        floors.root = Some((
-            root.id,
-            minimum(
-                root_border_box,
-                root_content_box,
-                root_edges.border_box,
-                root_edges.min_height,
-            ),
-        ));
 
         // The body fills the html element: its border box is the html element's content box
-        // less its own margins (§3.7).
+        // less its own margins (§3.7). The rule does not depend on the html element's height
+        // being unset, so it applies to a root element with a height of its own too.
         let Some(body) = body else {
             return floors;
         };
@@ -145,9 +139,14 @@ impl Floors {
         if !height_is_auto(&body_style) || !body_is_in_flow(&body_style) {
             return floors;
         }
+        let Some(root_content_box) = root_content_box(&root_style, width, height) else {
+            return floors;
+        };
         // The body's margins and padding resolve against the html element's content width.
-        let containing_width =
-            width - root_edges.inline_margin - root_edges.inline_padding_border;
+        let Some(root_margins) = block_margins(&root_style, width) else {
+            return floors;
+        };
+        let containing_width = width - root_margins - inline_padding_border(&root_style, width);
         let Some(body_edges) = edges(&body_style, containing_width, root_content_box) else {
             return floors;
         };
@@ -180,6 +179,266 @@ fn minimum(
     };
     // The box's own `min-height` is a floor as well, and the larger of the two wins.
     own_min_height.map_or(floor, |own| own.max(floor))
+}
+
+/// How many ancestors the quirks-mode rule for the percentage height walks up. A document's
+/// tree is not that deep, and the cap keeps a cycle in the tree from looping forever.
+const MAX_ANCESTORS: usize = 64;
+
+/// The height a percentage height resolves against in quirks mode (the quirks standard, §3.5).
+///
+/// In quirks mode a percentage height does not resolve against the containing block alone: it
+/// resolves against the content height of the nearest ancestor whose height is definite, and
+/// against the viewport when there is none. An ancestor whose height is not set is skipped, and
+/// the walk stops at an ancestor that is out of flow or is not a block container, where the
+/// percentage resolves against that ancestor's height instead.
+///
+/// `None` is the case the CSS rules alone give: the percentage has no definite basis, so it
+/// computes as `auto` and the box is as tall as its content.
+pub(crate) fn height_basis(doc: &BaseDocument, node: &Node) -> Option<f32> {
+    // The rule is a quirks-mode rule. In standards mode the percentage resolves against the
+    // containing block alone, which the layout does by itself.
+    if doc.quirks_mode() != QuirksMode::Quirks {
+        return None;
+    }
+    let styles = node.primary_styles()?;
+    let styles = &**styles;
+    if !rule_applies(styles) {
+        return None;
+    }
+    basis_of(doc, node, 0)
+}
+
+/// Whether the quirks-mode rule for the width of a table cell applies to the inline
+/// formatting context whose root is `node` (the quirks standard, §3.8).
+///
+/// The rule applies in quirks mode to an inline formatting context whose containing block is a
+/// table cell whose width is automatic. The inline-level replaced elements of that context then
+/// have no soft wrap opportunity before or after them, so the cell's min-content width is the
+/// sum of their widths rather than the largest of them. The rule is only about the width: the
+/// line still wraps where it would otherwise.
+pub(crate) fn cell_width_quirk_applies(doc: &BaseDocument, node: &Node) -> bool {
+    if doc.quirks_mode() != QuirksMode::Quirks {
+        return false;
+    }
+    let Some(styles) = node.primary_styles() else {
+        return false;
+    };
+    let styles = &**styles;
+    // The inline formatting context's containing block must be a table cell.
+    if !matches!(styles.get_box().display.inside(), DisplayInside::TableCell) {
+        return false;
+    }
+    // The rule applies when the cell's width is automatic.
+    matches!(styles.get_position().width, Size::Auto)
+}
+
+/// Whether the quirks-mode rule for the percentage height applies to a box: its height is a
+/// percentage, its position is relative, static or sticky, and it is not part of a table
+/// (§3.5).
+fn rule_applies(style: &ComputedValues) -> bool {
+    let percentage = match &style.get_position().height {
+        Size::LengthPercentage(length) => matches!(length.0.unpack(), Unpacked::Percentage(_)),
+        _ => false,
+    };
+    if !percentage {
+        return false;
+    }
+    let position = stylo_taffy::convert::position(style.get_box().position);
+    if !matches!(
+        position,
+        taffy::Position::Relative | taffy::Position::Static | taffy::Position::Sticky
+    ) {
+        return false;
+    }
+    !matches!(
+        style.get_box().display.inside(),
+        DisplayInside::TableRow
+            | DisplayInside::TableRowGroup
+            | DisplayInside::TableHeaderGroup
+            | DisplayInside::TableFooterGroup
+            | DisplayInside::TableCell
+    )
+}
+
+/// The basis a percentage height of `node` resolves against, walking up the ancestors.
+fn basis_of(doc: &BaseDocument, node: &Node, depth: usize) -> Option<f32> {
+    if depth > MAX_ANCESTORS {
+        return None;
+    }
+    // The root element's containing block is the initial containing block, whose height is the
+    // viewport's height.
+    if doc
+        .try_root_element()
+        .is_some_and(|root| root.id == node.id)
+    {
+        return initial_containing_block_height(doc);
+    }
+    let mut current = node.parent;
+    while let Some(id) = current {
+        let Some(ancestor) = doc.get_node(id) else {
+            break;
+        };
+        let Some(styles) = ancestor.primary_styles() else {
+            break;
+        };
+        let styles = &**styles;
+        // The walk stops at an ancestor that is out of flow, or that is not a block container:
+        // the percentage resolves against that ancestor's height.
+        let stops = is_out_of_flow(styles) || !is_block_container(styles);
+        match &styles.get_position().height {
+            // The height is not set. The root element and the body fill the viewport in quirks
+            // mode (§3.6 and §3.7), so their heights are definite. Any other ancestor with no
+            // height of its own is skipped, unless the walk stops there.
+            Size::Auto => {
+                if stops {
+                    return None;
+                }
+                if let Some(height) = filled_height(doc, ancestor, styles) {
+                    return Some(height);
+                }
+            }
+            Size::LengthPercentage(length) => match length.0.unpack() {
+                // The height is a length: it is the basis.
+                Unpacked::Length(length) => return Some(content_height(styles, length.px())),
+                // The height is a percentage: it resolves against the ancestor's own basis.
+                Unpacked::Percentage(percentage) => {
+                    let basis = basis_of(doc, ancestor, depth + 1)?;
+                    return Some(content_height(styles, percentage.0 * basis));
+                }
+                // A `calc()` is left to the layout.
+                Unpacked::Calc(_) => return None,
+            },
+            // The other sizing keywords are not a definite height.
+            _ => return None,
+        }
+        current = ancestor.parent;
+    }
+    None
+}
+
+/// The content height of the root element or the body in quirks mode, where they fill the
+/// viewport (§3.6 and §3.7), or `None` for any other box.
+fn filled_height(doc: &BaseDocument, node: &Node, style: &ComputedValues) -> Option<f32> {
+    // A document laid out into a box of its own has no viewport to fill, so the rules do not
+    // apply to it and the walk ends without a basis.
+    if !doc.quirks_fills_viewport() {
+        return None;
+    }
+    let root = doc.try_root_element()?;
+    let viewport = doc.stylist.device().au_viewport_size();
+    let width = viewport.width.to_f32_px();
+    let height = viewport.height.to_f32_px();
+    if node.id == root.id {
+        // The root element's border box is the viewport's height less its margins.
+        let margins = block_margins(style, width)?;
+        return Some(content_box(style, height - margins));
+    }
+    let body = body_of(doc, root)?;
+    if node.id == body.id {
+        // The body's border box is the root element's content box less its margins.
+        let root_styles = root.primary_styles()?;
+        let root_styles = &**root_styles;
+        let root_content = root_content_box(root_styles, width, height)?;
+        let root_margins = block_margins(root_styles, width)?;
+        let root_content_width = width - root_margins - inline_padding_border(root_styles, width);
+        let margins = block_margins(style, root_content_width)?;
+        return Some(content_box(style, root_content - margins));
+    }
+    None
+}
+
+/// The height of the initial containing block, which is the viewport's height.
+fn initial_containing_block_height(doc: &BaseDocument) -> Option<f32> {
+    if !doc.quirks_fills_viewport() {
+        return None;
+    }
+    let viewport = doc.stylist.device().au_viewport_size();
+    Some(viewport.height.to_f32_px())
+}
+
+/// The content box of the root element: the viewport's height less its own margins when the
+/// root has no height of its own (§3.6), or the height the root has.
+fn root_content_box(root_styles: &ComputedValues, width: f32, viewport_height: f32) -> Option<f32> {
+    let margins = block_margins(root_styles, width)?;
+    match &root_styles.get_position().height {
+        // The root element has no height of its own: it fills the viewport (§3.6).
+        Size::Auto => Some(content_box(root_styles, viewport_height - margins)),
+        Size::LengthPercentage(length) => match length.0.unpack() {
+            Unpacked::Length(length) => Some(content_height(root_styles, length.px())),
+            // The root's percentage resolves against the initial containing block.
+            Unpacked::Percentage(percentage) => {
+                Some(content_height(root_styles, percentage.0 * viewport_height))
+            }
+            Unpacked::Calc(_) => None,
+        },
+        _ => None,
+    }
+}
+
+/// The content height of a box whose height is `height`: with the border box sizing, the
+/// height less the padding and the border.
+fn content_height(style: &ComputedValues, height: f32) -> f32 {
+    if !matches!(style.get_position().box_sizing, BoxSizing::BorderBox) {
+        return height;
+    }
+    (height - block_padding_border(style)).max(0.0)
+}
+
+/// The content box of a box whose border box is `border_box`: the border box less the padding
+/// and the border.
+fn content_box(style: &ComputedValues, border_box: f32) -> f32 {
+    (border_box - block_padding_border(style)).max(0.0)
+}
+
+/// The padding and the border on the block axis of a box, in pixels.
+fn block_padding_border(style: &ComputedValues) -> f32 {
+    let padding = style.get_padding();
+    let border = style.get_border();
+    used_length(&padding.padding_top.0, 0.0).unwrap_or(0.0)
+        + used_length(&padding.padding_bottom.0, 0.0).unwrap_or(0.0)
+        + border_width(&border.border_top_width, border.border_top_style)
+        + border_width(&border.border_bottom_width, border.border_bottom_style)
+}
+
+/// The margins on the block axis of a box, in pixels.
+fn block_margins(style: &ComputedValues, containing_width: f32) -> Option<f32> {
+    let margin = style.get_margin();
+    Some(
+        used_margin(&margin.margin_top, containing_width)?
+            + used_margin(&margin.margin_bottom, containing_width)?,
+    )
+}
+
+/// The padding and the border on the inline axis of a box, in pixels.
+fn inline_padding_border(style: &ComputedValues, containing_width: f32) -> f32 {
+    let padding = style.get_padding();
+    let border = style.get_border();
+    used_length(&padding.padding_left.0, containing_width).unwrap_or(0.0)
+        + used_length(&padding.padding_right.0, containing_width).unwrap_or(0.0)
+        + border_width(&border.border_left_width, border.border_left_style)
+        + border_width(&border.border_right_width, border.border_right_style)
+}
+
+/// Whether a box is a block container or a table wrapper box, which the walk goes through.
+fn is_block_container(style: &ComputedValues) -> bool {
+    match (
+        style.get_box().display.outside(),
+        style.get_box().display.inside(),
+    ) {
+        (DisplayOutside::Block, DisplayInside::Flow | DisplayInside::FlowRoot) => true,
+        // A table wrapper box.
+        (DisplayOutside::InternalTable, _) => true,
+        _ => false,
+    }
+}
+
+/// Whether a box is out of flow, which the walk stops at.
+fn is_out_of_flow(style: &ComputedValues) -> bool {
+    matches!(
+        stylo_taffy::convert::position(style.get_box().position),
+        taffy::Position::Absolute | taffy::Position::Fixed
+    )
 }
 
 /// Whether the box's height is not set, which is when the quirks-mode rules apply to it.
@@ -220,20 +479,14 @@ fn edges(
     let margin = style.get_margin();
     let block_margin = used_margin(&margin.margin_top, containing_width)?
         + used_margin(&margin.margin_bottom, containing_width)?;
-    let inline_margin = used_margin(&margin.margin_left, containing_width)?
-        + used_margin(&margin.margin_right, containing_width)?;
 
     let padding = style.get_padding();
     let block_padding = used_length(&padding.padding_top.0, containing_width)?
         + used_length(&padding.padding_bottom.0, containing_width)?;
-    let inline_padding = used_length(&padding.padding_left.0, containing_width)?
-        + used_length(&padding.padding_right.0, containing_width)?;
 
     let border = style.get_border();
     let block_border = border_width(&border.border_top_width, border.border_top_style)
         + border_width(&border.border_bottom_width, border.border_bottom_style);
-    let inline_border = border_width(&border.border_left_width, border.border_left_style)
-        + border_width(&border.border_right_width, border.border_right_style);
 
     let min_height = match &style.get_position().height {
         Size::Auto => None,
@@ -245,8 +498,6 @@ fn edges(
     Some(Edges {
         block_margin,
         block_padding_border: block_padding + block_border,
-        inline_margin,
-        inline_padding_border: inline_padding + inline_border,
         border_box: matches!(style.get_position().box_sizing, BoxSizing::BorderBox),
         min_height,
     })

@@ -59,9 +59,13 @@ request does not carry: `DocumentConfig::quirks_fills_viewport`, which says that
 is laid out into a box of its own rather than into the viewport, so the quirks-mode rules
 have no viewport to fill.
 
+`parley` is vendored and patched for the same reason: the rule for the width of a table cell
+(the quirks standard, §3.8) is about the soft wrap opportunities around an inline box, and
+those live in Parley's layout data, which Blitz cannot reach.
+
 Two things follow from it:
 
-- `Cargo.lock` records the two crates as path packages, so they lose their registry source
+- `Cargo.lock` records the three crates as path packages, so they lose their registry source
   and their checksum. The `cargo metadata` command at the top of this file still works: it
   reads the resolved tree, and the two path packages have no `=` requirement of their own.
 - The published `sparklemotion` crate depends on the crates.io `blitz-dom`, because a path

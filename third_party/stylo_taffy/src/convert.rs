@@ -96,6 +96,21 @@ pub fn length_percentage(val: &stylo::LengthPercentage) -> taffy::LengthPercenta
 }
 
 #[inline]
+/// A size whose percentage height resolves against `basis`, which the quirks-mode rules need
+/// (§3.5): the percentage resolves against the height of an ancestor rather than against the
+/// containing block.
+pub fn dimension_with_basis(val: &stylo::Size, basis: f32) -> taffy::Dimension {
+    match val {
+        stylo::Size::LengthPercentage(length) => match length.0.unpack() {
+            stylo::UnpackedLengthPercentage::Percentage(percentage) => {
+                taffy::Dimension::length(percentage.0 * basis)
+            }
+            _ => dimension(val),
+        },
+        _ => dimension(val),
+    }
+}
+
 pub fn dimension(val: &stylo::Size) -> taffy::Dimension {
     match val {
         stylo::Size::LengthPercentage(val) => length_percentage(&val.0).into(),

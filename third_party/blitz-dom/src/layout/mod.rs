@@ -168,6 +168,19 @@ impl LayoutPassState<'_> {
         &mut self.nodes[dom_node_id(node_id)]
     }
 
+    /// Gives a box the height a percentage height resolves against in quirks mode (see
+    /// `quirks::height_basis`).
+    fn apply_quirks_height_basis(
+        &self,
+        dom_id: crate::NodeId,
+        style: &mut TaffyStyloStyle<ComputedStyleRef<'_>>,
+    ) {
+        let node = &self.nodes[dom_id];
+        if let Some(basis) = quirks::height_basis(self.doc, node) {
+            style.quirks_height_basis = Some(basis);
+        }
+    }
+
     /// Gives the root or the body the minimum height the quirks-mode rules ask for.
     fn apply_quirks_floor(
         &self,
@@ -231,11 +244,14 @@ impl LayoutPassState<'_> {
         {
             let mut style = node.layout_style_in(self.layout_wm);
             style.align_axis_is_inline = self.current_align_axis_is_inline;
+            self.apply_quirks_height_basis(node.id, &mut style);
             style
         }
         #[cfg(not(feature = "writing-mode"))]
         {
-            node.layout_style()
+            let mut style = node.layout_style();
+            self.apply_quirks_height_basis(node.id, &mut style);
+            style
         }
     }
 
@@ -679,6 +695,7 @@ impl LayoutPartialTree for LayoutPassState<'_> {
             let mut style = self.nodes[dom_id].layout_style_in(self.layout_wm_of(dom_id));
             style.set_percent_basis(self.orthogonal_percent_basis_of(dom_id));
             self.apply_quirks_floor(dom_id, &mut style);
+            self.apply_quirks_height_basis(dom_id, &mut style);
             style
         }
         #[cfg(not(feature = "writing-mode"))]
@@ -686,6 +703,7 @@ impl LayoutPartialTree for LayoutPassState<'_> {
             let dom_id = dom_node_id(node_id);
             let mut style = self.node_from_id(node_id).layout_style();
             self.apply_quirks_floor(dom_id, &mut style);
+            self.apply_quirks_height_basis(dom_id, &mut style);
             style
         }
     }

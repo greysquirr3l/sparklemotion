@@ -182,6 +182,10 @@ pub struct EngineDocument {
     /// The vertical alignment the engine gave each text control, so an unchanged one is not
     /// written again (the declaration does not read back from the `style` attribute).
     pub(super) baseline_aligns: RefCell<BTreeMap<NodeId, String>>,
+    /// The colour of the body the engine wrote to the root element for the quirks-mode rule
+    /// that gives a table the colour of the body (see `quirks`).
+    #[cfg(feature = "quirks-mode")]
+    pub(super) body_colour: RefCell<Option<String>>,
     /// The sizes slot views reported (see `slots`).
     pub(super) slots: super::slots::SlotSizes,
     /// Open popovers and modal dialogs (see `top_layer`).
@@ -432,6 +436,8 @@ impl EngineDocument {
             )),
             font_ctx: RefCell::new(fonts),
             line_heights: RefCell::new(BTreeMap::new()),
+            #[cfg(feature = "quirks-mode")]
+            body_colour: RefCell::new(None),
             // The widths the engine gave the text controls, so an unchanged one is not written again.
             widths: RefCell::new(BTreeMap::new()),
             baseline_aligns: RefCell::new(BTreeMap::new()),
@@ -695,6 +701,13 @@ impl EngineDocument {
             self.note_bindings(now_seconds)?;
         }
         self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        // In quirks mode a table takes its colour from the body (the quirks standard, §3.12).
+        // The colour is the body's used colour, which no stylesheet can say, so the engine
+        // writes it to the root element and the user-agent sheet reads it from there.
+        #[cfg(feature = "quirks-mode")]
+        if self.quirks_mode == QuirksMode::Quirks && self.write_body_colour()? {
+            self.guard_mut("resolve", |doc| doc.resolve(now_seconds))?;
+        }
         if starting {
             // The marked elements now have their starting style; without the marks the engine
             // sees it change and transitions from it.

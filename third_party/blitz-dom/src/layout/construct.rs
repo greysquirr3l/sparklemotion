@@ -34,7 +34,7 @@ use crate::{
 use super::{
     damage::ALL_DAMAGE,
     list::{BULLET_FONT_FAMILY, collect_list_item_children},
-    replaced::is_inline_box_element,
+    replaced::{is_inline_box_element, is_replaced_element},
     table::build_table_context,
     text_transform::{CaseTransform, TextTransformer},
 };
@@ -1038,6 +1038,7 @@ pub(crate) fn build_inline_layout_into(
     text_layout: &mut TextLayout,
     scale: f32,
     inline_context_root_node_id: NodeId,
+    quirks_cell: bool,
 ) {
     // Get the inline context's root node's text styles
     let root_node = &nodes[inline_context_root_node_id];
@@ -1103,6 +1104,7 @@ pub(crate) fn build_inline_layout_into(
             nodes,
             before_id,
             &text_transform,
+            quirks_cell,
         );
     }
     for child_id in root_node.children.iter().copied() {
@@ -1112,6 +1114,7 @@ pub(crate) fn build_inline_layout_into(
             nodes,
             child_id,
             &text_transform,
+            quirks_cell,
         );
     }
     if let Some(after_id) = root_node.after() {
@@ -1121,6 +1124,7 @@ pub(crate) fn build_inline_layout_into(
             nodes,
             after_id,
             &text_transform,
+            quirks_cell,
         );
     }
 
@@ -1133,6 +1137,7 @@ pub(crate) fn build_inline_layout_into(
         nodes: &crate::NodeTree,
         node_id: NodeId,
         parent_text_transform: &CaseTransform,
+        quirks_cell: bool,
     ) {
         let node = &nodes[node_id];
 
@@ -1153,6 +1158,13 @@ pub(crate) fn build_inline_layout_into(
                 }
 
                 let display = node.display_style().unwrap_or(Display::inline());
+                // The quirks-mode rule for the width of a table cell (§3.8) takes the soft wrap
+                // opportunities away from the inline-level replaced elements of a cell whose
+                // width is automatic, so that the cell's min-content width is the sum of their
+                // widths rather than the largest of them.
+                let replaced_inline = quirks_cell
+                    && is_replaced_element(&element_data.name.local)
+                    && display.outside() == DisplayOutside::Inline;
                 let position = style
                     .map(|s| s.clone_position())
                     .unwrap_or(PositionProperty::Static);
@@ -1195,6 +1207,7 @@ pub(crate) fn build_inline_layout_into(
                                 nodes,
                                 child_id,
                                 &text_transform,
+                                quirks_cell,
                             );
                         }
                         builder.pop_style_span();
@@ -1219,6 +1232,7 @@ pub(crate) fn build_inline_layout_into(
                                     .primary_styles()
                                     .map(|s| stylo_to_parley::vertical_align(&s))
                                     .unwrap_or_default(),
+                                no_soft_wrap: replaced_inline,
                             });
                         } else if *tag_name == local_name!("br") {
                             // node.remove_damage(CONSTRUCT_DESCENDENT | CONSTRUCT_FC | CONSTRUCT_BOX);
@@ -1250,6 +1264,7 @@ pub(crate) fn build_inline_layout_into(
                                     nodes,
                                     before_id,
                                     &text_transform,
+                                    quirks_cell,
                                 );
                             }
 
@@ -1260,6 +1275,7 @@ pub(crate) fn build_inline_layout_into(
                                     nodes,
                                     child_id,
                                     &text_transform,
+                                    quirks_cell,
                                 );
                             }
                             if let Some(after_id) = node.after() {
@@ -1269,6 +1285,7 @@ pub(crate) fn build_inline_layout_into(
                                     nodes,
                                     after_id,
                                     &text_transform,
+                                    quirks_cell,
                                 );
                             }
 
@@ -1293,6 +1310,7 @@ pub(crate) fn build_inline_layout_into(
                                 .primary_styles()
                                 .map(|s| stylo_to_parley::vertical_align(&s))
                                 .unwrap_or_default(),
+                            no_soft_wrap: replaced_inline,
                         });
                     }
                 };

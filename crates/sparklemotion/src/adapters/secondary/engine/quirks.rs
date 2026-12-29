@@ -18,6 +18,13 @@ use std::cell::{Cell, RefCell};
 use html5ever::buffer_queue::BufferQueue;
 use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::{Doctype, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts};
+use style::color::{AbsoluteColor, ColorSpace};
+
+use crate::domain::ids::NodeId;
+
+use super::document::EngineDocument;
+use super::error::EngineError;
+use super::query::{blitz_id, domain_id};
 
 /// The rendering mode a document's doctype puts it in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -233,6 +240,90 @@ fn mode_for(doctype: &Doctype) -> QuirksMode {
 /// Whether `id` starts with any of the prefixes.
 fn starts_with_any(id: &str, prefixes: &[&str]) -> bool {
     prefixes.iter().any(|prefix| id.starts_with(prefix))
+}
+
+/// The custom property the user-agent sheet reads the colour of the body from.
+///
+/// In quirks mode a table takes its colour from the body (the quirks standard, §3.12). The
+/// colour of the body is a value no stylesheet can say: it is the *used* colour of the body
+/// element, so the engine works it out and writes it to the root element, and the user-agent
+/// sheet reads it from there.
+pub(super) const BODY_COLOUR_PROPERTY: &str = "--sparklemotion-quirks-body-colour";
+
+impl EngineDocument {
+    /// Writes the colour of the body to the root element, for the rule that gives a table the
+    /// colour of the body (the quirks standard, §3.12).
+    ///
+    /// The rule is about the *used* colour of the body, which the cascade cannot say: a table
+    /// in quirks mode takes the colour of the body rather than the colour of the element it
+    /// is in, unless it declares a colour of its own, which an author rule beats a
+    /// user-agent one.
+    ///
+    /// Returns true when the colour changed, so the cascade must run again: the colour
+    /// reaches the tables through the root element's own inline style.
+    pub(super) fn write_body_colour(&mut self) -> Result<bool, EngineError> {
+        let Some(body) = self.body_element() else {
+            return Ok(false);
+        };
+        let colour = self.guard("write_body_colour", |doc| {
+            doc.get_node(blitz_id(body))
+                .and_then(|node| node.primary_styles().map(|style| style.clone_color()))
+        })?;
+        let Some(colour) = colour else {
+            return Ok(false);
+        };
+        let value = colour_value(&colour);
+        if self.body_colour.borrow().as_deref() == Some(value.as_str()) {
+            return Ok(false);
+        }
+        let Some(root) = self.root() else {
+            return Ok(false);
+        };
+        *self.body_colour.borrow_mut() = Some(value.clone());
+        self.guard_mut("write_body_colour", |doc| {
+            let mut edit = doc.mutate();
+            edit.set_style_property(blitz_id(root), BODY_COLOUR_PROPERTY, &value);
+        })?;
+        Ok(true)
+    }
+
+    /// The document's body element: the first body child of the root element.
+    fn body_element(&self) -> Option<NodeId> {
+        self.guard("body_element", |doc| {
+            let root = doc.try_root_element()?;
+            root.children.iter().find_map(|id| {
+                let node = doc.get_node(*id)?;
+                node.data
+                    .downcast_element()
+                    .is_some_and(|element| element.name.local == blitz_dom::local_name!("body"))
+                    .then(|| domain_id(node.id))
+            })
+        })
+        .ok()
+        .flatten()
+    }
+}
+
+/// A colour as a CSS value, in sRGB.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "each value is clamped to 0..=255 before the cast"
+)]
+fn colour_value(colour: &AbsoluteColor) -> String {
+    let [r, g, b, a] = *colour.to_color_space(ColorSpace::Srgb).raw_components();
+    let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    if a >= 1.0 {
+        format!("rgb({}, {}, {})", channel(r), channel(g), channel(b))
+    } else {
+        format!(
+            "rgba({}, {}, {}, {})",
+            channel(r),
+            channel(g),
+            channel(b),
+            a.clamp(0.0, 1.0)
+        )
+    }
 }
 
 #[cfg(test)]
