@@ -245,6 +245,67 @@ fn in_quirks_mode_a_colour_without_a_hash_is_a_colour() {
     );
 }
 
+/// In quirks mode a table takes its colour from the body (the quirks standard, §3.12), not
+/// from the element it is in. The numbers are Chrome's: the cell's text is the body's green
+/// in quirks mode and the div's red in standards mode.
+#[test]
+fn in_quirks_mode_a_table_takes_the_colour_of_the_body() {
+    let body = "<body><div id=d><table><tr><td id=c>Cell</td></tr></table></div></body>";
+    let css = "body{color:green}div{color:red}";
+    let quirks = document(body, css);
+    assert_eq!(
+        colour_of(&quirks),
+        Rgba::srgb8(0, 128, 0, 255),
+        "the cell in quirks mode"
+    );
+    let standards = document(&format!("<!doctype html>{body}"), css);
+    assert_eq!(
+        colour_of(&standards),
+        Rgba::srgb8(255, 0, 0, 255),
+        "the cell in standards mode"
+    );
+}
+
+/// A table that declares a colour of its own keeps it: an author rule beats the user-agent
+/// rule that gives a table the colour of the body.
+#[test]
+fn in_quirks_mode_a_table_keeps_a_colour_of_its_own() {
+    let body = "<body><div><table style=\"color:blue\"><tr><td>Cell</td></tr></table></div></body>";
+    let css = "body{color:green}div{color:red}";
+    let quirks = document(body, css);
+    assert_eq!(
+        colour_of(&quirks),
+        Rgba::srgb8(0, 0, 255, 255),
+        "the cell in quirks mode"
+    );
+}
+
+/// A cell that declares a colour of its own keeps it too.
+#[test]
+fn in_quirks_mode_a_cell_keeps_a_colour_of_its_own() {
+    let body = "<body><div><table><tr><td style=\"color:blue\">Cell</td></tr></table></div></body>";
+    let css = "body{color:green}div{color:red}";
+    let quirks = document(body, css);
+    assert_eq!(
+        colour_of(&quirks),
+        Rgba::srgb8(0, 0, 255, 255),
+        "the cell in quirks mode"
+    );
+}
+
+/// A body that declares no colour has the colour the document starts with, and the table
+/// takes that, not the colour of the element it is in.
+#[test]
+fn in_quirks_mode_a_table_takes_the_colour_the_body_starts_with() {
+    let body = "<body><div style=\"color:red\"><table><tr><td>Cell</td></tr></table></div></body>";
+    let quirks = document(body, "");
+    assert_eq!(
+        colour_of(&quirks),
+        Rgba::srgb8(0, 0, 0, 255),
+        "the cell in quirks mode"
+    );
+}
+
 /// In quirks mode a percentage height resolves against the height of the nearest ancestor whose
 /// height is definite, and against the viewport when there is none (the quirks standard, §3.5).
 /// The numbers are Chrome's, measured at a 600 by 220 viewport: the viewport less the body's

@@ -91,6 +91,17 @@ const QUIRKS: &str = "img[align=\"left\" i]{margin-right:3px}\
 static QUIRKS_SHEET: LazyLock<UserAgentStylesheet> =
     LazyLock::new(|| UserAgentStylesheet::parse(QUIRKS));
 
+/// The quirks-mode rule that gives a table the colour of the body (the quirks standard, §3.12).
+///
+/// The colour of the body is a value no stylesheet can say: it is the *used* colour of the body
+/// element, which the engine works out and writes to the root element as a custom property,
+/// which this rule reads. A table that declares a colour of its own keeps it, because an author
+/// rule beats a user-agent one whatever the specificity.
+const QUIRKS_COLOUR: &str = "table{color:var(--sparklemotion-quirks-body-colour,inherit)}";
+
+static QUIRKS_COLOUR_SHEET: LazyLock<UserAgentStylesheet> =
+    LazyLock::new(|| UserAgentStylesheet::parse(QUIRKS_COLOUR));
+
 /// `<gpui-view>` reserves a box for a native view: a block, sized by CSS or by the size the
 /// view reports (`slots.rs`). Its children are not shown; the view paints there instead. An
 /// element asked to fill a fullscreen window does, above everything (the view's `window.rs`).
@@ -140,6 +151,10 @@ pub(super) fn user_agent_sheets(quirks: bool) -> Vec<UserAgentStylesheet> {
         // Chrome appends the quirks-mode sheet to the standards-mode one, so it comes after
         // every rule of the standards-mode sheet and before the author's sheets.
         sheets.push(QUIRKS_SHEET.clone());
+        // The rule that gives a table the colour of the body comes after Chrome's own quirks
+        // sheet, so it wins over the rules of the standards-mode sheet, and before the
+        // author's sheets, so an author rule still wins over it.
+        sheets.push(QUIRKS_COLOUR_SHEET.clone());
     }
     sheets
 }
