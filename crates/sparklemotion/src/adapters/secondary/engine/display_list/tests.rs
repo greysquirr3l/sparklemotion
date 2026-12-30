@@ -14,6 +14,7 @@ mod order;
 mod payload;
 mod png;
 mod props;
+mod scroll_range;
 mod smoke;
 mod support;
 mod unsupported;

@@ -12,9 +12,8 @@
 use blitz_dom::{Node, NodeId};
 use style::computed_values::position::T as Position;
 use style::properties::ComputedValues;
-use style::values::computed::{Contain, Length, Overflow};
+use style::values::computed::{Length, Overflow};
 use style::values::generics::position::GenericInset;
-use style::values::specified::box_::{DisplayInside, DisplayOutside};
 
 use crate::adapters::secondary::engine::query::domain_id;
 use crate::domain::clip::ClipShape;
@@ -23,6 +22,7 @@ use crate::domain::spatial::{Place, SpatialId, SpatialKind, StickyInsets};
 
 use super::Ctx;
 use super::effects;
+use super::extent;
 use super::geometry::{BoxGeom, finite};
 
 /// The places of one element.
@@ -37,10 +37,6 @@ pub(super) struct NodeCtx {
     /// Where its content and its in-flow children sit: inside its overflow clip and scroll
     /// frame.
     pub(super) children: Place,
-}
-
-const fn clips(o: Overflow) -> bool {
-    !matches!(o, Overflow::Visible)
 }
 
 const fn scrolls(o: Overflow) -> bool {
@@ -61,20 +57,12 @@ fn overflow(
     geom: &BoxGeom,
 ) -> Option<Overflowing> {
     let b = style.get_box();
-    let display = style.clone_display();
-    let is_root = ctx.doc.try_root_element().is_some_and(|r| r.id == node.id);
+    if !extent::clips_content(ctx, node, style) {
+        return None;
+    }
     let is_text_input = node
         .element_data()
         .is_some_and(|e| e.text_input_data().is_some());
-    let contain_paint = b.clone_contain().contains(Contain::PAINT)
-        && !display.is_inline_flow()
-        && !(display.outside() == DisplayOutside::InternalTable
-            && display.inside() != DisplayInside::TableCell);
-    let clipping =
-        !is_root && (clips(b.overflow_x) || clips(b.overflow_y) || contain_paint || is_text_input);
-    if !clipping {
-        return None;
-    }
     let shape = if is_text_input {
         geom.content
     } else {
@@ -83,13 +71,6 @@ fn overflow(
     let scroll = *node.scroll_offset();
     #[expect(clippy::cast_possible_truncation, reason = "layout values fit f32")]
     let (sx, sy) = (finite(scroll.x as f32), finite(scroll.y as f32));
-    let overflow = node.scrollable_overflow();
-    let scale = f64::from(ctx.scale.max(f32::MIN_POSITIVE));
-    #[expect(clippy::cast_possible_truncation, reason = "layout values fit f32")]
-    let content = Size::new(
-        Px(finite((overflow.width() / scale) as f32)),
-        Px(finite((overflow.height() / scale) as f32)),
-    );
     let scrolled = sx != 0.0 || sy != 0.0;
     Some(Overflowing {
         shape: if shape.radii.is_zero() {
@@ -98,7 +79,7 @@ fn overflow(
             ClipShape::Rounded(shape)
         },
         scroll: (scrolls(b.overflow_x) || scrolls(b.overflow_y) || scrolled)
-            .then_some((content, Point::new(Px(sx), Px(sy)))),
+            .then(|| (extent::content_size(ctx, node), Point::new(Px(sx), Px(sy)))),
     })
 }
 
@@ -264,13 +245,7 @@ pub(super) fn viewport(ctx: &Ctx<'_>, root: &Node) -> (Rect, Size, Point) {
     )]
     let (vw, vh) = (viewport.0 as f32 / scale, viewport.1 as f32 / scale);
     let rect = Rect::from_xywh(0.0, 0.0, finite(vw), finite(vh));
-    let overflow = root.scrollable_overflow();
-    let layout = root.final_layout().size;
-    #[expect(clippy::cast_possible_truncation, reason = "layout values fit f32")]
-    let content = Size::new(
-        Px(finite((overflow.width() / f64::from(scale)) as f32).max(finite(layout.width))),
-        Px(finite((overflow.height() / f64::from(scale)) as f32).max(finite(layout.height))),
-    );
+    let content = extent::content_size(ctx, root);
     let scroll = ctx.doc.viewport_scroll();
     #[expect(clippy::cast_possible_truncation, reason = "layout values fit f32")]
     let offset = Point::new(Px(finite(scroll.x as f32)), Px(finite(scroll.y as f32)));

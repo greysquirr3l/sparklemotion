@@ -53,6 +53,7 @@ mod controls;
 mod diagnostics;
 mod effects;
 mod element;
+mod extent;
 mod font_meta;
 mod geometry;
 mod gradient;

@@ -105,4 +105,5 @@ wpt/css/filter-effects/filter-contrast-001.html
 wpt/css/filter-effects/filter-function/filter-function-008.html
 wpt/css/filter-effects/filter-grayscale-001.html
 wpt/css/filter-effects/filter-in-3d-transformed-ancestor-child-crossing-eye-plane.html
+wpt/css/filter-effects/filter-outsets-do-not-escape-ancestor-clip.html
 wpt/css/filter-effects/filters-opacity-001-test.html
