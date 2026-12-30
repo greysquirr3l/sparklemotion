@@ -43,6 +43,12 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # The init and analyze steps refuse to run at different versions, so a pull
+    # request that moves one of them alone always fails.
+    groups:
+      codeql-action:
+        patterns:
+          - "github/codeql-action/*"
     open-pull-requests-limit: 5
 
   # The documentation site is a separate project under site/, with its own

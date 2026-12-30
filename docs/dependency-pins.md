@@ -244,6 +244,42 @@ dependency for five more days was judged the larger risk, on the user's decision
 The bump moves a transitive dependency only and is not a `gpui-pre` bump under the policy
 below.
 
+## `zbus` 5.19.2 and 6.10.0, `zvariant` 5.15.2 (security fix, taken out of cooldown)
+
+RUSTSEC-2026-0740 (`zbus`) and RUSTSEC-2026-0741 (`zvariant`) were published on 2026-12-29,
+against the versions the section below moved to. One message from a peer that may send
+messages to a program can make a service use up to 3 GiB of memory, end its connection to
+the bus, or cause a panic.
+
+On 2026-12-30 the lockfile moved to the fixed releases, all published the day before. They
+are inside the seven day cooldown, so the resolve needed
+`CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`, again on the user's decision.
+
+The fixed releases require newer companions, so five more crates moved: `zbus_macros` 5.19.2
+and 6.10.0, `zbus_utils` 6.2.1, `zvariant_utils` 4.2.1 and `zruntime` 0.3.0. With the
+cooldown set aside, cargo first chose the newest companions (`zbus_macros` 6.11.1,
+`zbus_utils` 6.2.2, `zruntime` 0.3.1), some of them hours old. Each was put back with
+`cargo update --precise` to the lowest version `zbus` 6.10.0 accepts.
+
+### Audit of the releases
+
+- **The bytes are what was published.** The `.crate` files hash to the checksums in
+  `Cargo.lock`.
+- **The source is the upstream's.** For all eight packages, `src/` and the manifest are
+  byte-identical to the commit the package records, and that commit carries the release's
+  tag. The project's own CI published them (crates.io trusted publishing).
+- **Nothing new runs at build time.** None has a build script. The `src/` of both
+  `zbus_macros` releases is unchanged. `zbus_utils` and `zvariant_utils` change one place in
+  the code they generate, which now returns an error where it panicked on a missing field.
+- **The new unsafe code in the fix was read.** `SharedSignature`, in `zvariant` and in
+  `zbus` 6, points into a signature that an `Arc` keeps alive and that nothing mutates.
+- **What was not read line by line.** The rest of the `zbus` and `zvariant` changes, and all
+  of `zruntime` 0.3.0, which is a large rearrangement with new channels and locks. These were
+  searched for new process, file, network and environment access, which found nothing out of
+  place, and the changelogs were read. `zruntime` comes in through `notify-rust` on Linux.
+- **The advisories do not reach the tree.** `cargo deny` reports none against this lockfile,
+  checked with cargo-deny 0.22.3 on 2026-12-30.
+
 ## `zbus` 5.19.1 and 6.9.0 (security fix, taken out of cooldown)
 
 `zbus` is a transitive dependency of `gpui-pre` (through `oo7`, `ashpd` and `notify-rust`

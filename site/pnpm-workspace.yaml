@@ -20,3 +20,10 @@ overrides:
   # 7.0.0 does want css-what ^8.0.0, but svgo 4.1.0 does not accept
   # css-select 7. The override is the only route to the patched version.
   'css-what': 8.1.0
+
+  # domutils up to 4.0.2 carries six advisories, two of them high: deeply
+  # nested or wide documents cost quadratic time or overflow the call stack.
+  # All six are fixed in 4.1.0. The only path to domutils is
+  # astro > svgo 4.1.0 > css-select 6, which asks for ^3, so the override is
+  # the route to the patched version, as it is for css-what above.
+  'domutils': 4.1.2

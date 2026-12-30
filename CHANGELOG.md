@@ -10,8 +10,10 @@ depends on the macro crate: a release of one is a release of both.
 
 ## Unreleased
 
-A window opens on Linux, every window now has a compositor class and a
-title, and the dependency tree moved. The library's API is unchanged.
+A window opens on Linux, a page scrolls only as far as the content it shows,
+buttons, dashed borders and text decorations are drawn as Chrome draws them,
+and a document in quirks mode follows more of the quirks standard. The
+library's API is unchanged, apart from one new feature that is off by default.
 
 ### Added
 
@@ -24,9 +26,44 @@ title, and the dependency tree moved. The library's API is unchanged.
   short hash of the commit, `-dirty` when the tree had uncommitted changes,
   and `unknown` outside a git checkout. An example prints the stamp when it
   starts, so it says which build it is.
+- More of quirks mode. Like the rules 0.1.1 brought, these are behind the
+  `quirks-mode` feature, which is off by default and needs the patched crates
+  in `third_party/`, so a crate built against crates.io does not have them.
+  - Chrome's own user-agent sheet for quirks-mode documents: the margins of an
+    aligned image, what a table does not inherit, the border box of a text
+    field, the margin under a form, and where a list's marker is drawn.
+  - A length without a unit is read as pixels, and a colour without its hash
+    as a colour.
+  - A table cell's `height` is its border box.
+  - A percentage height resolves against the nearest ancestor with a definite
+    height, and against the viewport when there is none.
+  - A table cell with an automatic width is at least as wide as the images in
+    it side by side.
+  - A table with no colour of its own takes the colour of the body.
+- The `chrome-font-metrics` feature, off by default. Chrome makes Times,
+  Helvetica and Courier taller than their fonts say on macOS, by an amount
+  that depends on the size, and the feature applies that rule at every size.
+  It needs the patched Parley in `third_party/`; without it the engine keeps
+  the raised copies of the fonts, which are exact at 16px and up to 1px short
+  at some other sizes.
 
 ### Fixed
 
+- The document could be scrolled to content that a box inside it clips. The
+  scroll range came from the area every descendant covers, whatever clips it
+  on the way, so a tall list in a scroller of its own made the whole page
+  slide by the height of the list. A box that clips its content, or scrolls
+  it, now adds its own border box to the range of the containers around it and
+  nothing more. A positioned box whose containing block is outside the clip
+  still counts. The same holds for a scroller inside another (issue 19).
+- A button was wider and taller than Chrome's by its padding and its border.
+  Buttons and the button-like inputs now have `box-sizing: border-box`, as
+  they do in Chrome's user-agent sheet.
+- The dashes and dots of a border sat up to half a pixel off Chrome's. The
+  pattern is now fitted to the length of the border's centre line the way
+  Chrome fits it, and follows the curve of a rounded corner.
+- A `text-decoration` on the body, or on any block above the text, was lost.
+  It now reaches the text of its descendants, and stops at an out-of-flow box.
 - An app built from this workspace started on Linux, printed that GPUI would
   draw no text, and sat with no window at all. `gpui-pre-platform` declares
   its Linux backend with default features off, so gpui-pre-linux's own
@@ -84,6 +121,16 @@ title, and the dependency tree moved. The library's API is unchanged.
   and both are younger than the seven days the dependency cooldown keeps,
   so they were taken with the cooldown set aside for them. The audit is in
   `docs/dependency-pins.md`.
+- `zbus` then moves to 5.19.2 and 6.10.0, and `zvariant` to 5.15.2, for
+  RUSTSEC-2026-0740 and RUSTSEC-2026-0741: one D-Bus message could use up a
+  program's memory, cut it off from the bus or make it panic. These were
+  taken inside the cooldown too, with the companion crates held to the
+  lowest versions the fixes accept.
+
+- The documentation site takes `domutils` 4.1.2 through a pnpm override. The
+  six advisories against earlier versions, two of them high, are about deeply
+  nested or wide documents, and nothing upstream asks for the fixed version
+  yet. The library does not use it.
 
 ### Notes
 
