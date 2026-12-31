@@ -90,8 +90,8 @@ holds that a loader that does not serve the scheme leaves the network disabled.
   adds the class back. The engine's own test holds that this puts the animation back to the
   start; the example's test holds that the list keeps its class.
 
-## Before this repository goes public
+## Publication
 
-The Pattern Lab's own repository is private, and so is this one, so the copies are published
-nowhere yet. The owner of the Pattern Lab must confirm that these fixtures may be published
-before `sparklemotion` goes public. The question is open until they do.
+The Pattern Lab's own repository is private. Its owner confirmed on 2026-12-30 that these six
+pages may be public, as part of this repository. They are test fixtures: the published crates
+do not carry them.

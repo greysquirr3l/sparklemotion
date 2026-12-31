@@ -10,6 +10,8 @@ depends on the macro crate: a release of one is a release of both.
 
 ## Unreleased
 
+## 0.1.4 - 2026-12-31
+
 A window opens on Linux, a page scrolls only as far as the content it shows,
 buttons, dashed borders and text decorations are drawn as Chrome draws them,
 and a document in quirks mode follows more of the quirks standard. The
@@ -118,9 +120,11 @@ library's API is unchanged, apart from one new feature that is off by default.
 - The rest of `Cargo.lock` moved with them: 52 packages changed version,
   `zocket` is new in the tree, and `roxmltree` is down to one copy. None
   of the pinned crates moved.
-- CI installs `cargo-deny` through `taiki-e/install-action` 2.91.1, and
+- `libc` moves to 0.2.192 and `trybuild` to 1.0.128, and `swash` now uses
+  the tree's `skrifa` 0.44.
+- CI installs `cargo-deny` through `taiki-e/install-action` 2.91.7, and
   CodeQL runs `github/codeql-action/init` and
-  `github/codeql-action/analyze` 4.39.6.
+  `github/codeql-action/analyze` 4.39.7. Dependabot moves those two together.
 - The documentation site moves to Astro 7.5.2, `sharp` 0.35.6 and TypeScript
   7.1.2, with `@astrojs/starlight` 0.43.3 and `@fontsource/inter` 5.3.2 at
   their current releases. `astro check` refuses TypeScript 7, so `pnpm check`
@@ -138,7 +142,6 @@ library's API is unchanged, apart from one new feature that is off by default.
   program's memory, cut it off from the bus or make it panic. These were
   taken inside the cooldown too, with the companion crates held to the
   lowest versions the fixes accept.
-
 - The documentation site takes `domutils` 4.1.2 through a pnpm override. The
   six advisories against earlier versions, two of them high, are about deeply
   nested or wide documents, and nothing upstream asks for the fixed version

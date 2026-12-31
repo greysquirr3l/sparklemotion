@@ -99,12 +99,12 @@ the title is set on the window itself.
 ## Depending on the crate
 
 The library is on crates.io as `sparklemotion` and the macros as
-`sparklemotion_macros`; `0.1.3` is the current release. A clone and a path
+`sparklemotion_macros`; `0.1.4` is the current release. A clone and a path
 dependency works the same way, and is what the examples here use.
 
 ```toml
 [dependencies]
-sparklemotion = { version = "0.1.3", features = ["document"] }
+sparklemotion = { version = "0.1.4", features = ["document"] }
 gpui = { package = "gpui-pre", version = "=0.3.15" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15", features = ["font-kit", "wayland"] }
 ```
