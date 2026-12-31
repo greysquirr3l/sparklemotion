@@ -12,8 +12,8 @@ between the page and the copy.
 `index.html`, `periodic_table.html` and `2026_pattern_lab.html` are the pages, in the order
 the index page lists them.
 
-## Before this repository goes public
+## Publication
 
-The Pattern Lab's own repository is private, and so is this one, so the copies are published
-nowhere yet. The owner of the Pattern Lab must confirm that these fixtures may be published
-before `sparklemotion` is made public. The question is open until they do.
+The Pattern Lab's own repository is private. Its owner confirmed on 2026-12-30 that these six
+pages may be public, as part of this repository. They are test fixtures: the published crates
+do not carry them.
