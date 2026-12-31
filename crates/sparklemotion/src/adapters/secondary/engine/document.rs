@@ -149,6 +149,8 @@ pub struct EngineDocument {
     /// The tree changed since the last resolve, so a geometry query would reach Blitz with a
     /// layout that no longer matches it.
     layout_stale: Cell<bool>,
+    /// The tree, a class or an id changed since the elements were last counted for `work`.
+    pub(super) names_stale: Cell<bool>,
     /// A resolve has completed at least once. Geometry queries on a fresh document answer with
     /// empty boxes, but a display list built from it would be an empty list that looks valid.
     resolved: Cell<bool>,
@@ -349,7 +351,7 @@ impl EngineDocument {
         #[cfg(not(feature = "quirks-mode"))]
         let quirks = false;
         let work = Arc::new(WorkTally::default());
-        work.add(report.selector_work);
+        work.add(&report.selector_work);
         let errors: ErrorSink = Arc::new(Mutex::new(ErrorLog::with_capacity(
             limits.max_recorded_errors,
         )));
@@ -409,7 +411,7 @@ impl EngineDocument {
         // The sheets the loader returned while the tree was built are already in the tally.
         work.raise_siblings(size.max_siblings);
         work.raise_elements(size.elements);
-        work.raise_elements(size.elements);
+        work.count(&doc);
         work.check(&limits)?;
         let mut document = Self {
             doc,
@@ -423,6 +425,7 @@ impl EngineDocument {
             work,
             poisoned: Cell::new(None),
             layout_stale: Cell::new(false),
+            names_stale: Cell::new(false),
             resolved: Cell::new(false),
             layer_cost: Cell::default(),
             blobs: RefCell::default(),
@@ -452,6 +455,16 @@ impl EngineDocument {
     /// Notes that a node was added, removed, or had its text replaced.
     pub(super) fn mark_layout_stale(&self) {
         self.layout_stale.set(true);
+        self.names_stale.set(true);
+    }
+
+    /// Holds the selectors to the cascade-cost estimate, counting the elements again first when
+    /// the document changed.
+    fn check_selector_work(&self) -> Result<(), EngineError> {
+        if self.names_stale.replace(false) {
+            self.work.count(&self.doc);
+        }
+        Ok(self.work.check(&self.limits)?)
     }
 
     /// [`EngineError::NeedsResolve`] when the tree changed since the last resolve.
@@ -596,7 +609,7 @@ impl EngineDocument {
         // The style element is one more element for the selectors to be tried on.
         self.work
             .try_raise_elements(self.work.elements().saturating_add(1), &self.limits)?;
-        self.work.try_add(css.work, &self.limits)?;
+        self.work.try_add(&css.work, &self.limits)?;
         let (id, text) = self.guard_mut("add_stylesheet", |doc| {
             let host = doc
                 .find_head_node()
@@ -680,7 +693,7 @@ impl EngineDocument {
 
     /// The work [`resolve`](Self::resolve) does, without the timing.
     fn resolve_inner(&mut self, now_seconds: f64) -> Result<(), EngineError> {
-        self.work.check(&self.limits)?;
+        self.check_selector_work()?;
         let fetched = self.fetches.load(Ordering::Relaxed);
         let forms = self.forms_stale();
         // Blitz gives a field its editor when it lays the field out.
@@ -829,7 +842,7 @@ impl EngineDocument {
     ///
     /// The same as [`resolve`](Self::resolve).
     pub fn flush_styles(&mut self, now_seconds: f64) -> Result<(), EngineError> {
-        self.work.check(&self.limits)?;
+        self.check_selector_work()?;
         self.guard_mut("flush_styles", |doc| doc.resolve(now_seconds))?;
         self.layout_stale.set(false);
         self.resolved.set(true);

@@ -27,7 +27,8 @@
 //!   parse (see `docs/security.md`)
 //! - `css_tokens`, `css_lengths`, `html_lengths`, `attr_text`, `edit`: the rewrites that clamp a
 //!   number too large for float layout and cut an `@import` Blitz would panic on, each on the
-//!   span of one real token and nothing else; `selector_work` estimates cascade cost
+//!   span of one real token and nothing else; `selector_work`, `rule_cost` and
+//!   `rule_reader` estimate cascade cost
 //! - `provider`, `admission`, `sniff`, `data_url`: how a document's fetches are answered,
 //!   budgeted and checked
 //! - [`ports`]: implementations of the application handlers' port traits
@@ -76,6 +77,8 @@ mod provider;
 mod query;
 #[cfg(feature = "quirks-mode")]
 mod quirks;
+mod rule_cost;
+mod rule_reader;
 mod scroll;
 mod selection;
 mod selector_work;

@@ -320,7 +320,8 @@ fn nested_frame(token: &Token<'_>, frame: Frame, colon_before: bool) -> Frame {
 /// Adds the cost of the selector just read to the total, unless the prelude is an at-rule.
 fn finish_selector(context: &mut Context, reading: &Reading) {
     if !reading.at_rule {
-        context.walk.work = context.walk.work.plus(context.shape.work());
+        let total = std::mem::take(&mut context.walk.work);
+        context.walk.work = total.plus(&context.shape.work());
     }
     context.shape = SelectorShape::default();
 }

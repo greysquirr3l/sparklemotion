@@ -195,7 +195,7 @@ impl Admission {
         // A sheet that would put the document's estimated cascade work over the limit is
         // refused like any other over-limit resource: it reaches Blitz as an empty sheet.
         self.work
-            .try_add(report.selector_work, &self.limits)
+            .try_add(&report.selector_work, &self.limits)
             .map_err(|e| LoadError::exceeded(url.as_str(), e))?;
         let mut budget = self.budget();
         let depth = budget.import_depth.get(url.as_str()).copied().unwrap_or(0) + 1;

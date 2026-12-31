@@ -11,6 +11,7 @@ mod lengths;
 mod limits;
 pub(in crate::adapters::secondary::engine) mod props;
 mod rewrites;
+mod rule_cost;
 mod scan;
 mod scripts;
 mod selector_work;

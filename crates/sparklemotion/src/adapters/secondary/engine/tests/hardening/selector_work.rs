@@ -101,7 +101,7 @@ fn hardening_work_the_other_shapes_are_counted_by_selector() {
 fn estimated(html: &str) -> Option<u64> {
     match EngineDocument::from_html(html, EngineOptions::default()) {
         Ok(doc) => Some(estimate(
-            doc.work.work(),
+            &doc.work.work(),
             doc.work.siblings(),
             doc.work.elements(),
         )),
@@ -453,7 +453,7 @@ fn hardening_work_style_text_changed_through_the_api_is_held_to_it() {
 #[test]
 fn hardening_work_growing_the_siblings_is_held_to_it() {
     let html = format!(
-        "<style>p:has(~ p ~ p){{color:blue}}</style>{}",
+        "<style>p:has(~ p), p:has(~ p){{color:blue}}</style>{}",
         siblings(1_000)
     );
     let mut doc = EngineDocument::from_html(&html, EngineOptions::default()).expect("parses");
