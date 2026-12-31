@@ -365,7 +365,7 @@ fn hardening_rewrite_real_pages_come_through_byte_for_byte() {
             doc.work.siblings(),
             doc.work.elements(),
             crate::adapters::secondary::engine::selector_work::estimate(
-                doc.work.work(),
+                &doc.work.work(),
                 doc.work.siblings(),
                 doc.work.elements()
             )

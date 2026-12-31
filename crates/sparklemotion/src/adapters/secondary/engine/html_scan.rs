@@ -1060,6 +1060,12 @@ impl<'a> Tokenizer<'a> {
         }
     }
 
+    /// Adds the cascade work of one more sheet to the report.
+    fn add_work(&mut self, work: &SelectorWork) {
+        let total = std::mem::take(&mut self.report.selector_work);
+        self.report.selector_work = total.plus(work);
+    }
+
     /// Records the open element a start tag makes, with the namespace the parser gives it.
     ///
     /// An element in HTML content is an HTML element, except for `svg` and `math`, which
@@ -1381,7 +1387,7 @@ impl<'a> Tokenizer<'a> {
             && self.nesting < MAX_SRCDOC_DEPTH
         {
             let nested = scan_document(&doc, self.limits, self.base, self.nodes, self.nesting + 1)?;
-            self.report.selector_work = self.report.selector_work.plus(nested.selector_work);
+            self.add_work(&nested.selector_work);
             if !nested.edits.is_empty() {
                 // Edits inside an entity-encoded value cannot be mapped back, so the nested
                 // document is dropped whole.
@@ -1679,7 +1685,7 @@ impl<'a> Tokenizer<'a> {
                 .and_then(|b| std::str::from_utf8(b).ok())
         {
             let sheet = scan_css(css, self.limits, self.base)?;
-            self.report.selector_work = self.report.selector_work.plus(sheet.selector_work);
+            self.add_work(&sheet.selector_work);
             self.report.edits.extend(shift(sheet.edits, start));
             self.report.refused.extend(
                 sheet

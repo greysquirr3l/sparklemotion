@@ -26,6 +26,9 @@
 //! A document whose estimate is over [`max_selector_work`](super::Limits::max_selector_work) is
 //! refused with [`LimitKind::SelectorWork`](super::LimitKind::SelectorWork).
 //!
+//! These terms charge a rule against every element. [`rule_cost`](super::rule_cost::RuleCosts) charges the
+//! same rules for the elements they are tried on, and a document must pass both.
+//!
 //! This is a model fitted to measurements, not a proof. It bounds the shapes it knows and
 //! over-charges the common ones. It does not model a sub-document in an `<iframe>` (the engine
 //! never builds one), a selector shape nobody measured, or a machine slower than the one the
@@ -33,8 +36,12 @@
 //! killable process.
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use blitz_dom::BaseDocument;
 
 use super::limits::{Exceeded, LimitKind, Limits};
+use super::rule_cost::{PageShape, RuleCosts};
 
 /// Cost of each `~` outside a `:has(`, in nanoseconds per square of the siblings. Quadratic in
 /// the siblings when the compound on its left is rare (`.x ~ p`): 4.1 s at 4 000 siblings, 32 s
@@ -65,7 +72,7 @@ const ADJACENT_PER_TENTHS: u64 = 4;
 const TOKEN_TENTHS: u64 = 25;
 
 /// What the selectors of one sheet cost, by shape. See the module docs for the model.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct SelectorWork {
     /// Weight of the sibling combinators, charged against the square of the siblings.
     pub(super) weight: u64,
@@ -75,12 +82,16 @@ pub(super) struct SelectorWork {
     pub(super) adjacent: u64,
     /// Tokens of every selector, charged against the elements.
     pub(super) tokens: u64,
+    /// The same selectors, charged only for the elements they are tried on.
+    pub(super) rules: RuleCosts,
 }
 
 impl SelectorWork {
     /// The sum of two sheets' work.
-    pub(super) const fn plus(self, other: Self) -> Self {
+    pub(super) fn plus(mut self, other: &Self) -> Self {
+        self.rules.add(&other.rules);
         Self {
+            rules: self.rules,
             weight: self.weight.saturating_add(other.weight),
             nth: self.nth.saturating_add(other.nth),
             adjacent: self.adjacent.saturating_add(other.adjacent),
@@ -89,8 +100,10 @@ impl SelectorWork {
     }
 
     /// What is left of `self` after `other` is taken away, never below nothing.
-    pub(super) const fn minus(self, other: Self) -> Self {
+    pub(super) fn minus(mut self, other: &Self) -> Self {
+        self.rules.take(&other.rules);
         Self {
+            rules: self.rules,
             weight: self.weight.saturating_sub(other.weight),
             nth: self.nth.saturating_sub(other.nth),
             adjacent: self.adjacent.saturating_sub(other.adjacent),
@@ -157,13 +170,14 @@ impl SelectorShape {
             nth: u64::from(self.nth && !joined),
             adjacent: combinators,
             tokens: 0,
+            rules: RuleCosts::default(),
         }
     }
 }
 
 /// The estimate for a document: the work of its selectors against the widest sibling run and
 /// the number of elements, in nanoseconds on the machine the constants were measured on.
-pub(super) fn estimate(work: SelectorWork, siblings: usize, elements: usize) -> u64 {
+pub(super) fn estimate(work: &SelectorWork, siblings: usize, elements: usize) -> u64 {
     let siblings = u64::try_from(siblings).unwrap_or(u64::MAX);
     let elements = u64::try_from(elements).unwrap_or(u64::MAX);
     let quadratic = work
@@ -187,7 +201,7 @@ pub(super) fn estimate(work: SelectorWork, siblings: usize, elements: usize) -> 
 /// Fails when the estimate for `work`, `siblings` and `elements` is over the limit.
 pub(super) fn check(
     limits: &Limits,
-    work: SelectorWork,
+    work: &SelectorWork,
     siblings: usize,
     elements: usize,
 ) -> Result<(), Exceeded> {
@@ -210,6 +224,8 @@ pub(super) struct WorkTally {
     tokens: AtomicU64,
     siblings: AtomicU64,
     elements: AtomicU64,
+    /// The rules by name, and the document as it was last counted.
+    rules: Mutex<(RuleCosts, PageShape)>,
 }
 
 fn update(cell: &AtomicU64, f: impl Fn(u64) -> u64) {
@@ -219,27 +235,47 @@ fn update(cell: &AtomicU64, f: impl Fn(u64) -> u64) {
 
 impl WorkTally {
     /// Adds work without checking it, for text the document already holds.
-    pub(super) fn add(&self, work: SelectorWork) {
+    pub(super) fn add(&self, work: &SelectorWork) {
+        self.rules().0.add(&work.rules);
         update(&self.weight, |v| v.saturating_add(work.weight));
         update(&self.nth, |v| v.saturating_add(work.nth));
         update(&self.adjacent, |v| v.saturating_add(work.adjacent));
         update(&self.tokens, |v| v.saturating_add(work.tokens));
     }
 
-    fn take(&self, work: SelectorWork) {
+    fn take(&self, work: &SelectorWork) {
+        self.rules().0.take(&work.rules);
         update(&self.weight, |v| v.saturating_sub(work.weight));
         update(&self.nth, |v| v.saturating_sub(work.nth));
         update(&self.adjacent, |v| v.saturating_sub(work.adjacent));
         update(&self.tokens, |v| v.saturating_sub(work.tokens));
     }
 
-    /// The summed work so far.
+    fn rules(&self) -> MutexGuard<'_, (RuleCosts, PageShape)> {
+        self.rules.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Counts the elements of `doc` again, for the rules charged by name.
+    pub(super) fn count(&self, doc: &BaseDocument) {
+        let page = PageShape::of(doc);
+        self.rules().1 = page;
+    }
+
+    /// The estimate that charges each rule for the elements it is tried on, over the document
+    /// as it was last counted.
+    pub(super) fn rule_estimate(&self) -> u64 {
+        let rules = self.rules();
+        rules.0.estimate(&rules.1)
+    }
+
+    /// The summed work so far, without the rules by name (see [`rule_estimate`](Self::rule_estimate)).
     pub(super) fn work(&self) -> SelectorWork {
         SelectorWork {
             weight: self.weight.load(Ordering::Relaxed),
             nth: self.nth.load(Ordering::Relaxed),
             adjacent: self.adjacent.load(Ordering::Relaxed),
             tokens: self.tokens.load(Ordering::Relaxed),
+            rules: RuleCosts::default(),
         }
     }
 
@@ -267,24 +303,32 @@ impl WorkTally {
 
     /// Fails when the estimate for what is held is over the limit.
     pub(super) fn check(&self, limits: &Limits) -> Result<(), Exceeded> {
-        check(limits, self.work(), self.siblings(), self.elements())
+        check(limits, &self.work(), self.siblings(), self.elements())?;
+        limits.check(LimitKind::SelectorWork, self.rule_estimate())
     }
 
     /// Takes on `work` more, unless that puts the estimate over the limit. A refusal leaves
     /// the tally as it was.
-    pub(super) fn try_add(&self, work: SelectorWork, limits: &Limits) -> Result<(), Exceeded> {
-        self.try_replace(SelectorWork::default(), work, limits)
+    pub(super) fn try_add(&self, work: &SelectorWork, limits: &Limits) -> Result<(), Exceeded> {
+        self.try_replace(&SelectorWork::default(), work, limits)
     }
 
     /// Swaps `old` work for `new`, unless that puts the estimate over the limit.
     pub(super) fn try_replace(
         &self,
-        old: SelectorWork,
-        new: SelectorWork,
+        old: &SelectorWork,
+        new: &SelectorWork,
         limits: &Limits,
     ) -> Result<(), Exceeded> {
         let after = self.work().minus(old).plus(new);
-        check(limits, after, self.siblings(), self.elements())?;
+        check(limits, &after, self.siblings(), self.elements())?;
+        {
+            let held = self.rules();
+            let mut rules = held.0.clone();
+            rules.take(&old.rules);
+            rules.add(&new.rules);
+            limits.check(LimitKind::SelectorWork, rules.estimate(&held.1))?;
+        }
         self.add(new);
         self.take(old);
         Ok(())
@@ -294,7 +338,7 @@ impl WorkTally {
     /// limit. A refusal leaves the tally as it was.
     pub(super) fn try_raise_siblings(&self, count: usize, limits: &Limits) -> Result<(), Exceeded> {
         if count > self.siblings() {
-            check(limits, self.work(), count, self.elements())?;
+            check(limits, &self.work(), count, self.elements())?;
             self.raise_siblings(count);
         }
         Ok(())
@@ -304,7 +348,7 @@ impl WorkTally {
     /// refusal leaves the tally as it was.
     pub(super) fn try_raise_elements(&self, count: usize, limits: &Limits) -> Result<(), Exceeded> {
         if count > self.elements() {
-            check(limits, self.work(), self.siblings(), count)?;
+            check(limits, &self.work(), self.siblings(), count)?;
             self.raise_elements(count);
         }
         Ok(())

@@ -61,6 +61,13 @@ library's API is unchanged, apart from one new feature that is off by default.
   smoothing macOS gives glyphs. GPUI now draws it at the moved place, like the
   content around it, and it no longer needs a layer. Any other transform still
   goes through the raster layer (issue 18).
+- A stylesheet inside every limit could keep the cascade busy for minutes:
+  rules with `:first-child`, `:last-child`, `:only-child` or `:has()` over a
+  long list, or descendant selectors in a deep tree, were hardly charged by
+  `Limits::max_selector_work`. Each rule is now also charged for the elements
+  that carry the name it ends in, and a document over the limit is refused
+  before the cascade runs. A page that was inside the limit and has thousands
+  of such matches can be refused now; raise the limit for content you trust.
 - A button was wider and taller than Chrome's by its padding and its border.
   Buttons and the button-like inputs now have `box-sizing: border-box`, as
   they do in Chrome's user-agent sheet.

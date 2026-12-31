@@ -93,7 +93,7 @@ impl EngineDocument {
         let text = if self.holds_css(blitz_id(parent)) {
             let sheet = self.shim_checked(original, None)?;
             shimmed = sheet.shimmed;
-            self.work.try_add(sheet.checked.work, &self.limits)?;
+            self.work.try_add(&sheet.checked.work, &self.limits)?;
             sheet.checked.text.into_owned()
         } else {
             original.to_owned()

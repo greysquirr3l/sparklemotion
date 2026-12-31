@@ -88,6 +88,9 @@ impl EngineDocument {
         node: NodeId,
         name: &str,
     ) -> Result<(), EngineError> {
+        if name.eq_ignore_ascii_case("class") || name.eq_ignore_ascii_case("id") {
+            self.names_stale.set(true);
+        }
         self.restyle_has_anchors(node);
         if name.eq_ignore_ascii_case("value") {
             self.sync_password(node, true)?;
@@ -406,7 +409,7 @@ impl EngineDocument {
             let sheet = self.shim_checked(original, replaced)?;
             shimmed = sheet.shimmed;
             self.work
-                .try_replace(old, sheet.checked.work, &self.limits)?;
+                .try_replace(&old, &sheet.checked.work, &self.limits)?;
             sheet.checked.text.into_owned()
         } else {
             original.to_owned()

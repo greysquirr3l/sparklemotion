@@ -71,6 +71,7 @@ fn scan(css: &str, limits: &Limits, base: Option<&Url>) -> Result<CssReport, Exc
     report.edits = found.numbers;
     report.selector_work = SelectorWork {
         tokens: report.selector_work.tokens,
+        rules: super::rule_reader::read(css),
         ..found.work
     };
     if let Some(base) = base {
