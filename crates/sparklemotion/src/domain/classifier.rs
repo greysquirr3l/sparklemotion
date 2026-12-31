@@ -22,7 +22,8 @@
 //! | opacity below 1 on a context with at most one primitive that is not an image | native (per-primitive) |
 //! | opacity below 1 on a context whose only primitive is an image | raster (GPUI fades images only through its private element opacity, found in T09) |
 //! | opacity below 1 on a context with several items | raster (no group opacity) |
-//! | filter, backdrop-filter, blend mode, mask, transform on a subtree | raster |
+//! | transform on a subtree that only moves it, by whole pixels | native (the subtree is painted at the moved place) |
+//! | filter, backdrop-filter, blend mode, mask, any other transform on a subtree | raster |
 //!
 //! Everything inside a raster clip or stacking context is rasterised with it, so it gets
 //! [`RasterReason::InsideRasterGroup`].
@@ -348,8 +349,9 @@ pub fn classify_clip(shape: &ClipShape) -> Decision {
 
 /// Classifies a stacking context given what it holds.
 ///
-/// Filters, backdrop filters, blend modes, masks, and non-identity transforms always need the
-/// raster layer. Opacity below 1 is native only when at most one primitive is inside, because
+/// Filters, backdrop filters, blend modes and masks always need the raster layer, and so does a
+/// transform, unless all it does is move the subtree by whole pixels: GPUI places text on whole
+/// pixels down the page, so a move by a fraction would be lost. Opacity below 1 is native only when at most one primitive is inside, because
 /// GPUI fades each primitive on its own. An image cannot be faded at all.
 #[must_use]
 pub fn classify_stacking_context(
@@ -364,7 +366,7 @@ pub fn classify_stacking_context(
         raster(RasterReason::BlendMode)
     } else if ctx.mask.is_some() {
         raster(RasterReason::Mask)
-    } else if !ctx.transform.is_identity() {
+    } else if ctx.transform.whole_translation().is_none() {
         raster(RasterReason::Transform)
     } else if !ctx.opacity.is_opaque() && content == ContextContent::Multiple {
         raster(RasterReason::GroupOpacity)

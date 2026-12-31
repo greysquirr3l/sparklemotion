@@ -207,7 +207,8 @@ frame. The cost is the figures above, every frame: 5-9 ms at 1x and 18-38 ms on 
 
 | Effect | Behaviour |
 | --- | --- |
-| A `transform` on an element | The element is rasterized, and the cache key covers the transform, so an animating transform misses the cache every frame. The cost is a layer of the element's size, not a convolution, so it stays inside the budget. |
+| A `transform` that only moves an element by whole pixels | Drawn with GPUI primitives at the moved place, with no layer |
+| Any other `transform` on an element | The element is rasterized, and the cache key covers the transform, so an animating transform misses the cache every frame. The cost is a layer of the element's size, not a convolution, so it stays inside the budget. |
 | A `border-radius` with a shadow | Drawn with GPUI primitives where the radii are circular, rasterized where they are not |
 | A `mix-blend-mode` | Needs its own layer, so the group is rasterized once and then cached |
 | An `opacity` below 1 on a group of several primitives | The group is rasterized, so it is opaque as one image |

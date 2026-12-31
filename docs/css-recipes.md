@@ -64,22 +64,20 @@ What the harness adds, and why:
 | --- | --- | --- | --- |
 | Collapsing header | 4 | 4 pass | `maxDifference=0-24;totalPixels=0-16000` (0-20000 when scrolled) |
 | Split button | 2 | 2 pass | `maxDifference=0-200;totalPixels=0-2500` |
-| Floating-label input | 4 | 2 pass, 2 fail | `maxDifference=0-16;totalPixels=0-16000`, and `0-200` on the controls page |
+| Floating-label input | 4 | 4 pass | `maxDifference=0-16;totalPixels=0-16000`, and `0-200` on the controls page |
 
 The tolerances are the two numbers WPT uses (`maxDifference`, `totalPixels`), declared per
 page with `<meta name=fuzzy>`. What each one covers is below; nothing else is tolerated away.
 
-The recipes area is 8 of 10 in `docs/conformance.md`. The floating-label input was nine
+The recipes area is 10 of 10 in `docs/conformance.md`. The floating-label input was ten
 engine gaps, not tolerances: the gaps are listed below rather than hidden behind a wider
-tolerance. Two of its four pictures are inside the tolerance; the other two are not, for
-the reason below.
+tolerance.
 
 The report in `docs/conformance.md` is the macOS machine's own run, and it is the run after
-the nine gaps were closed. It settles the numbers the Linux measurements could not: the
+the ten gaps were closed. It settles the numbers the Linux measurements could not: the
 controls page's tolerance was measured against Linux, and it holds on macOS, so the page
 passes; the split button's corners, which differ by up to 190 between macOS's Metal and
-Chrome's Skia, are inside their tolerance too. The two pages that still fail are the filled
-and the focused ones, and what is left of them is on one row of the floated label.
+Chrome's Skia, are inside their tolerance too.
 
 ## The reference that moved
 
@@ -319,17 +317,13 @@ focused pages differ on one row.
   split button's tolerance covers the antialiasing of its corners, and it leaves the count
   of differing pixels where a moved box or a wrong colour would show. On macOS the page is
   inside that tolerance, and it passes.
-- **The filled and focused pages** differ on one row: the top row of the floated label, where
-  Ahem's glyph boxes begin. On macOS the filled page differs in 289 pixels and the focused one
-  in 224, the worst of them 52 levels off, and the tolerance allows sixteen. That row is where
-  the glyph boxes start: the engine puts the box's top edge at 8.5 pixels and Chrome puts it
-  at 8.19, so the row is a different blend of the label's colour and the field's grey. The
-  layout is the same on both sides: the label's box, the field's box and the text beside them
-  are in the same place, and the empty page, whose label is not floated, is inside the
-  tolerance. On Linux the same two pages were measured against a Chromium picture taken with
-  the harness's flags and were inside the tolerance too, with the same engine and the same
-  font. What differs is how macOS's text rasteriser places the edge of a glyph, not where
-  the engine puts the page.
+- **The filled and focused pages** differed on one row on macOS, the top row of the floated
+  label, by up to 52 levels where the tolerance allows sixteen. The label floats with
+  `translate: 0 -10px`, and any transform sent its subtree to the raster layer. That layer
+  samples the edge of a glyph in quarters of a pixel, and has none of the smoothing macOS
+  gives glyphs, which Chrome's picture shows. GPUI's own text has it, so a subtree that a
+  transform only moves, by whole pixels, is now painted by GPUI at the moved place. Both
+  pages are inside the tolerance on macOS.
 
 **Rows in `docs/css-support-matrix.md`:** `:focus-within`, `:placeholder-shown`,
 `:user-valid`, `:user-invalid`, `:focus-visible`, `:has()`, `translate`, `scale`,

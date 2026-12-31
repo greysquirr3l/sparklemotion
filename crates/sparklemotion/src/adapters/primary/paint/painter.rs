@@ -1,6 +1,7 @@
 //! Walking a display list in paint order.
 
 use std::fmt;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use gpui::{ContentMask, Pixels, Point, RenderImage, Window};
@@ -13,6 +14,7 @@ use crate::domain::item::DisplayItem;
 use crate::domain::region;
 use crate::domain::resources::ResourceTable;
 use crate::domain::slot::SlotItem;
+use crate::domain::stacking::PushStackingContextItem;
 
 use super::convert::{self, Place};
 use super::fonts::FontRegistry;
@@ -193,11 +195,14 @@ impl Painter {
             decisions: classifier::classify_list(list),
             ends: scope_ends(items),
             resources,
-            place: Place { origin },
             scale: Scale::new(window.scale_factor()).unwrap_or(Scale::IDENTITY),
         };
         let end = range.end.min(items.len());
-        self.walk(window, &walk, range.start.min(end), end, 1.0, slots);
+        let ground = Ground {
+            place: Place { origin },
+            alpha: 1.0,
+        };
+        self.walk(window, &walk, range.start.min(end), end, ground, slots);
         if part != FramePart::Start {
             self.rasters.end_frame();
             for image in self.images.retire_unused() {
@@ -260,12 +265,12 @@ impl Painter {
         walk: &Walk<'_>,
         start: usize,
         end: usize,
-        alpha: f32,
+        ground: Ground,
         slots: &mut SlotPaint<'_>,
     ) {
         let started = std::time::Instant::now();
         self.raster_in_walk = std::time::Duration::ZERO;
-        self.walk_items(window, walk, start, end, alpha, slots);
+        self.walk_items(window, walk, start, end, ground, slots);
         let elapsed = started.elapsed();
         // The raster time is charged to its own layer, so it is not native paint as well.
         let raster = self.raster_in_walk;
@@ -283,7 +288,7 @@ impl Painter {
         walk: &Walk<'_>,
         start: usize,
         end: usize,
-        alpha: f32,
+        ground: Ground,
         slots: &mut SlotPaint<'_>,
     ) {
         let mut index = start;
@@ -294,7 +299,7 @@ impl Painter {
             let decision = walk.decision(index, item);
             let close = walk.ends.get(index).copied().flatten().unwrap_or(index);
             if let Decision::Raster(reason) = decision {
-                if self.rasterize(window, walk, index, close, reason) {
+                if self.rasterize(window, walk, ground.place, index..=close, reason) {
                     // The views in the part are not in the raster: they paint above it.
                     for inside in walk.items.get(index..=close).unwrap_or_default() {
                         if let DisplayItem::Slot(slot) = inside {
@@ -334,14 +339,14 @@ impl Painter {
                             run.color = colour;
                             run.shadows = Arc::from([]);
                             run.decorations.clear();
-                            self.primitive(window, walk, &DisplayItem::GlyphRun(run), alpha);
+                            self.primitive(window, walk, &DisplayItem::GlyphRun(run), ground);
                         }
                     }
                     index = close.saturating_add(1);
                 }
                 DisplayItem::PushClip(clip) => {
                     let mask = region::clip_bounds(&clip.shape).map(|rect| ContentMask {
-                        bounds: walk.place.bounds(rect),
+                        bounds: ground.place.bounds(rect),
                     });
                     window.with_content_mask(mask, |window| {
                         self.walk(
@@ -349,14 +354,14 @@ impl Painter {
                             walk,
                             index.saturating_add(1),
                             close,
-                            alpha,
+                            ground,
                             &mut *slots,
                         );
                     });
                     index = close.saturating_add(1);
                 }
                 DisplayItem::PushStackingContext(context) => {
-                    let inner = alpha * context.opacity.get();
+                    let inner = ground.within(context);
                     self.walk(
                         window,
                         walk,
@@ -380,17 +385,23 @@ impl Painter {
                 | DisplayItem::GlyphRun(_)
                 | DisplayItem::Image(_)
                 | DisplayItem::Path(_) => {
-                    self.primitive(window, walk, item, alpha);
+                    self.primitive(window, walk, item, ground);
                     index = index.saturating_add(1);
                 }
             }
         }
     }
 
-    fn primitive(&mut self, window: &mut Window, walk: &Walk<'_>, item: &DisplayItem, alpha: f32) {
+    fn primitive(
+        &mut self,
+        window: &mut Window,
+        walk: &Walk<'_>,
+        item: &DisplayItem,
+        ground: Ground,
+    ) {
         let mut scope = Scope {
-            place: walk.place,
-            alpha,
+            place: ground.place,
+            alpha: ground.alpha,
             resources: walk.resources,
             fonts: &mut self.fonts,
             images: &mut self.images,
@@ -411,20 +422,20 @@ impl Painter {
         }
     }
 
-    /// Sends `items[start..=close]` to the raster port and paints what comes back. False when
+    /// Sends the items of `part` to the raster port and paints what comes back. False when
     /// there is no port or it produced nothing.
     fn rasterize(
         &mut self,
         window: &mut Window,
         walk: &Walk<'_>,
-        start: usize,
-        close: usize,
+        place: Place,
+        part: RangeInclusive<usize>,
         reason: RasterReason,
     ) -> bool {
         let Some(rasterizer) = self.raster.as_mut() else {
             return false;
         };
-        let Some(part) = walk.items.get(start..=close) else {
+        let Some(part) = walk.items.get(part) else {
             return false;
         };
         let Some(bounds) = region::part_area(part) else {
@@ -460,7 +471,7 @@ impl Painter {
         };
         // GPUI snaps image bounds to device pixels itself, so a raster sized in whole device
         // pixels lands 1:1 even when the content sits at a fractional CSS position.
-        let bounds = walk.place.bounds(placed.rect);
+        let bounds = place.bounds(placed.rect);
         let corners = convert::corners(crate::domain::geometry::CornerRadii::ZERO);
         window
             .paint_image(bounds, bounds, corners, placed.image, 0, false)
@@ -478,8 +489,32 @@ struct Walk<'a> {
     /// For each push, the index of its pop.
     ends: Vec<Option<usize>>,
     resources: &'a ResourceTable,
-    place: Place,
     scale: Scale,
+}
+
+/// Where the walk stands: what the stacking contexts around an item do to it when it is painted
+/// natively.
+#[derive(Debug, Clone, Copy)]
+struct Ground {
+    /// Where the document's origin is in the window, with the moves of the contexts around.
+    place: Place,
+    /// The product of the opacities of the contexts around.
+    alpha: f32,
+}
+
+impl Ground {
+    /// Where the walk stands inside `context`. A transform that is more than a move is not drawn
+    /// natively: its content is painted here only because the raster layer gave nothing, and it
+    /// stays put.
+    fn within(self, context: &PushStackingContextItem) -> Self {
+        let moved = context.transform.whole_translation().unwrap_or_default();
+        Self {
+            place: Place {
+                origin: self.place.point(moved),
+            },
+            alpha: self.alpha * context.opacity.get(),
+        }
+    }
 }
 
 impl Walk<'_> {

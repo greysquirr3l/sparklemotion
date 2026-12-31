@@ -12,6 +12,8 @@ recipes/collapsing-header-scroll-200.html
 recipes/collapsing-header-scroll-50.html
 recipes/collapsing-header.html
 recipes/floating-label-input-controls.html
+recipes/floating-label-input-filled.html
+recipes/floating-label-input-focused.html
 recipes/floating-label-input.html
 recipes/split-button-open.html
 recipes/split-button.html
@@ -86,6 +88,7 @@ wpt/css/css-transforms/3d-rendering-context-and-abspos.html
 wpt/css/css-transforms/css3-transform-scale.html
 wpt/css/css-transforms/individual-transform/stacking-context-002.html
 wpt/css/css-transforms/scale-animation-with-var-001.html
+wpt/css/css-transforms/transform-abspos-002.html
 wpt/css/css-transforms/transform-inherit-002.html
 wpt/css/css-transforms/transform-input-010.html
 wpt/css/css-transforms/transform-matrix-003.html
@@ -93,6 +96,8 @@ wpt/css/css-transforms/transform-origin-009.html
 wpt/css/css-transforms/transform-root-bg-003.html
 wpt/css/css-transforms/transform-stacking-004.html
 wpt/css/css-transforms/transform-transformable-table-header-group.html
+wpt/css/css-transforms/transform-translate-001.html
+wpt/css/css-transforms/transform-translatey-001.html
 wpt/css/css-transforms/transform3d-backface-visibility-008.html
 wpt/css/css-transforms/transform3d-preserve3d-004.html
 wpt/css/css-transforms/transforms-rotate-degree-90.html
@@ -110,4 +115,5 @@ wpt/css/filter-effects/filter-contrast-001.html
 wpt/css/filter-effects/filter-function/filter-function-008.html
 wpt/css/filter-effects/filter-grayscale-001.html
 wpt/css/filter-effects/filter-in-3d-transformed-ancestor-child-crossing-eye-plane.html
+wpt/css/filter-effects/filter-outsets-do-not-escape-ancestor-clip.html
 wpt/css/filter-effects/filters-opacity-001-test.html

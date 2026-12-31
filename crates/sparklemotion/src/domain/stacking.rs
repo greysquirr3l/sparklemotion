@@ -2,7 +2,7 @@
 
 use super::color::Rgba;
 use super::fill::Fill;
-use super::geometry::{Affine2, Matrix3d, Px, Rect, RoundedRect};
+use super::geometry::{Affine2, Matrix3d, Point, Px, Rect, RoundedRect};
 use super::ids::{NodeId, ResourceId};
 
 /// Opacity, always within 0 to 1.
@@ -72,6 +72,40 @@ impl Transform {
             Self::Affine(t) => t.is_identity(),
             Self::Matrix(m) => m.is_identity(),
         }
+    }
+
+    /// How far the transform moves its subtree, when moving it by whole CSS pixels is all it
+    /// does (the identity moves it by zero). `None` for every other transform.
+    ///
+    /// ```
+    /// use sparklemotion::domain::geometry::{Point, Px};
+    /// use sparklemotion::domain::stacking::Transform;
+    /// use sparklemotion::domain::transform::Affine2;
+    ///
+    /// let up = Transform::Affine(Affine2::translate(0.0, -10.0));
+    /// assert_eq!(up.whole_translation(), Some(Point::new(Px(0.0), Px(-10.0))));
+    /// let between = Transform::Affine(Affine2::translate(0.0, -9.5));
+    /// assert_eq!(between.whole_translation(), None);
+    /// ```
+    #[must_use]
+    pub fn whole_translation(&self) -> Option<Point> {
+        /// How far from a whole pixel a move may be: the rounding of the moves to and from the
+        /// transform origin, far below what a pixel shows.
+        const SLACK: f32 = 1.0 / 256.0;
+        let affine = match self {
+            Self::Identity => return Some(Point::default()),
+            Self::Affine(t) => *t,
+            Self::Matrix(m) => m.as_affine()?,
+        };
+        let (x, y) = (affine.e.round(), affine.f.round());
+        let moves_only = Affine2 {
+            e: 0.0,
+            f: 0.0,
+            ..affine
+        }
+        .is_identity();
+        (moves_only && (affine.e - x).abs() <= SLACK && (affine.f - y).abs() <= SLACK)
+            .then(|| Point::new(Px(x), Px(y)))
     }
 }
 
