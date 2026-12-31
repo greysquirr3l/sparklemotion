@@ -22,13 +22,13 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | css-flexbox | 21 | 25 | 84% | 0 |
 | css-grid | 8 | 25 | 32% | 0 |
 | css-text | 12 | 25 | 48% | 0 |
-| css-transforms | 14 | 25 | 56% | 0 |
+| css-transforms | 17 | 25 | 68% | 0 |
 | css-transitions | 1 | 1 | 100% | 0 |
 | effects | 4 | 14 | 28% | 0 |
-| filter-effects | 14 | 25 | 56% | 0 |
+| filter-effects | 15 | 25 | 60% | 0 |
 | paint | 5 | 5 | 100% | 0 |
-| recipes | 8 | 10 | 80% | 0 |
-| **all** | 113 | 230 | 49% | 0 |
+| recipes | 10 | 10 | 100% | 0 |
+| **all** | 119 | 230 | 51% | 0 |
 
 ## Results
 
@@ -52,7 +52,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `wpt/css/compositing/mix-blend-mode/mix-blend-mode-parent-element-overflow-scroll.html` | pass |
 | `wpt/css/compositing/mix-blend-mode/mix-blend-mode-parent-with-border-radius.html` | fail: 321 pixels differ, by up to 32 |
 | `wpt/css/compositing/mix-blend-mode/mix-blend-mode-plus-lighter-basic.html` | fail: 7200 pixels differ, by up to 41 |
-| `wpt/css/compositing/mix-blend-mode/mix-blend-mode-rotated-clip.html` | fail: 4768 pixels differ, by up to 89 |
+| `wpt/css/compositing/mix-blend-mode/mix-blend-mode-rotated-clip.html` | fail: 236 pixels differ, by up to 39 |
 | `wpt/css/compositing/mix-blend-mode/mix-blend-mode-simple.html` | fail: 10000 pixels differ, by up to 255 |
 | `wpt/css/compositing/mix-blend-mode/mix-blend-mode-stacking-context-creates-isolation.html` | pass |
 | `wpt/css/compositing/mix-blend-mode/mix-blend-mode-video-sibling.html` | fail: renders the same as its mismatch reference |
@@ -105,7 +105,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `wpt/css/css-borders/border-image-shorthand-002.htm` | fail: 19200 pixels differ, by up to 255 |
 | `wpt/css/css-borders/border-image-slice-fill-003.html` | fail: 10000 pixels differ, by up to 255 |
 | `wpt/css/css-borders/border-left-width-medium.html` | pass |
-| `wpt/css/css-borders/border-radius-clipping-002.html` | fail: 3090 pixels differ, by up to 255 |
+| `wpt/css/css-borders/border-radius-clipping-002.html` | fail: 2854 pixels differ, by up to 255 |
 | `wpt/css/css-borders/border-right-width-thin.html` | pass |
 | `wpt/css/css-borders/border-shape/border-shape-half-border-box-default.html` | pass |
 | `wpt/css/css-borders/border-shape/border-shape-outline-double-shape.html` | fail: 6700 pixels differ, by up to 255 |
@@ -114,7 +114,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `wpt/css/css-borders/border-width-small-values-001-c.html` | pass |
 | `wpt/css/css-borders/corner-shape/corner-shape-bevel-round-scoop-square-outset.html` | fail: 11707 pixels differ, by up to 255 |
 | `wpt/css/css-borders/corner-shape/corner-shape-img-border.html` | fail: 1117 pixels differ, by up to 97 |
-| `wpt/css/css-borders/corner-shape/corner-shape-offset-path-coord-box-001.html` | fail: 15998 pixels differ, by up to 255 |
+| `wpt/css/css-borders/corner-shape/corner-shape-offset-path-coord-box-001.html` | fail: 16000 pixels differ, by up to 255 |
 | `wpt/css/css-borders/corner-shape/corner-shape-outline-negative-offset-bevel.html` | fail: 40000 pixels differ, by up to 255 |
 | `wpt/css/css-borders/corner-shape/corner-shape-overflow-clip-margin.html` | fail: 60140 pixels differ, by up to 255 |
 | `wpt/css/css-borders/corner-shape/corner-shape-superellipse-bevel.html` | fail: 1364 pixels differ, by up to 255 |
@@ -167,7 +167,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `wpt/css/css-grid/grid-lanes/abspos/column-grid-lanes-oof-fill-reverse-003.tentative.html` | fail: 2400 pixels differ, by up to 255 |
 | `wpt/css/css-grid/grid-lanes/alignment/column-fill-reverse-dense-packing-align-items-multi-span-003.tentative.html` | fail: 352742 pixels differ, by up to 255 |
 | `wpt/css/css-grid/grid-lanes/alignment/row-fill-reverse-justify-content-indefinite-size-001.tentative.html` | fail: 28902 pixels differ, by up to 211 |
-| `wpt/css/css-grid/grid-lanes/baseline/grid-lanes-grid-item-self-baseline-002a.html` | fail: 91815 pixels differ, by up to 255 |
+| `wpt/css/css-grid/grid-lanes/baseline/grid-lanes-grid-item-self-baseline-002a.html` | fail: 92181 pixels differ, by up to 255 |
 | `wpt/css/css-grid/grid-lanes/intrinsic-sizing/grid-lanes-intrinsic-sizing-rows-001-mix1.html` | fail: 24339 pixels differ, by up to 255 |
 | `wpt/css/css-grid/grid-lanes/item-placement/dense-packing/row-fill-reverse-dense-packing-definite-size-001.tentative.html` | fail: 95454 pixels differ, by up to 255 |
 | `wpt/css/css-grid/grid-lanes/overflow/grid-lanes-overflow-reverse-003.tentative.html` | fail: 25250 pixels differ, by up to 255 |
@@ -226,7 +226,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `wpt/css/css-transforms/perspective-zero-3.html` | fail: 7500 pixels differ, by up to 255 |
 | `wpt/css/css-transforms/preserve3d-and-flattening-z-order-006.html` | fail: 20000 pixels differ, by up to 255 |
 | `wpt/css/css-transforms/scale-animation-with-var-001.html` | pass |
-| `wpt/css/css-transforms/transform-abspos-002.html` | fail: 2167 pixels differ, by up to 191 |
+| `wpt/css/css-transforms/transform-abspos-002.html` | pass |
 | `wpt/css/css-transforms/transform-background-008.html` | fail: 432 pixels differ, by up to 255 |
 | `wpt/css/css-transforms/transform-inherit-002.html` | pass |
 | `wpt/css/css-transforms/transform-input-010.html` | pass |
@@ -235,8 +235,8 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `wpt/css/css-transforms/transform-root-bg-003.html` | pass |
 | `wpt/css/css-transforms/transform-stacking-004.html` | pass |
 | `wpt/css/css-transforms/transform-transformable-table-header-group.html` | pass |
-| `wpt/css/css-transforms/transform-translate-001.html` | fail: 331 pixels differ, by up to 176 |
-| `wpt/css/css-transforms/transform-translatey-001.html` | fail: 331 pixels differ, by up to 176 |
+| `wpt/css/css-transforms/transform-translate-001.html` | pass |
+| `wpt/css/css-transforms/transform-translatey-001.html` | pass |
 | `wpt/css/css-transforms/transform3d-backface-visibility-008.html` | pass |
 | `wpt/css/css-transforms/transform3d-preserve3d-004.html` | pass |
 | `wpt/css/css-transforms/transform3d-scale-004.html` | fail: 5000 pixels differ, by up to 255 |
@@ -278,7 +278,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `wpt/css/filter-effects/backdrop-filter-backdrop-root-filter.html` | pass |
 | `wpt/css/filter-effects/backdrop-filter-blur-large-value.html` | fail: 80000 pixels differ, by up to 128 |
 | `wpt/css/filter-effects/backdrop-filter-clipped.html` | fail: 10000 pixels differ, by up to 255 |
-| `wpt/css/filter-effects/backdrop-filter-in-transform-clip-surface-content.html` | fail: 7400 pixels differ, by up to 255 |
+| `wpt/css/filter-effects/backdrop-filter-in-transform-clip-surface-content.html` | fail: 6000 pixels differ, by up to 255 |
 | `wpt/css/filter-effects/backdrop-filter-nested-border-radius-clip-2.html` | fail: 20000 pixels differ, by up to 255 |
 | `wpt/css/filter-effects/backdrop-filter-paint-order.html` | pass |
 | `wpt/css/filter-effects/backdrop-filter-scale-transform.html` | fail: 47524 pixels differ, by up to 255 |
@@ -292,7 +292,7 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `wpt/css/filter-effects/filter-function/filter-function-008.html` | pass |
 | `wpt/css/filter-effects/filter-grayscale-001.html` | pass |
 | `wpt/css/filter-effects/filter-in-3d-transformed-ancestor-child-crossing-eye-plane.html` | pass |
-| `wpt/css/filter-effects/filter-outsets-do-not-escape-ancestor-clip.html` | fail: 4532 pixels differ, by up to 89 |
+| `wpt/css/filter-effects/filter-outsets-do-not-escape-ancestor-clip.html` | pass |
 | `wpt/css/filter-effects/filtered-inline-applies-to-float.html` | fail: 3980 pixels differ, by up to 167 |
 | `wpt/css/filter-effects/filters-opacity-001-test.html` | pass |
 | `wpt/css/filter-effects/fixed-pos-filter-clip-002.html` | fail: 7306 pixels differ, by up to 45 |
@@ -316,8 +316,8 @@ WPT source: web-platform-tests/wpt@5897dd7e32164f2e6af4527caddafad334c164f1, 25 
 | `recipes/collapsing-header-scroll-50.html` | pass |
 | `recipes/collapsing-header.html` | pass |
 | `recipes/floating-label-input-controls.html` | pass |
-| `recipes/floating-label-input-filled.html` | fail: 289 pixels differ, by up to 51 |
-| `recipes/floating-label-input-focused.html` | fail: 224 pixels differ, by up to 52 |
+| `recipes/floating-label-input-filled.html` | pass |
+| `recipes/floating-label-input-focused.html` | pass |
 | `recipes/floating-label-input.html` | pass |
 | `recipes/split-button-open.html` | pass |
 | `recipes/split-button.html` | pass |

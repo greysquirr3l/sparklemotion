@@ -23,8 +23,11 @@ use crate::domain::image::{ImageFit, ImageItem};
 use crate::domain::item::DisplayItem;
 use crate::domain::resources::{ImageData, Resource, ResourceTable};
 use crate::domain::shadow::{BoxShadowItem, ShadowKind, ShadowLayer};
-use crate::domain::stacking::{Filter, Opacity, PopStackingContextItem, PushStackingContextItem};
+use crate::domain::stacking::{
+    Filter, Opacity, PopStackingContextItem, PushStackingContextItem, Transform,
+};
 use crate::domain::text::GlyphRunItem;
+use crate::domain::transform::Affine2;
 
 const RED: Rgba = Rgba::srgb(1.0, 0.0, 0.0, 1.0);
 const GREEN: Rgba = Rgba::srgb(0.0, 1.0, 0.0, 1.0);
@@ -139,6 +142,41 @@ fn paint_solid_fill_with_rounded_corners() {
         "outside is the page"
     );
     assert_eq!(shot.report, Vec::new());
+}
+
+/// A transform that only moves its subtree by whole pixels needs no raster layer: the items, and
+/// the clips among them, are painted at the moved place, and moves add up.
+#[test]
+fn paint_a_move_by_whole_pixels_is_native() {
+    let moved = |x, y| context(|c| c.transform = Transform::Affine(Affine2::translate(x, y)));
+    let shot = Scene::new(
+        vec![
+            moved(20.0, 0.0),
+            moved(0.0, 30.0),
+            DisplayItem::PushClip(PushClipItem {
+                node: N,
+                shape: ClipShape::Rect(rect(0.0, 0.0, 10.0, 5.0)),
+            }),
+            solid(rect(0.0, 0.0, 10.0, 10.0), RED),
+            DisplayItem::PopClip(PopClipItem { node: N }),
+            pop_context(),
+            solid(rect(0.0, 0.0, 10.0, 10.0), GREEN),
+            pop_context(),
+            solid(rect(0.0, 0.0, 10.0, 10.0), BLUE),
+        ],
+        ResourceTable::new(),
+        64.0,
+        64.0,
+    )
+    .shot();
+    assert!(near(shot.at(25.0, 32.0), [255, 0, 0], 2), "both moves");
+    assert!(
+        near(shot.at(25.0, 38.0), [255, 255, 255], 2),
+        "the clip moves with what it clips"
+    );
+    assert!(near(shot.at(25.0, 5.0), [0, 255, 0], 2), "the outer move");
+    assert!(near(shot.at(5.0, 5.0), [0, 0, 255], 2), "no move is left");
+    assert_eq!(shot.report, Vec::new(), "nothing is approximated");
 }
 
 #[test]

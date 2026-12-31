@@ -56,6 +56,11 @@ library's API is unchanged, apart from one new feature that is off by default.
   it, now adds its own border box to the range of the containers around it and
   nothing more. A positioned box whose containing block is outside the clip
   still counts. The same holds for a scroller inside another (issue 19).
+- An element that a `translate` or a `transform` only moves, by whole pixels,
+  was drawn by the raster layer, whose text has coarser edges and none of the
+  smoothing macOS gives glyphs. GPUI now draws it at the moved place, like the
+  content around it, and it no longer needs a layer. Any other transform still
+  goes through the raster layer (issue 18).
 - A button was wider and taller than Chrome's by its padding and its border.
   Buttons and the button-like inputs now have `box-sizing: border-box`, as
   they do in Chrome's user-agent sheet.

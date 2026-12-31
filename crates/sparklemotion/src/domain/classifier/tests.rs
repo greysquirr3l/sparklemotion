@@ -630,6 +630,41 @@ fn rows() -> Vec<Row> {
             r(RasterReason::Transform),
         ),
         row(
+            "transform, a move by whole pixels",
+            context(
+                |c| c.transform = Transform::Affine(Affine2::translate(3.0, -10.0)),
+                one(fill_item(square(), Fill::Solid(red()))),
+            ),
+            NATIVE,
+        ),
+        row(
+            "transform, a move by whole pixels written as a matrix",
+            context(
+                |c| {
+                    let moved = Affine2::translate(3.0, -10.0);
+                    c.transform = Transform::Matrix(Matrix3d::from_affine(moved));
+                },
+                one(fill_item(square(), Fill::Solid(red()))),
+            ),
+            NATIVE,
+        ),
+        row(
+            "transform, a move by part of a pixel",
+            context(
+                |c| c.transform = Transform::Affine(Affine2::translate(0.0, -9.5)),
+                one(fill_item(square(), Fill::Solid(red()))),
+            ),
+            r(RasterReason::Transform),
+        ),
+        row(
+            "transform, a move with a scale",
+            context(
+                |c| c.transform = Transform::Affine(Affine2::scale(2.0, 1.0)),
+                one(fill_item(square(), Fill::Solid(red()))),
+            ),
+            r(RasterReason::Transform),
+        ),
+        row(
             "transform, 3D",
             context(
                 |c| {
